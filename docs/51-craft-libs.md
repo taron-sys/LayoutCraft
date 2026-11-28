@@ -36,24 +36,33 @@ Not from craft-libs, but found in this review: the portable Windows zip wrote it
 README said it did not. A `portable.txt` beside the program now keeps the state in `LayoutCraftData` beside it
 (`layoutcraft-app/src/settings.rs`, `docs/36-packaging.md`).
 
+### Printing (2026-11-29)
+
+Not from craft-libs: `craft-print` needs `craft-host`, which brings `craft-i18n` (ICU4X with its CLDR data, about 15 crates, most of them not
+in the offline cache), and on Windows two git forks of `winprint.rs`. `layoutcraft-app/src/print.rs` does the small part directly:
+File > Print (Ctrl+P) makes the PDF of File > Export and hands it to CUPS (`lp`, the printers from `lpstat`, a printer and the number of
+copies). Windows has no print path yet: the PDF opens in the system's viewer, and the dialog and the status line say so.
+
+### Hardened ZIP reading: `craft-zip` (2026-11-29, #98)
+
+Vendored in `rust/vendor/craft-zip` (see its `PROVENANCE.md`). The package reader refuses an archive that declares more than 100,000
+entries before its directory is indexed, refuses two entries with one name, and keeps each part within 256 MiB and all of them within
+512 MiB while it reads (`tests/hostile_zip.rs`).
+
+### TIFF previews (2026-11-29, #97)
+
+Not from craft-libs: the `tiff` feature of the `image` crate already in use. TIFF pictures are served to the renderers as PNG
+(`tests/tiff_pictures.rs`).
+
 ## Todo
 
-In order of value.
-
-1. **Printing: `craft-print` without its `ui` feature.** The app exports PDF but has no Print command. The crate hands a PDF to CUPS or the
-   Windows spooler. Its printer and job widgets need `craft-ui`, which is built on a fork of egui (see "Not used"), so only the spooling part
-   is a candidate; check what `craft-host` and `craft-winprint-gdi` bring in first.
-2. **Hardened ZIP reading: `craft-zip` (optionally `craft-opc`).** Built for untrusted archives: the end records and central directory are
-   checked before anything is indexed, declared entry sizes are not trusted, ZIP64 is handled. `07-known-gaps.md` lists ZIP64 and encrypted
-   packages as unverified. This changes `layoutcraft-vsdx`, so it needs the full gate and a wasm build check.
-3. **TIFF pictures are not previewed** (`07-known-gaps.md`). `craft-tiff` is mostly a tag reader over the `tiff` crate; enabling the `tiff`
-   feature of the `image` crate already in use is probably the smaller fix and needs nothing from craft-libs.
-4. **Settings: `craft-settings`.** Platform folders, a `config.toml`, atomic saves, recovery and migration, in place of the three text
-   files, now that portable mode exists (below).
-5. **DXF import: `craft-dxf`.** A DXF tag reader and writer from the published DXF reference; LayoutCraft only exports DXF today.
+1. **DXF import: `craft-dxf`.** A DXF tag reader and writer from the published DXF reference; LayoutCraft only exports DXF today. The
+   mapping from DXF entities, layers, units and text to shapes is the work, and needs a decision on what is imported first.
 
 ## Not used
 
+- `craft-print` and `craft-settings`: both need `craft-host` and through it `craft-i18n` (ICU4X and CLDR data); printing is done directly
+  (above), and three small text files do not need a settings library.
 - The UI crates (`craft-ui*`, `craft-dialogs`, `craft-keymap`, `craft-menu`, the `ui` feature of `craft-print`): craft-libs patches egui to
   its own fork (`[patch.crates-io]`), LayoutCraft uses eframe 0.37 from crates.io, and they bring a design system of their own.
 - `craft-dwg`: contains MPL-2.0 code (acadrust, which ports ACadSharp routines); rule 20 asks for licences compatible with MIT OR Apache-2.0.
