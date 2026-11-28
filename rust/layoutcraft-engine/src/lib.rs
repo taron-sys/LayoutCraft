@@ -140,13 +140,18 @@ impl Engine {
     }
 
     /// What the user has to know about the drawing just opened, for the host to show: that it was converted from an old
-    /// format, and which shapes could not be read.
+    /// format, which shapes could not be read, and which pages had to be given a height.
     pub fn open_notice(&self) -> Option<String> {
         let mut notes: Vec<String> = self.conversion.iter().map(Conversion::message).collect();
         let left_out = self.import_state.as_ref().map(layoutcraft_vsdx::ImportState::left_out).unwrap_or_default();
         if let Some(first) = left_out.first() {
             let (count, shapes) = (left_out.len(), if left_out.len() == 1 { "shape" } else { "shapes" });
             notes.push(format!("{count} {shapes} could not be read and will not be shown; the file keeps what it holds. First: {first}."));
+        }
+        let unsized_pages = self.import_state.as_ref().map(layoutcraft_vsdx::ImportState::pages_without_height).unwrap_or_default();
+        if !unsized_pages.is_empty() {
+            let named = unsized_pages.iter().map(|name| format!("\"{name}\"")).collect::<Vec<_>>().join(", ");
+            notes.push(format!("No page height in the file for {named}: {} in is assumed.", layoutcraft_vsdx::ASSUMED_PAGE_HEIGHT));
         }
         (!notes.is_empty()).then(|| notes.join(" "))
     }

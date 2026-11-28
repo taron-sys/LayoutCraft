@@ -42,3 +42,25 @@ fn one_shape_that_cannot_be_read_does_not_reject_the_drawing() {
     assert!(saved.text(&part).unwrap().contains("Master='999'"));
     assert!(engine.open_notice().is_some());
 }
+
+#[test]
+fn a_page_without_a_height_opens_with_an_assumed_one() {
+    use layoutcraft_vsdx::Package;
+    let mut engine = Engine::new();
+    engine.new_blank(11.0, 8.5, false, "Page-1").unwrap();
+    engine.draw(0, 0, 1.0, 1.0, 3.0, 2.0).unwrap();
+    let package = Package::from_bytes(engine.export().unwrap()).unwrap();
+    let part = "visio/pages/pages.xml";
+    let xml = package.text(part).unwrap();
+    let without = xml.replace("<Cell N='PageHeight' V='8.5' U='IN'/>", "");
+    assert_ne!(without, xml);
+    let bytes = layoutcraft_vsdx::writer::write_package_edit(&package, [(part.to_string(), without.into_bytes())].into(), &[]).unwrap();
+
+    engine.open(bytes).unwrap();
+    assert_eq!(engine.document().unwrap().pages[0].shapes.len(), 1);
+    let notice = engine.open_notice().expect("the user is told");
+    assert!(notice.contains("page height") && notice.contains("Page-1"), "{notice}");
+    // it can be edited
+    engine.draw(0, 0, 4.0, 1.0, 5.0, 2.0).unwrap();
+    assert_eq!(engine.document().unwrap().pages[0].shapes.len(), 2);
+}

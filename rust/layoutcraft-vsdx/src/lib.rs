@@ -55,7 +55,7 @@ pub mod styleedit;
 pub mod styles;
 pub mod writer;
 pub use fresh::{write_blank_document, write_fresh_document, write_fresh_document_with_media, BlankOptions};
-pub use import::{import_document, import_document_with, ImportState};
+pub use import::{import_document, import_document_with, ImportState, ASSUMED_PAGE_HEIGHT};
 pub use media::media_bytes;
 pub use shapes::{
     Cell, ForeignData, Master, MasterCatalog, MasterShape, ResolvedShape, Section, SectionRow,
