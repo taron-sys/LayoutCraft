@@ -22,6 +22,7 @@ mod help;
 mod mcpinfo;
 mod ribbon;
 mod settings;
+mod staging;
 
 /// The current time as `YYYY-MM-DDTHH:MM:SS` (UTC; no date-time dependency: days since 1970 -> civil date).
 fn iso_now() -> String {
@@ -5886,6 +5887,9 @@ impl LayoutCraftApp {
         if let Some(notice) = &settings::place().notice {
             app.status = format!("{notice} {}", app.status);
         }
+        if let Some(folder) = &settings::place().folder {
+            staging::sweep_in_background(folder);
+        }
         app
     }
 
@@ -5898,6 +5902,11 @@ impl LayoutCraftApp {
                 return;
             }
         };
+        // a save of a drawing here that a crash interrupted may have left its staging file
+        // (a bare file name, as from the command line, has an empty parent: the current folder)
+        if let Some(folder) = path.parent() {
+            staging::sweep_in_background(if folder.as_os_str().is_empty() { Path::new(".") } else { folder });
+        }
         let is_drawio = path.extension().is_some_and(|extension| extension.eq_ignore_ascii_case("drawio"));
         let is_excalidraw = path.extension().is_some_and(|extension| extension.eq_ignore_ascii_case("excalidraw"));
         let is_scene = is_drawio || is_excalidraw;
