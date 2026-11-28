@@ -66,6 +66,11 @@ impl MediaCollector {
             .then(|| crate::emf::metafile_to_svg_at(bytes, None))
             .flatten();
         let metafile_ok = emf_size.is_some() || converted.is_some();
+        // A TIFF is served as PNG (`media_bytes`) when it can be decoded; its size comes from the header, as for the other bitmaps.
+        let is_tiff = matches!(ext.as_str(), "tif" | "tiff");
+        let tiff_size = is_tiff
+            .then(|| image::ImageReader::with_format(std::io::Cursor::new(bytes), image::ImageFormat::Tiff).into_dimensions().ok())
+            .flatten();
         let media_type = match ext.as_str() {
             "png" => "image/png",
             "jpeg" | "jpg" => "image/jpeg",
@@ -74,10 +79,13 @@ impl MediaCollector {
             "webp" => "image/webp",
             "svg" => "image/svg+xml",
             "emf" | "wmf" if metafile_ok => "image/svg+xml",
+            "tif" | "tiff" if tiff_size.is_some() => "image/tiff",
             _ => "application/octet-stream",
         };
-        let unsupported = matches!(ext.as_str(), "emf" | "wmf" | "tif" | "tiff") && !metafile_ok;
-        let (width, height) = if let Some((w, h)) = emf_size {
+        let unsupported = (matches!(ext.as_str(), "emf" | "wmf") && !metafile_ok) || (is_tiff && tiff_size.is_none());
+        let (width, height) = if let Some(size) = tiff_size {
+            size
+        } else if let Some((w, h)) = emf_size {
             (w.round() as u32, h.round() as u32)
         } else if let Some(svg) = &converted {
             (svg.width_px.round() as u32, svg.height_px.round() as u32)
@@ -125,8 +133,8 @@ impl MediaCollector {
 }
 
 /// The bytes a renderer should embed for a media record: EMF pictures are
-/// converted to SVG (matching the record's `image/svg+xml` type); everything
-/// else is the package part unchanged.
+/// converted to SVG (matching the record's `image/svg+xml` type), BMP and TIFF
+/// pictures to PNG; everything else is the package part unchanged.
 pub fn media_bytes(package: &Package, media: &Media) -> Option<Vec<u8>> {
     let part = media.part.as_deref()?;
     let bytes = package.entry(part)?;
@@ -140,6 +148,13 @@ pub fn media_bytes(package: &Package, media: &Media) -> Option<Vec<u8>> {
         image
             .write_to(&mut std::io::Cursor::new(&mut png), image::ImageFormat::Png)
             .ok()?;
+        return Some(png);
+    }
+    // TIFF pictures too: browsers and the PNG renderer cannot draw an `image/tiff` data URI. Only the first page of a multi-page TIFF is drawn.
+    if matches!(media.ext.as_deref(), Some("tif" | "tiff")) && !media.unsupported.unwrap_or(false) {
+        let decoded = image::load_from_memory_with_format(bytes, image::ImageFormat::Tiff).ok()?;
+        let mut png = Vec::new();
+        decoded.write_to(&mut std::io::Cursor::new(&mut png), image::ImageFormat::Png).ok()?;
         return Some(png);
     }
     if matches!(media.ext.as_deref(), Some("emf" | "wmf")) && media.media_type.as_deref() == Some("image/svg+xml") {
