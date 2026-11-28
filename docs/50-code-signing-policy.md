@@ -52,7 +52,8 @@ person installing or operating it.
   Start menu shortcut. Offering LayoutCraft under "Open with" for `.vsdx` files is an option that is off unless you choose it.
 - To remove it, use Windows Settings > Apps > Installed apps > LayoutCraft > Uninstall.
 - The portable zip installs nothing; delete its folder to remove it.
-- The app remembers the opened stencils and the chosen palette in `%APPDATA%\LayoutCraft`. Delete that folder to remove them.
+- The app remembers the opened stencils, the recent drawings and the chosen palette in `%APPDATA%\LayoutCraft` (the portable zip: in
+  `LayoutCraftData` beside the program). Delete that folder to remove them.
 
 ## Reporting a problem
 

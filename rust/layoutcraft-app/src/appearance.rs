@@ -75,7 +75,7 @@ fn write_preference(file: &Path, preference: ThemePreference) -> std::io::Result
 }
 
 fn preference_file() -> Option<PathBuf> {
-    super::stencil_memory_file().map(|file| file.with_file_name("appearance.txt"))
+    super::settings::file("appearance.txt")
 }
 
 /// Use the palette chosen last time.

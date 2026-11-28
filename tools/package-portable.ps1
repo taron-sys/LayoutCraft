@@ -1,5 +1,5 @@
 # Portable package of the native programs (docs/36-packaging.md): one zip with layoutcraft-app.exe, layoutcraft-mcp.exe, the third-party notices,
-# the licence files, PROVENANCE.md and a short README. No installer, nothing is written outside the folder it is unpacked to.
+# the licence files, PROVENANCE.md, a short README and portable.txt. No installer; with portable.txt the app keeps its settings in the folder.
 #   pwsh tools/package-portable.ps1 [-Arch x64|arm64] [-NoBuild] [-Target <triple>] [-Toolchain +<name>] [-OutDir <folder>]
 # Writes <OutDir>\LayoutCraft-<version>-windows-<arch>-portable.zip (default OutDir: <repository>\dist, git-ignored).
 # Without -NoBuild it builds first (tools/packaging/windows/build.ps1); CI builds and signs in separate steps and passes -NoBuild.
@@ -43,7 +43,10 @@ $readme = @"
 LayoutCraft $version (portable, Windows $Arch)
 
 Start:   double-click layoutcraft-app.exe  (or: layoutcraft-app.exe drawing.vsdx)
-Nothing is installed; settings are not written outside your own files.
+Nothing is installed. The app keeps its settings (opened stencils, recent drawings, palette) in the LayoutCraftData folder beside
+layoutcraft-app.exe, not in your user profile, so the whole folder can be moved or carried on a USB drive. portable.txt switches
+this on: delete it to keep the settings in %APPDATA%\LayoutCraft instead. If LayoutCraftData cannot be written (a read-only drive),
+the app says so and uses %APPDATA%\LayoutCraft.
 
 AI assistants (MCP): layoutcraft-mcp.exe is the server an AI client (for example Claude) starts itself; it needs no node and opens no network port.
 Open Help > AI assistant in the app: it shows the configuration with the right path (keep the two .exe files in the same folder) and the drawings folder
@@ -54,6 +57,12 @@ PROVENANCE.md states what the project's provenance rules allow and what this pac
 LICENSE-MIT and LICENSE-APACHE: LayoutCraft is available under either licence.
 "@
 Set-Content -Path (Join-Path $folder 'README-portable.txt') -Value $readme -Encoding UTF8
+# The marker that makes the app keep its settings beside itself (rust/layoutcraft-app/src/settings.rs); its name is what counts, not its text.
+$marker = @"
+While this file is beside layoutcraft-app.exe, LayoutCraft keeps its settings in the LayoutCraftData folder here.
+Delete this file to keep them in your user profile instead (%APPDATA%\LayoutCraft).
+"@
+Set-Content -Path (Join-Path $folder 'portable.txt') -Value $marker -Encoding UTF8
 
 $zip = Join-Path $OutDir "LayoutCraft-$version-windows-$Arch-portable.zip"
 Remove-Item $zip -ErrorAction SilentlyContinue
