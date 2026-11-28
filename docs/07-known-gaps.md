@@ -85,6 +85,7 @@ setup are not carried over; connectors keep only their current route; the theme 
 | Not every command of the browser ribbon exists in the desktop app | Unverified | Changing quickly; see [43](43-ui-parity.md). The list in [42](42-javascript-removal.md) is a snapshot |
 | No automatic layout in the engine, app, shell or MCP tools | Code | |
 | No autosave or recovery of unsaved work | Code | |
+| Printing on Windows only opens the drawing as a PDF in the system's viewer; on Linux and macOS File > Print hands the PDF to CUPS (`lp`), with a printer and copies and no other settings | Code | `layoutcraft-app/src/print.rs` |
 | The model's own JSON file cannot be opened or saved from the hosts | Unverified | [42](42-javascript-removal.md) |
 | No dedicated command for containers in the desktop app | Unverified | [48](48-features.md) |
 | Connector routing: no obstacle avoidance; walk preference and some route settings are not fully used | Unverified | |

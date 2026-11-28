@@ -20,6 +20,7 @@ mod gallery;
 mod styles;
 mod help;
 mod mcpinfo;
+mod print;
 mod ribbon;
 mod settings;
 mod staging;
@@ -4775,6 +4776,24 @@ label"), 0.0, 0.0, 0.0, 0.0, 0).unwrap();
         assert!(driver.app.text_editor.is_none());
         assert_eq!(driver.app.selected, Some(ids[0].clone()), "the shape stays selected");
     }
+
+    /// Ctrl+P opens the Print dialog with its controls named, and Cancel closes it without printing. (Opening it asks `lpstat` for the
+    /// printers; nothing is sent to a printer.)
+    #[test]
+    fn ctrl_p_opens_the_print_dialog_and_cancel_closes_it_without_printing() {
+        let (mut driver, _) = Driver::new();
+        let before = driver.app.status.clone();
+        driver.key(Key::P, Modifiers::CTRL);
+        assert!(driver.app.print_open, "{}", driver.app.status);
+        #[cfg(not(windows))]
+        for label in ["Printer", "Copies", "Print"] {
+            assert!(!driver.texts(label).is_empty(), "the dialog shows {label}");
+        }
+        let cancel = *driver.texts("Cancel").first().expect("a Cancel button");
+        driver.click(cancel.center(), Modifiers::NONE);
+        assert!(!driver.app.print_open, "Cancel closes the dialog");
+        assert_eq!(driver.app.status, before, "nothing was printed");
+    }
 }
 
 /// The characters typed in a frame that start a text edit: what the keyboard sent, if it is more than blank space (the
@@ -5680,6 +5699,15 @@ struct LayoutCraftApp {
     arrow_shape: Option<String>,
     line_ends_read: Option<connectors::LineEndsRead>,
     export_open: bool,
+    /// File > Print: the dialog, and what it was set to (print.rs).
+    print_open: bool,
+    #[cfg(not(windows))]
+    print_printers: print::Printers,
+    /// The chosen printer; `None` is the default one.
+    #[cfg(not(windows))]
+    print_choice: Option<String>,
+    #[cfg(not(windows))]
+    print_copies: u32,
     export_format: usize,
     borders_open: bool,
     border_style: usize,
@@ -5851,6 +5879,13 @@ impl LayoutCraftApp {
             stencil_textures: Default::default(),
             armed_master: None,
             export_open: false,
+            print_open: false,
+            #[cfg(not(windows))]
+            print_printers: print::Printers::default(),
+            #[cfg(not(windows))]
+            print_choice: None,
+            #[cfg(not(windows))]
+            print_copies: 1,
             export_format: 0,
             borders_open: false,
             border_style: 0,
@@ -10244,6 +10279,9 @@ impl eframe::App for LayoutCraftApp {
             if ctx.input_mut(|input| input.consume_key(egui::Modifiers::CTRL, egui::Key::S)) {
                 self.save_copy();
             }
+            if ctx.input_mut(|input| input.consume_key(egui::Modifiers::CTRL, egui::Key::P)) {
+                action = Some(Action::Print);
+            }
             // egui turns Ctrl+C / Ctrl+V into Copy / Paste events; Ctrl+D (duplicate) is a plain key
             let (copy, paste, cut) = ctx.input(|input| {
                 (
@@ -11546,6 +11584,7 @@ impl eframe::App for LayoutCraftApp {
             }
             self.export_open = open;
         }
+        self.print_window(&ctx);
         if self.borders_open {
             let mut open = true;
             let mut apply = false;
@@ -12138,6 +12177,7 @@ impl LayoutCraftApp {
                 }
             }
             Some(Action::Export) => self.export_open = true,
+            Some(Action::Print) => self.open_print(),
             Some(Action::Borders) => self.borders_open = true,
             Some(Action::Reports) => {
                 self.report_open = true;
@@ -12324,6 +12364,8 @@ enum Action {
     Reports,
     Borders,
     Export,
+    /// File > Print (Ctrl+P).
+    Print,
     ShapesPane,
     ZoomIn,
     ZoomOut,

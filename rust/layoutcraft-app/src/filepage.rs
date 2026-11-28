@@ -121,6 +121,7 @@ impl LayoutCraftApp {
                 (saved, "Save a copy", Action::SaveCopy),
                 (open, "Save as...", Action::SaveAs),
                 (open, "Export...", Action::Export),
+                (open, "Print...", Action::Print),
                 (open, "Copy as Picture", Action::CopyPicture),
                 (open, "Document Properties", Action::DocProps),
             ] {
