@@ -4241,6 +4241,25 @@ label"), 0.0, 0.0, 0.0, 0.0, 0).unwrap();
     }
 
     #[test]
+    fn tidy_spacing_straightens_the_selected_shapes_from_the_ribbon() {
+        let (mut driver, ids) = Driver::new();
+        driver.app.engine.edit(0, 2, &ids[1], 0.0, 0.2, 0.0, 0.0, 0).unwrap();
+        driver.app.build_page(&driver.ctx.clone(), false);
+        driver.width = 1920.0;
+        driver.app.selected = Some(ids[0].clone());
+        driver.app.extra_selected = vec![ids[1].clone()];
+        driver.frames(4);
+        let level = |driver: &Driver| ids.iter().map(|id| driver.app.doc_shape(id).map(|shape| shape.y + shape.h / 2.0).unwrap()).collect::<Vec<_>>();
+        let before = level(&driver);
+        assert!((before[0] - before[1]).abs() > 1.0, "{before:?}");
+        let at = driver.texts("Tidy Spacing")[0];
+        driver.click(at.center(), Modifiers::NONE);
+        driver.frames(3);
+        let now = level(&driver);
+        assert!((now[0] - now[1]).abs() < 0.2, "{now:?}: {}", driver.app.status);
+    }
+
+    #[test]
     fn the_font_group_sets_and_removes_all_capitals() {
         let (mut driver, ids) = Driver::new();
         driver.app.selected = Some(ids[0].clone());
@@ -5267,6 +5286,8 @@ enum ArrangeCmd {
     Align(u32),
     /// `true` = vertically
     Distribute(bool),
+    /// straighten and evenly space the selected shapes (`Engine::tidy`)
+    Tidy,
     RotateQuarter,
     RotateLeft,
     /// `true` = about the horizontal axis
@@ -8452,6 +8473,7 @@ impl LayoutCraftApp {
             N::Styles => Action::Styles,
             N::SizePosition => Action::SizePosition,
             N::InsertContainer => Action::InsertContainer,
+            N::Tidy => Action::Arrange(ArrangeCmd::Tidy),
             N::FullScreen => Action::FullScreen,
             N::ShapeData => Action::ShapeData,
             N::Find => Action::Find,
@@ -8716,6 +8738,13 @@ impl LayoutCraftApp {
             ArrangeCmd::Order(op) => ("Changed the order", self.engine.group_op(page, op, &list).map(|_| None)),
             ArrangeCmd::Align(_) if !need(2) => ("Align", Err("select two or more shapes (shift-click)".to_string())),
             ArrangeCmd::Align(mode) => ("Aligned", self.engine.edit(page, 14, &list, mode as f64, 0.0, 0.0, 0.0, 0).map(|_| None)),
+            ArrangeCmd::Tidy => {
+                let whole = self.whole(&ids);
+                match self.engine.tidy(page, &whole) {
+                    Ok(0) => ("Already tidy: nothing moved", Ok(None)),
+                    result => ("Tidied the alignment and spacing", result.map(|_| None)),
+                }
+            }
             ArrangeCmd::Distribute(_) if !need(3) => ("Spread", Err("select three or more shapes (shift-click)".to_string())),
             ArrangeCmd::Distribute(vertical) => ("Spread evenly", self.engine.edit(page, 15, &list, 0.0, 0.0, 0.0, 0.0, vertical as i32).map(|_| None)),
             // as the web ribbon: rotate right is -PI/2 (clockwise), rotate left +PI/2

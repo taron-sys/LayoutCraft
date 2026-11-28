@@ -6,7 +6,7 @@
 use std::io::{Cursor, Write};
 
 use layoutcraft_vsdx::emf::emf_to_svg_at;
-use layoutcraft_vsdx::{import_document, Package};
+use layoutcraft_vsdx::{import_document, import_document_with, Package};
 use zip::write::SimpleFileOptions;
 
 const SIGNATURE: u32 = 0x464D_4520;
@@ -120,6 +120,21 @@ fn package_with_ole_preview(with_image_rel: bool) -> Package {
         zip.finish().unwrap();
     }
     Package::from_reader(Cursor::new(buffer)).unwrap()
+}
+
+#[test]
+fn a_metafiles_display_width_follows_its_shape_in_a_re_import() {
+    let before = package_with_ole_preview(true);
+    let (first, state) = import_document_with(&before, None).expect("imports");
+    let part = "visio/pages/page1.xml";
+    let xml = before.text(part).unwrap().replace("<Cell N='Width' V='2'/>", "<Cell N='Width' V='3'/>");
+    let bytes = layoutcraft_vsdx::writer::write_package_edit(&before, [(part.to_string(), xml.into_bytes())].into(), &[]).unwrap();
+    let after = Package::from_reader(Cursor::new(bytes)).unwrap();
+    let (again, _) = import_document_with(&after, Some((&before, &first, &state))).expect("re-imports");
+    let fresh = import_document(&after).expect("imports");
+    let widths = |document: &layoutcraft_model::Document| document.media.values().filter_map(|media| media.extra.get("displayWidth").and_then(|width| width.as_f64())).collect::<Vec<_>>();
+    assert_eq!(widths(&again), widths(&fresh));
+    assert!(widths(&again)[0] > widths(&first)[0], "the wider shape gives a wider picture");
 }
 
 #[test]

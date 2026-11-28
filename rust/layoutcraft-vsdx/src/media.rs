@@ -19,9 +19,26 @@ pub(crate) struct MediaCollector {
     pub records: BTreeMap<String, Media>,
     by_part: BTreeMap<String, String>,
     seq: usize,
+    /// The width of the first shape of the page being read that shows each converted metafile, by media ID; the import takes
+    /// them after each page (`take_page_widths`) and settles the records from all pages at the end.
+    page_widths: BTreeMap<String, f64>,
 }
 
 impl MediaCollector {
+    pub(crate) fn take_page_widths(&mut self) -> BTreeMap<String, f64> {
+        std::mem::take(&mut self.page_widths)
+    }
+
+    /// Give each converted metafile the display width of the first page that shows it, as reading all pages afresh would.
+    pub(crate) fn settle_display_widths<'a>(&mut self, pages: impl DoubleEndedIterator<Item = &'a BTreeMap<String, f64>>) {
+        // the first page is written last, so it wins
+        for (id, width) in pages.rev().flatten() {
+            if let Some(record) = self.records.get_mut(id) {
+                record.extra.insert("displayWidth".to_string(), serde_json::json!(width));
+            }
+        }
+    }
+
     fn media_for(
         &mut self,
         package: &Package,
@@ -296,11 +313,8 @@ pub(crate) fn attach_images(
         // An EMF's hairlines depend on the size it is shown at: remember the
         // first shape's width so the SVG conversion keeps them one pixel wide.
         if matches!(record.ext.as_deref(), Some("emf" | "wmf")) && record.media_type.as_deref() == Some("image/svg+xml") {
-            if let Some(stored) = record.id.as_ref().and_then(|id| media.records.get_mut(id)) {
-                stored
-                    .extra
-                    .entry("displayWidth".to_string())
-                    .or_insert_with(|| serde_json::json!(shape.w.max(1.0)));
+            if let Some(id) = record.id.as_ref() {
+                media.page_widths.entry(id.clone()).or_insert_with(|| shape.w.max(1.0));
             }
         }
         let w = shape.w.max(1.0);

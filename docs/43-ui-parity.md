@@ -178,7 +178,7 @@ these are row counts, not a count of every Visio button.
 | Shape Styles: Effects (shadow, reflection, glow, soft edges, bevel, 3-D rotation) | S9 | p:shadow | partial | partial | Shadow, glow, soft edges and reflection on / off (one preset each; no settings) | P2 |
 | Arrange: Align Left / Center / Right / Top / Middle / Bottom | S13 | arrL arrCx arrRt arrT arrM arrB | present | present | Aligns to the first selected; Visio aligns to the primary shape (S13) | P0 |
 | Arrange: Auto Align | S13 | - | missing | missing | Straightens connector lines | P3 |
-| Arrange: Position > Auto Align & Space, Auto Space, Spacing Options | S13, S28 | - | missing | missing | | P2 |
+| Arrange: Position > Auto Align & Space, Auto Space, Spacing Options | S13, S28 | Desktop: Tidy Spacing straightens the selected shapes into rows and columns with equal gaps (our own rule, `engine/src/tidy.rs`) | partial | No spacing options; not compared with Visio's result | | P2 |
 | Arrange: Position > Distribute (three or more) | S13 | arrDistH arrDistV | present | present | | P0 |
 | Arrange: Position > Rotate Left 90, Rotate Right 90 | S19 | rotL rotR | present | present | | P0 |
 | Arrange: Position > Flip Horizontal / Vertical | S19 | flipH flipV | present | present | | P0 |

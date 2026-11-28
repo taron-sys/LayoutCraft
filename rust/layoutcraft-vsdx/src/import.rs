@@ -36,12 +36,24 @@ pub struct ImportState {
     pages: Vec<Option<std::sync::Arc<PageCache>>>,
     /// Per page: why each shape that is not in the model was left out.
     left_out: Vec<Vec<String>>,
+    /// Per page: the page's name when it states no height and [`ASSUMED_PAGE_HEIGHT`] was taken.
+    without_height: Vec<Option<String>>,
+    /// Per page: the display widths its shapes give to converted metafiles (see `MediaCollector::settle_display_widths`).
+    metafile_widths: Vec<BTreeMap<String, f64>>,
 }
+
+/// The height in inches taken for a page that states none (the same the writers assume).
+pub const ASSUMED_PAGE_HEIGHT: f64 = 11.0;
 
 impl ImportState {
     /// The shapes of the file the import could not read, one line each with the page and the reason. They stay in the file.
     pub fn left_out(&self) -> Vec<String> {
         self.left_out.iter().flatten().cloned().collect()
+    }
+
+    /// The names of the pages that state no height.
+    pub fn pages_without_height(&self) -> Vec<String> {
+        self.without_height.iter().flatten().cloned().collect()
     }
 }
 
@@ -165,12 +177,16 @@ pub fn import_document_with(
     let mut media_collector = reuse.as_ref().map(|(_, _, state, _)| state.media.clone()).unwrap_or_default();
     let mut new_page_caches: Vec<Option<std::sync::Arc<PageCache>>> = Vec::new();
     let mut left_out: Vec<Vec<String>> = Vec::new();
+    let mut without_height: Vec<Option<String>> = Vec::new();
+    let mut metafile_widths: Vec<BTreeMap<String, f64>> = Vec::new();
     for (page_index, page) in pages.into_iter().enumerate() {
         if let Some((old_package, old_document, old_state, old_pages)) = &reuse {
             if old_pages.get(page_index).is_some_and(|before| page_unchanged(old_package, package, before, &page)) {
                 out.push(old_document.pages[page_index].clone());
                 new_page_caches.push(old_state.pages.get(page_index).cloned().flatten());
                 left_out.push(old_state.left_out.get(page_index).cloned().unwrap_or_default());
+                without_height.push(old_state.without_height.get(page_index).cloned().flatten());
+                metafile_widths.push(old_state.metafile_widths.get(page_index).cloned().unwrap_or_default());
                 continue;
             }
         }
@@ -190,10 +206,9 @@ pub fn import_document_with(
             None => base_theme,
         };
         theme.legacy_shadow_offset = page.shadow_offset;
-        let page_height = match page.height {
-            Some(height) => height,
-            None => page_height_inches(package, &page.part)?,
-        };
+        let stated = page.height.or_else(|| page_height_inches(package, &page.part).ok());
+        without_height.push(stated.is_none().then(|| page.name.clone()));
+        let page_height = stated.unwrap_or(ASSUMED_PAGE_HEIGHT);
         let tree = package.page_shapes(&page.part)?;
         let (resolved, unread) = catalog.resolve_readable(&tree);
         left_out.push(unread.into_iter().map(|reason| format!("page \"{}\": {reason}", page.name)).collect());
@@ -320,6 +335,7 @@ pub fn import_document_with(
         let guides = collect_guides(&resolved);
         let groups = collect_groups(&resolved, &shapes, page_height);
         let containers = crate::containers::apply(&resolved, &mut shapes, &mut connectors);
+        metafile_widths.push(media_collector.take_page_widths());
         out.push(Page {
             id: page.id.clone(),
             name: page.name,
@@ -335,6 +351,7 @@ pub fn import_document_with(
             extra: Default::default(),
         });
     }
+    media_collector.settle_display_widths(metafile_widths.iter());
     let document = Document {
         schema_version: SCHEMA_VERSION,
         version: 1,
@@ -345,7 +362,7 @@ pub fn import_document_with(
         media: media_collector.records.clone(),
         extra: Default::default(),
     };
-    Ok((document, ImportState { media: media_collector, shared: Some(shared), pages: new_page_caches, left_out }))
+    Ok((document, ImportState { media: media_collector, shared: Some(shared), pages: new_page_caches, left_out, without_height, metafile_widths }))
 }
 
 /// Layer indices from a shape's `LayerMember` cell (`"0;2"`).
