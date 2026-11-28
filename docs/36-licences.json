@@ -165,6 +165,12 @@
    "ok": true
   },
   {
+   "name": "craft-zip",
+   "version": "0.1.0",
+   "license": "MIT OR Apache-2.0",
+   "ok": true
+  },
+  {
    "name": "crc32fast",
    "version": "1.5.3",
    "license": "MIT OR Apache-2.0",

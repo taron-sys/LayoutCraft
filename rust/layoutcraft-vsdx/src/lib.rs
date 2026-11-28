@@ -9,13 +9,14 @@ use std::fmt;
 use std::fs::File;
 use std::io::Read;
 use std::path::Path;
-use zip::ZipArchive;
 
 /// Shapes inside shapes: Visio drawings nest a few levels (a group in a group); the importer and the editor walk the tree
 /// recursively, so a hostile file with thousands of levels would overflow the stack (a wasm trap that poisons the engine).
 const MAX_SHAPE_DEPTH: usize = 200;
 const MAX_ENTRY_BYTES: u64 = 256 * 1024 * 1024;
 const MAX_TOTAL_BYTES: u64 = 512 * 1024 * 1024;
+/// A drawing has a few hundred parts; a ZIP that declares more than this is refused before its directory is read.
+const MAX_ENTRIES: u64 = 100_000;
 pub(crate) const REL_NS: &str =
     "http://schemas.openxmlformats.org/officeDocument/2006/relationships";
 pub mod colorexpr;
@@ -82,6 +83,15 @@ impl std::error::Error for Error {}
 impl From<zip::result::ZipError> for Error {
     fn from(value: zip::result::ZipError) -> Self {
         Error(value.to_string())
+    }
+}
+
+/// A ZIP that could not be read, in the words the user sees: a limit names the part, the total or the entry count.
+fn zip_error(error: craft_zip::Error) -> Error {
+    match error {
+        craft_zip::Error::BudgetSpent { .. } => Error("VSDX package exceeds the uncompressed size limit".into()),
+        craft_zip::Error::EntryTooLarge { name, limit } => Error(format!("ZIP entry too large: {name} (more than {limit} bytes)")),
+        other => Error(other.to_string()),
     }
 }
 
@@ -379,27 +389,24 @@ impl Package {
     }
 
     fn from_zip_bytes(bytes: &[u8]) -> Result<Self> {
-        let mut archive = ZipArchive::new(std::io::Cursor::new(bytes))?;
+        // craft-zip checks the entry count on the raw bytes before the directory is indexed, refuses an entry that expands past
+        // MAX_ENTRY_BYTES or past the size it declares, and keeps the running total under MAX_TOTAL_BYTES while it reads.
+        let limits = craft_zip::Limits { max_entries: MAX_ENTRIES, max_total_bytes: MAX_TOTAL_BYTES };
+        let mut archive = craft_zip::Archive::open(bytes, limits).map_err(zip_error)?;
+        // two entries with one name: readers disagree on which one is the part, so neither is taken
+        if archive.has_duplicate_names() {
+            return Err(Error("two ZIP entries have the same name".into()));
+        }
         let mut entries = BTreeMap::new();
-        let mut total = 0u64;
         for index in 0..archive.len() {
-            let mut entry = archive.by_index(index)?;
-            let name = entry.name().map_err(|e| Error(e.to_string()))?.to_string();
+            let name = archive.raw_entry_name(index).map_err(zip_error)?.ok_or_else(|| Error("ZIP entry without a name".into()))?;
             normalize_part_name(&name)?;
-            let size = entry.size();
-            if size > MAX_ENTRY_BYTES {
-                return Err(Error(format!("ZIP entry too large: {name} ({size} bytes)")));
-            }
-            let mut bytes = Vec::with_capacity(size.min(8 * 1024 * 1024) as usize);
-            entry.read_to_end(&mut bytes)?;
+            let bytes = archive
+                .read_index(index, MAX_ENTRY_BYTES)
+                .map_err(zip_error)?
+                .ok_or_else(|| Error(format!("unsafe ZIP entry name: {name}")))?;
             if name.ends_with(".xml") && (name.starts_with("visio/pages/") || name.starts_with("visio/masters/")) && shape_depth_exceeds(&bytes, MAX_SHAPE_DEPTH) {
                 return Err(Error(format!("{name}: shapes are nested more than {MAX_SHAPE_DEPTH} levels deep")));
-            }
-            total = total.saturating_add(bytes.len() as u64);
-            if total > MAX_TOTAL_BYTES {
-                return Err(Error(
-                    "VSDX package exceeds the uncompressed size limit".into(),
-                ));
             }
             entries.insert(name, bytes);
         }

@@ -1,0 +1,29 @@
+# Vendored from craft-libs (https://github.com/storytold/craft-libs, crates/zip) at commit 09c3736e7bbeb91bee91a89eb893ae3850691f69,
+# unmodified except this manifest: the workspace-inherited fields are written out, the workspace lints are left to LayoutCraft's, and the
+# optional `lenient-bzip2`, `lenient-lzma`, `lenient-zstd` and `serde` features (with their dependencies) are left out. See PROVENANCE.md.
+[package]
+name = "craft-zip"
+description = "ZIP archives from untrusted files: a preflight of the end records and central directory before anything is indexed, entry reads that don't trust declared sizes, duplicate-name detection, and a deterministic writer."
+version = "0.1.0"
+edition = "2024"
+license = "MIT OR Apache-2.0"
+rust-version = "1.95"
+repository = "https://github.com/storytold/craft-libs"
+publish = false
+
+[dependencies]
+thiserror = "2"
+# `deflate-flate2` with flate2's default miniz_oxide backend (as in craft-libs).
+zip = { version = "9", default-features = false, features = ["deflate-flate2"] }
+flate2 = { version = "1", default-features = false, features = ["rust_backend"] }
+# `lenient`: DEFLATE for the raw-bytes reader.
+miniz_oxide = { version = "0.8", optional = true }
+
+[features]
+# `zip64_entry_count_sample`, the regression input for a reader's own entry-count test.
+test-support = []
+# `craft_zip::lenient`: the raw-bytes reader for inspectors, without `zip`.
+lenient = ["dep:miniz_oxide"]
+
+[dev-dependencies]
+serde_json = "1"
