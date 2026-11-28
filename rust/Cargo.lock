@@ -717,6 +717,13 @@ dependencies = [
 ]
 
 [[package]]
+name = "craft-atomic"
+version = "0.1.0"
+dependencies = [
+ "rustix 1.1.6",
+]
+
+[[package]]
 name = "crc32fast"
 version = "1.5.3"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -1842,6 +1849,7 @@ dependencies = [
 name = "layoutcraft-app"
 version = "0.1.0-rc.5"
 dependencies = [
+ "craft-atomic",
  "eframe",
  "image",
  "layoutcraft-engine",
@@ -1901,6 +1909,7 @@ dependencies = [
 name = "layoutcraft-mcp"
 version = "0.1.0-rc.5"
 dependencies = [
+ "craft-atomic",
  "layoutcraft-engine",
  "serde",
  "serde_json",

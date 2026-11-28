@@ -71,7 +71,7 @@ fn write_preference(file: &Path, preference: ThemePreference) -> std::io::Result
         std::fs::create_dir_all(folder)?;
     }
     let stored = PALETTES.iter().find(|(_, _, p)| *p == preference).map_or("system", |(stored, _, _)| stored);
-    std::fs::write(file, stored)
+    craft_atomic::atomic_write(file, stored.as_bytes())
 }
 
 fn preference_file() -> Option<PathBuf> {

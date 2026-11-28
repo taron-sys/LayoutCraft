@@ -1,0 +1,16 @@
+# Vendored from craft-libs (https://github.com/storytold/craft-libs, crates/atomic) at commit 09c3736e7bbeb91bee91a89eb893ae3850691f69,
+# unmodified except this manifest: the workspace-inherited fields are written out and the workspace lints are left to LayoutCraft's.
+# See PROVENANCE.md in this folder.
+[package]
+name = "craft-atomic"
+version = "0.1.0"
+edition = "2024"
+license = "MIT OR Apache-2.0"
+rust-version = "1.95"
+repository = "https://github.com/storytold/craft-libs"
+description = "Crash-safe atomic file writing and replacement for the Craft suite"
+publish = false
+autotests = false
+
+[target.'cfg(target_vendor = "apple")'.dependencies]
+rustix = { version = "1.1.6", default-features = false, features = ["std", "fs"] }
