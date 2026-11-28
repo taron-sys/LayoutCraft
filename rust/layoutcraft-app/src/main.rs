@@ -2308,7 +2308,7 @@ fn remember_recent(file: &Path, opened: &Path) -> std::io::Result<()> {
     if let Some(folder) = file.parent() {
         fs::create_dir_all(folder)?;
     }
-    fs::write(file, list.iter().map(|path| format!("{}\n", path.display())).collect::<String>())
+    craft_atomic::atomic_write(file, list.iter().map(|path| format!("{}\n", path.display())).collect::<String>().as_bytes())
 }
 
 #[cfg(test)]
@@ -7461,7 +7461,7 @@ impl LayoutCraftApp {
             .filter(|_| self.engine.conversion.is_none())
             .unwrap_or("vsdx");
         let output = path.with_file_name(format!("{stem}-edited.{extension}"));
-        match fs::write(&output, bytes.clone()) {
+        match craft_atomic::atomic_write(&output, &bytes) {
             Ok(()) => {
                 self.baseline = self.engine.document.clone();
                 self.dirty = false;
@@ -7576,7 +7576,7 @@ impl LayoutCraftApp {
         };
         // What is written is a .vsdx package: never under an old format's name, which could be the file that was opened.
         let path = vsdx_name(&path);
-        match fs::write(&path, bytes) {
+        match craft_atomic::atomic_write(&path, &bytes) {
             Ok(()) => {
                 self.loaded_path = Some(path.clone());
                 self.path_input = path.display().to_string();
@@ -8584,7 +8584,7 @@ impl LayoutCraftApp {
         if let Some(dir) = file.parent() {
             let _ = fs::create_dir_all(dir);
         }
-        let _ = fs::write(file, text);
+        let _ = craft_atomic::atomic_write(&file, text.as_bytes());
     }
 
     /// Open again the stencils of the last session (files that no longer exist are skipped).
@@ -11526,7 +11526,7 @@ impl eframe::App for LayoutCraftApp {
                 match made {
                     Ok((text, what)) => {
                         if let Some(path) = file_dialog::save_ext(&format!("{stem}.{ext}"), label, ext) {
-                            self.status = match fs::write(&path, text) {
+                            self.status = match craft_atomic::atomic_write(&path, &text) {
                                 Ok(()) => format!("Exported {what} to {}", path.display()),
                                 Err(error) => format!("Could not save {}: {error}", path.display()),
                             };
@@ -11637,7 +11637,7 @@ impl eframe::App for LayoutCraftApp {
                     let csv = format!("\u{feff}{}", layoutcraft_engine::inventory::inventory_csv(&model, &self.page_names(), self.page_index, &columns, self.report_all));
                     let base = self.loaded_path.as_ref().and_then(|p| p.file_stem()).map(|n| n.to_string_lossy().to_string()).unwrap_or_else(|| "drawing".to_string());
                     if let Some(path) = file_dialog::save_csv(&format!("{base}-inventory.csv")) {
-                        self.status = match fs::write(&path, csv) {
+                        self.status = match craft_atomic::atomic_write(&path, csv.as_bytes()) {
                             Ok(()) => format!("Saved the report to {}", path.display()),
                             Err(error) => format!("Could not save {}: {error}", path.display()),
                         };
@@ -11685,7 +11685,7 @@ impl eframe::App for LayoutCraftApp {
                 let csv = format!("\u{feff}{}", layoutcraft_engine::compare::diffs_to_csv(&self.compare_diffs));
                 let base = self.loaded_path.as_ref().and_then(|p| p.file_stem()).map(|n| n.to_string_lossy().to_string()).unwrap_or_else(|| "drawing".to_string());
                 if let Some(path) = file_dialog::save_csv(&format!("{base}-compare.csv")) {
-                    self.status = match fs::write(&path, csv) {
+                    self.status = match craft_atomic::atomic_write(&path, csv.as_bytes()) {
                         Ok(()) => format!("Saved {} difference(s) to {}", self.compare_diffs.len(), path.display()),
                         Err(error) => format!("Could not save {}: {error}", path.display()),
                     };
@@ -11747,7 +11747,7 @@ impl eframe::App for LayoutCraftApp {
             if save_csv {
                 let csv = layoutcraft_engine::check::issues_to_csv(&self.check_issues, &names);
                 match file_dialog::save_csv("check-diagram.csv") {
-                    Some(path) => match fs::write(&path, csv) {
+                    Some(path) => match craft_atomic::atomic_write(&path, csv.as_bytes()) {
                         Ok(()) => self.status = format!("Saved the list to {}", path.display()),
                         Err(error) => self.status = format!("Could not save {}: {error}", path.display()),
                     },

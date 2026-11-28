@@ -246,7 +246,7 @@ impl Server {
                 if let Some(dir) = full.parent() {
                     std::fs::create_dir_all(dir).map_err(|e| e.to_string())?;
                 }
-                std::fs::write(&full, self.engine.export().ok_or("no document")?).map_err(|e| e.to_string())?;
+                craft_atomic::atomic_write(&full, self.engine.export().ok_or("no document")?).map_err(|e| e.to_string())?;
                 Ok(format!("saved {}", a["path"].as_str().unwrap_or("")))
             }
             "list_pages" => {
@@ -284,7 +284,7 @@ impl Server {
                 if let Some(dir) = full.parent() {
                     std::fs::create_dir_all(dir).map_err(|e| e.to_string())?;
                 }
-                std::fs::write(&full, &text).map_err(|e| e.to_string())?;
+                craft_atomic::atomic_write(&full, text.as_bytes()).map_err(|e| e.to_string())?;
                 Ok(format!("wrote {shown} ({} characters)", text.encode_utf16().count()))
             }
             "draw_shape" => {

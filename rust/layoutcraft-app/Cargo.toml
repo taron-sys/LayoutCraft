@@ -7,6 +7,7 @@ license = "MIT OR Apache-2.0"
 publish = false
 
 [dependencies]
+craft-atomic = { path = "../vendor/craft-atomic" } # MIT OR Apache-2.0: crash-safe saving (vendored from craft-libs, see its PROVENANCE.md)
 eframe = "0.37"
 image = { version = "0.25", default-features = false, features = ["png"] }
 layoutcraft-engine = { path = "../layoutcraft-engine" }
