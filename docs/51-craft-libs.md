@@ -43,11 +43,20 @@ in the offline cache), and on Windows two git forks of `winprint.rs`. `layoutcra
 File > Print (Ctrl+P) makes the PDF of File > Export and hands it to CUPS (`lp`, the printers from `lpstat`, a printer and the number of
 copies). Windows has no print path yet: the PDF opens in the system's viewer, and the dialog and the status line say so.
 
+### Hardened ZIP reading: `craft-zip` (2026-11-29, #98)
+
+Vendored in `rust/vendor/craft-zip` (see its `PROVENANCE.md`). The package reader refuses an archive that declares more than 100,000
+entries before its directory is indexed, refuses two entries with one name, and keeps each part within 256 MiB and all of them within
+512 MiB while it reads (`tests/hostile_zip.rs`).
+
+### TIFF previews (2026-11-29, #97)
+
+Not from craft-libs: the `tiff` feature of the `image` crate already in use. TIFF pictures are served to the renderers as PNG
+(`tests/tiff_pictures.rs`).
+
 ## Todo
 
-1. **Hardened ZIP reading: `craft-zip`** (#98).
-2. **TIFF previews** (#97), with the `tiff` feature of the `image` crate; nothing from craft-libs.
-3. **DXF import: `craft-dxf`.** A DXF tag reader and writer from the published DXF reference; LayoutCraft only exports DXF today. The
+1. **DXF import: `craft-dxf`.** A DXF tag reader and writer from the published DXF reference; LayoutCraft only exports DXF today. The
    mapping from DXF entities, layers, units and text to shapes is the work, and needs a decision on what is imported first.
 
 ## Not used
