@@ -21,6 +21,7 @@ mod styles;
 mod help;
 mod mcpinfo;
 mod ribbon;
+mod settings;
 
 /// The current time as `YYYY-MM-DDTHH:MM:SS` (UTC; no date-time dependency: days since 1970 -> civil date).
 fn iso_now() -> String {
@@ -2289,9 +2290,9 @@ mod full_screen_page_tests {
 /// How many recently opened drawings are remembered.
 const RECENT_LIMIT: usize = 8;
 
-/// `%APPDATA%\LayoutCraft\recent.txt` (one path per line, newest first), beside the list of opened stencils.
+/// `recent.txt` in the settings folder (`settings.rs`): one path per line, newest first.
 fn recent_file() -> Option<std::path::PathBuf> {
-    stencil_memory_file().map(|file| file.with_file_name("recent.txt"))
+    settings::file("recent.txt")
 }
 
 fn read_recent(file: &Path) -> Vec<std::path::PathBuf> {
@@ -5297,10 +5298,9 @@ struct StencilEntry {
     path: Option<std::path::PathBuf>,
 }
 
-/// The file that remembers the opened stencils (one path per line): `%APPDATA%\LayoutCraft\stencils.txt`.
+/// The file that remembers the opened stencils (one path per line): `stencils.txt` in the settings folder (`settings.rs`).
 fn stencil_memory_file() -> Option<std::path::PathBuf> {
-    let base = std::env::var_os("APPDATA").or_else(|| std::env::var_os("XDG_CONFIG_HOME")).or_else(|| std::env::var_os("HOME").map(|h| std::path::PathBuf::from(h).join(".config").into_os_string()))?;
-    Some(std::path::PathBuf::from(base).join("LayoutCraft").join("stencils.txt"))
+    settings::file("stencils.txt")
 }
 
 /// Whether a master name matches the pane's search text (case-insensitive substring; empty matches all).
@@ -5860,6 +5860,10 @@ impl LayoutCraftApp {
         };
         if let Some(path) = initial {
             app.load(&cc.egui_ctx, Path::new(&path));
+        }
+        // portable mode asked for but its folder cannot be written: the settings go elsewhere, and the user has to know
+        if let Some(notice) = &settings::place().notice {
+            app.status = format!("{notice} {}", app.status);
         }
         app
     }
