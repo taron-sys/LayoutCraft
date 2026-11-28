@@ -96,7 +96,7 @@ setup are not carried over; connectors keep only their current route; the theme 
 | Opened stencils are remembered in IndexedDB, per browser and origin | Code | Cleared with site data |
 | No service worker or offline install | Code | |
 | Supported browsers beyond Chrome and Edge | Unverified | |
-| ZIP64 and encrypted packages | Unverified | The reader limits entries to 256 MiB each (`MAX_ENTRY_BYTES`) |
+| ZIP64 and encrypted packages | Unverified | The reader (`craft-zip`) limits a package to 100,000 entries, each part to 256 MiB and all parts to 512 MiB, and refuses two entries with one name (`tests/hostile_zip.rs`); no ZIP64 drawing has been tried |
 
 ## 7. Verification and engineering gaps
 
