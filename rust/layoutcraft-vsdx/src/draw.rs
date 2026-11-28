@@ -256,7 +256,7 @@ pub fn draw_shape(package: &Package, page_index: usize, kind: DrawKind, x0: f64,
     let id = next_shape_id(package, page_index)?;
     let pages = package.pages()?;
     let page = pages.get(page_index).ok_or_else(|| Error(format!("page {page_index} is out of range")))?;
-    let mut xml = package.text(&page.part)?.to_string();
+    let xml = package.text(&page.part)?.to_string();
     let shape = shape_xml(id, kind, x0, y0, x1, y1, themed_style(package));
     insert_shape(package, &page.part, xml, &shape, id)
 }

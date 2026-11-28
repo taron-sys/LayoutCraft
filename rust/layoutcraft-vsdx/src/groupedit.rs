@@ -2985,7 +2985,8 @@ fn same_rows(node: &ResolvedShape, rows: &[GeometryRow]) -> bool {
     })
 }
 
-#[cfg(test)]
+// every test here reads the private corpus (docs/38-private-fixtures.md)
+#[cfg(all(test, private_fixtures))]
 mod hop_tests {
     use super::*;
 
@@ -3054,7 +3055,8 @@ mod hop_tests {
     }
 }
 
-#[cfg(test)]
+// every test here reads the private corpus (docs/38-private-fixtures.md)
+#[cfg(all(test, private_fixtures))]
 mod hop_code_tests {
     use super::*;
 
@@ -3083,7 +3085,8 @@ mod hop_code_tests {
     }
 }
 
-#[cfg(test)]
+// every test here reads the private corpus (docs/38-private-fixtures.md)
+#[cfg(all(test, private_fixtures))]
 mod hop_acceptance {
     use super::*;
 
@@ -3112,7 +3115,8 @@ mod hop_acceptance {
     }
 }
 
-#[cfg(test)]
+// every test here reads the private corpus (docs/38-private-fixtures.md)
+#[cfg(all(test, private_fixtures))]
 mod hop_reroute_tests {
     use super::*;
     use std::io::Cursor;

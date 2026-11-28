@@ -776,7 +776,7 @@ fn page_rels_part(page_part: &str) -> Result<String> {
     Ok(format!("{parent}/_rels/{file}.rels").replace('\\', "/"))
 }
 
-/// Like `write_package_with`, and the parts named in `remove` are left out of the new package.
+/// Like `write_package`, and the parts named in `remove` are left out of the new package.
 pub fn write_package_edit(package: &Package, extras: BTreeMap<String, Vec<u8>>, remove: &[String]) -> Result<Vec<u8>> {
     let mut archive = package.source_bytes().and_then(|bytes| zip::ZipArchive::new(Cursor::new(bytes)).ok());
     let mut writer = zip::ZipWriter::new(Cursor::new(Vec::with_capacity(package.source_bytes().map_or(0, |b| b.len() + 65536))));
@@ -814,11 +814,6 @@ fn entry_options(name: &str) -> zip::write::SimpleFileOptions {
     let packed = [".png", ".jpg", ".jpeg", ".gif"].iter().any(|ext| lower.ends_with(ext));
     // the zip "made by" host defaults to the build OS; pin it so the same model gives the same bytes everywhere
     zip::write::SimpleFileOptions::default().compression_method(if packed { zip::CompressionMethod::Stored } else { zip::CompressionMethod::Deflated }).system(zip::System::Dos)
-}
-
-/// The package with the given parts replaced or added (`write_package` for other modules of the crate).
-pub(crate) fn write_package_with(package: &Package, extras: BTreeMap<String, Vec<u8>>) -> Result<Vec<u8>> {
-    write_package(package, extras)
 }
 
 pub(crate) fn write_package(package: &Package, extras: BTreeMap<String, Vec<u8>>) -> Result<Vec<u8>> {

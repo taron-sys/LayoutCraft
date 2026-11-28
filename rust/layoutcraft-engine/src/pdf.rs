@@ -45,7 +45,7 @@ pub fn build_pdf(pages: &[PdfPageOut], title: &str) -> Result<Vec<u8>, String> {
     }
     let mut out: Vec<u8> = Vec::new();
     let mut offsets: Vec<usize> = vec![0];
-    let mut begin = |out: &mut Vec<u8>, offsets: &mut Vec<usize>, n: usize| {
+    let begin = |out: &mut Vec<u8>, offsets: &mut Vec<usize>, n: usize| {
         if offsets.len() <= n {
             offsets.resize(n + 1, 0);
         }

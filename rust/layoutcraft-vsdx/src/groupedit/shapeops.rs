@@ -290,13 +290,7 @@ fn pieces_of(rings: Vec<Ring>) -> Vec<Vec<Ring>> {
 }
 
 /// The XML of the new shape: the first shape's own XML (look, text, data) with the frame, the outline and the connection
-/// points rewritten for the result.
-fn result_xml(source: &str, id: u64, sections: &[Vec<Ring>], keep_text: bool) -> Result<String> {
-    let paths: Vec<Vec<(Ring, bool)>> = sections.iter().map(|s| s.iter().map(|r| (r.clone(), true)).collect()).collect();
-    result_xml_paths(source, id, &paths, keep_text)
-}
-
-/// `result_xml` for paths that may be open: every section holds `(points, closed)`; an all-closed section is filled (NoFill 0), a section with an open path is not (NoFill 1).
+/// points rewritten for the result. Every section holds `(points, closed)`; an all-closed section is filled (NoFill 0), a section with an open path is not (NoFill 1).
 fn result_xml_paths(source: &str, id: u64, sections: &[Vec<(Ring, bool)>], keep_text: bool) -> Result<String> {
     let all: Vec<&Ring> = sections.iter().flatten().map(|(ring, _)| ring).collect();
     let (mut x0, mut y0, mut x1, mut y1) = (f64::MAX, f64::MAX, f64::MIN, f64::MIN);

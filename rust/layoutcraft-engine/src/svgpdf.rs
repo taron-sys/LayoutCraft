@@ -84,7 +84,7 @@ fn path_ops(d: &str) -> Result<String, Unsupported> {
         }
         i += k;
         let (ox, oy) = if rel { (x, y) } else { (0.0, 0.0) };
-        let mut cubic = |x1: f64, y1: f64, x2: f64, y2: f64, x3: f64, y3: f64, out: &mut String, x: &mut f64, y: &mut f64, lc: &mut Option<(f64, f64)>, lq: &mut Option<(f64, f64)>| {
+        let cubic = |x1: f64, y1: f64, x2: f64, y2: f64, x3: f64, y3: f64, out: &mut String, x: &mut f64, y: &mut f64, lc: &mut Option<(f64, f64)>, lq: &mut Option<(f64, f64)>| {
             out.push_str(&format!("{} {} {} {} {} {} c\n", num(x1), num(y1), num(x2), num(y2), num(x3), num(y3)));
             *lc = Some((x2, y2));
             *lq = None;

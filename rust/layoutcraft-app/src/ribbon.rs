@@ -441,7 +441,6 @@ pub fn label(id: &str) -> String {
         "ungrp" => "Ungroup",
         "dup" => "Duplicate",
         "del" => "Delete",
-        "stylesBtn" => "Styles",
         "changeShapeBtn" => "Change Shape",
         "findBtn" => "Find",
         "fullScreen" => "Full Screen",
