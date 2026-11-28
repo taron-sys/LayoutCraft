@@ -599,7 +599,7 @@ pub(crate) fn path_ends(path: &str) -> Option<[((f64, f64), (f64, f64)); 2]> {
         }
         numbers.clear();
     }
-    let mut flush = |token: &mut String, numbers: &mut Vec<f64>| {
+    let flush = |token: &mut String, numbers: &mut Vec<f64>| {
         if let Ok(value) = token.parse::<f64>() {
             numbers.push(value);
         }

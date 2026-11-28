@@ -33,6 +33,7 @@ Differences from a Visio-made blank drawing noted then (none caused a dialog; al
 | Gap | Status | Notes |
 | --- | --- | --- |
 | No formula evaluation during import | Code | `layoutcraft-formula` exists, but no other crate depends on it. Import relies on cached values; `colorexpr.rs` evaluates a subset of colour formulas |
+| A master group whose master body holds a picture (`ForeignData`, for example rack units drawn as one EMF each) can come out blank | Code | `with_master_pictures` in `import.rs` would add a drawing-only child for each such picture, but nothing calls it (unused since the first commit; the compiler warns). Hooking it up changes the import output, so it needs the private corpus and a check against Visio; not measured how often it happens |
 | TIFF pictures are not previewed | Code | `media.rs`. EMF and WMF are converted to SVG; a metafile that cannot be converted is not previewed |
 | Embedded OLE objects and ink are not shown or edited | Unverified | Package parts that are not edited are kept when saving |
 | Old binary drawings lose formulas; version 5 and older are refused | Code | [47](47-legacy-formats.md). 414 of the local samples are version 5 (measured) |

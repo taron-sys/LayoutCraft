@@ -19,8 +19,6 @@ pub(super) struct Chrome {
     /// The ruler bands and their marks and numbers.
     pub ruler: Color32,
     pub ruler_ink: Color32,
-    /// The name under a stencil shape.
-    pub caption: Color32,
     /// Notices (unsaved changes, the picked shape) and problems (a missing font), as text on a panel.
     pub warning: Color32,
     pub error: Color32,
@@ -32,7 +30,6 @@ const DARK: Chrome = Chrome {
     canvas_text: Color32::from_gray(180),
     ruler: Color32::from_rgb(45, 48, 54),
     ruler_ink: Color32::from_gray(220),
-    caption: Color32::from_gray(200),
     warning: Color32::from_rgb(255, 196, 0),
     error: Color32::from_rgb(255, 90, 90),
 };
@@ -43,7 +40,6 @@ const LIGHT: Chrome = Chrome {
     canvas_text: Color32::from_gray(40),
     ruler: Color32::from_rgb(232, 234, 238),
     ruler_ink: Color32::from_gray(40),
-    caption: Color32::from_gray(50),
     warning: Color32::from_rgb(125, 80, 0),
     error: Color32::from_rgb(165, 20, 20),
 };
@@ -135,7 +131,7 @@ mod tests {
         for (dark, visuals) in [(true, Visuals::dark()), (false, Visuals::light())] {
             let colours = chrome(dark);
             let panel = visuals.panel_fill;
-            for text in [colours.caption, colours.warning, colours.error] {
+            for text in [colours.warning, colours.error] {
                 assert!(contrast(text, panel) >= 4.5, "dark {dark}: {text:?} on {panel:?}");
             }
             assert!(contrast(colours.canvas_text, colours.canvas) >= 4.5, "dark {dark}: canvas");

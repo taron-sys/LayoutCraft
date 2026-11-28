@@ -188,9 +188,3 @@ pub fn metafiles() -> Vec<(String, Vec<u8>)> {
     vec![("seed.emf".to_string(), emf()), ("seed.wmf".to_string(), wmf())]
 }
 
-/// One of the fixtures with a media part added (for a metafile inside a package): the part `visio/media/m.emf` with `data`.
-pub fn with_media(fixture: &[u8], name: &str, data: &[u8]) -> Vec<u8> {
-    let mut p = parts(fixture);
-    p.push((name.to_string(), data.to_vec()));
-    zip(&p)
-}

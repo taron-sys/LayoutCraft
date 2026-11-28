@@ -1514,11 +1514,10 @@ pub(crate) fn text_ink_extent(text: &SceneText) -> (f64, f64, f64, f64) {
 /// Where the lines of a left-aligned paragraph with a bullet or a first-line indent start (offsets from the text block's left
 /// edge). Measured in Visio (PNG export, `make-bullets.mjs`): the bullet sits at `IndLeft + IndFirst`, the first line's text starts
 /// at `IndLeft` when that is not 0 (else 0.573 in after the bullet), the other lines start at `IndLeft`; without a bullet the
-/// first line starts at `IndLeft + IndFirst`.
+/// first line starts at `IndLeft + IndFirst`. The other lines start at `paragraph.indent` (IndLeft), which the caller reads directly.
 struct ParaGeometry {
     bullet_x: Option<f64>,
     first_x: f64,
-    rest_x: f64,
 }
 
 fn bullet_run(paragraph: &SceneParagraph, text: &str) -> SceneRun {
@@ -1548,9 +1547,9 @@ fn paragraph_geometry(paragraph: &SceneParagraph, text: &SceneText) -> Option<Pa
     if paragraph.bullet {
         let width = run_width(&bullet_run(paragraph, &paragraph.bullet_str), text);
         let first_x = if paragraph.indent > 0.5 { paragraph.indent.max(line0 + width) } else { line0 + 55.0 };
-        Some(ParaGeometry { bullet_x: Some(line0), first_x, rest_x: paragraph.indent })
+        Some(ParaGeometry { bullet_x: Some(line0), first_x })
     } else {
-        Some(ParaGeometry { bullet_x: None, first_x: line0, rest_x: paragraph.indent })
+        Some(ParaGeometry { bullet_x: None, first_x: line0 })
     }
 }
 

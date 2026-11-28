@@ -557,7 +557,7 @@ fn resize_op_keeps_the_anchor_corner_but_not_the_text_block() {
     engine.open(example()).unwrap();
     let id = "6";
     let before = shape_of(&engine, id);
-    let (x, y, w, h) = (before["x"].as_f64().unwrap(), before["y"].as_f64().unwrap(), before["w"].as_f64().unwrap(), before["h"].as_f64().unwrap());
+    let (x, y, h) = (before["x"].as_f64().unwrap(), before["y"].as_f64().unwrap(), before["h"].as_f64().unwrap());
     let depth = engine.undo_depth();
     let connectors = engine.connectors_json(0).unwrap();
     // grow to 2.5 x 1.25 inch keeping the bottom-left corner (anchor 0,0 in the shape's own y-up fractions)
