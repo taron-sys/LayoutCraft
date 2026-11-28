@@ -17,6 +17,7 @@ mod not_a_drawing;
 pub mod pdf;
 pub mod svgpdf;
 pub mod svgutil;
+mod tidy;
 pub mod webpage;
 mod webpage_template;
 

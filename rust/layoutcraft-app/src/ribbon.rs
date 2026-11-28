@@ -82,6 +82,10 @@ impl Ribbon {
         if let Some(editing) = editing {
             editing.items.push(Item::Command { id: "selectMenu".to_string() });
         }
+        let arrange = ribbon.tabs.iter_mut().find(|tab| tab.name == "Home").and_then(|tab| tab.groups.iter_mut().find(|group| group.name == "Arrange"));
+        if let Some(arrange) = arrange {
+            arrange.items.push(Item::Command { id: "tidySpacing".to_string() });
+        }
         let show = ribbon.tabs.iter_mut().find(|tab| tab.name == "View").and_then(|tab| tab.groups.iter_mut().find(|group| group.name == "Show"));
         if let Some(show) = show {
             show.items.push(Item::Command { id: "paneInspector".to_string() });
@@ -200,6 +204,8 @@ pub enum Native {
     Inspector,
     /// a new container round the selected shapes
     InsertContainer,
+    /// straighten and evenly space the selected shapes
+    Tidy,
     Undo,
     Redo,
     SaveAs,
@@ -384,6 +390,7 @@ pub fn native(id: &str) -> Option<Native> {
         "newComment" => Native::Comments,
         "paneInspector" => Native::Inspector,
         "insertContainer" => Native::InsertContainer,
+        "tidySpacing" => Native::Tidy,
         _ => return None,
     })
 }
@@ -407,6 +414,7 @@ pub fn label(id: &str) -> String {
         "paneShapes" => "Shapes",
         "paneInspector" => "Inspector",
         "insertContainer" => "Container",
+        "tidySpacing" => "Tidy Spacing",
         "stylesBtn" => "Styles",
         "copyImgBtn" => "Copy as Picture",
         "paneSheet" => "Shape Formulas",
@@ -610,6 +618,7 @@ mod tests {
         expected.insert("View paneInspector".to_string());
         expected.insert("Insert insertContainer".to_string());
         expected.insert("Home selectMenu".to_string());
+        expected.insert("Home tidySpacing".to_string());
         assert_eq!(commands(Ribbon::for_desktop()), expected);
         let design = Ribbon::for_desktop().tabs.into_iter().find(|tab| tab.name == "Design").unwrap();
         assert!(!design.groups.iter().any(|group| group.name == "Borders & Titles"), "it is a menu of Backgrounds now");
