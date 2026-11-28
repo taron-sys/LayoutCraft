@@ -828,6 +828,10 @@ struct EndSites {
 /// shape, through the side of its own shape that faces it (`facing`), and the route keeps out of no box at that end but the point
 /// itself: the point lies inside the frame or off it (the ports of a switch module, above a thin frame), so going round the
 /// frame would only bend the route.
+fn is_group(node: &ResolvedShape) -> bool {
+    !node.children.is_empty() || !node.master_children.is_empty()
+}
+
 fn settle_ends(from: EndSites, to: EndSites) -> ((Vec<Site>, Rect), (Vec<Site>, Rect)) {
     let settle = |end: &EndSites, other: Rect| -> (Vec<Site>, Rect) {
         match (end.free, end.sites.first()) {
@@ -1083,16 +1087,10 @@ impl GroupEditor {
         let touched = |id: &str| self.chain(id).is_some_and(|chain| chain.iter().any(|node| moved.contains(&node.id)));
         let mut out = Vec::new();
         for (node, off) in self.connector_nodes() {
-            if num(node, "Angle").unwrap_or(0.0).abs() > EPS || touched(&node.id) {
+            if is_group(node) || num(node, "Angle").unwrap_or(0.0).abs() > EPS || touched(&node.id) {
                 continue;
             }
-            let glue = |prefix: &str| {
-                connects
-                    .iter()
-                    .find(|c| c.from_sheet == node.id && c.from_cell == format!("{prefix}X"))
-                    .map(|c| (c.to_sheet.as_str(), c.to_cell.strip_prefix("Connections.X").and_then(|n| n.parse::<usize>().ok())))
-            };
-            let (Some((from_id, from_n)), Some((to_id, to_n))) = (glue("Begin"), glue("End")) else { continue };
+            let (Some((from_id, from_n)), Some((to_id, to_n))) = (self.glued_point(connects, &node.id, "Begin"), self.glued_point(connects, &node.id, "End")) else { continue };
             if !touched(from_id) && !touched(to_id) {
                 continue;
             }
@@ -1104,6 +1102,26 @@ impl GroupEditor {
         }
         *self.shift.borrow_mut() = None;
         out
+    }
+
+    /// Where the `prefix` end ("Begin" / "End") of connector `id` is glued: the shape, and the 1-based connection point or
+    /// `None` for the whole shape. A point with a name of its own (`Connections.<name>.X`) is looked up by that name. No
+    /// answer when the end is loose or glued to something not understood: such a connector must be left as it is.
+    fn glued_point<'a>(&self, connects: &'a [Connect], id: &str, prefix: &str) -> Option<(&'a str, Option<usize>)> {
+        let glue = connects.iter().find(|c| c.from_sheet == id && c.from_cell == format!("{prefix}X"))?;
+        let (sheet, cell) = (glue.to_sheet.as_str(), glue.to_cell.as_str());
+        if matches!(cell, "PinX" | "PinY") {
+            return Some((sheet, None));
+        }
+        if let Some(n) = cell.strip_prefix("Connections.X").and_then(|n| n.parse::<usize>().ok()) {
+            return Some((sheet, Some(n)));
+        }
+        let name = cell.strip_prefix("Connections.")?.strip_suffix(".X")?;
+        let chain = self.chain(sheet)?;
+        let section = chain.last()?.sections.iter().find(|section| section.name == "Connection")?;
+        let (position, row) = section.rows.iter().enumerate().find(|(_, row)| row.name.as_deref() == Some(name))?;
+        let index = row.index.as_deref().and_then(|index| index.parse::<usize>().ok()).unwrap_or(position);
+        Some((sheet, Some(index + 1)))
     }
 
     /// Page position, outward direction and page box of connection point `n` (1-based, as in
@@ -1310,17 +1328,11 @@ impl GroupEditor {
         // New hop-free routes (page inches) of the connectors rerouted below, with their frame origin.
         let mut rerouted: BTreeMap<String, (Vec<(f64, f64)>, (f64, f64))> = BTreeMap::new();
         for (node, off) in self.connector_nodes() {
-            if num(node, "Angle").unwrap_or(0.0).abs() > EPS {
+            // A group with end points (a cable or shelf symbol) draws its members: a route written into it would destroy it.
+            if is_group(node) || num(node, "Angle").unwrap_or(0.0).abs() > EPS {
                 continue;
             }
-            // Where an end is glued: a connection point (`Connections.X<n>`) or the whole shape.
-            let glue = |prefix: &str| {
-                connects
-                    .iter()
-                    .find(|c| c.from_sheet == node.id && c.from_cell == format!("{prefix}X"))
-                    .map(|c| (c.to_sheet.as_str(), c.to_cell.strip_prefix("Connections.X").and_then(|n| n.parse::<usize>().ok())))
-            };
-            let (Some((from_id, from_n)), Some((to_id, to_n))) = (glue("Begin"), glue("End")) else { continue };
+            let (Some((from_id, from_n)), Some((to_id, to_n))) = (self.glued_point(connects, &node.id, "Begin"), self.glued_point(connects, &node.id, "End")) else { continue };
             let (Some(from_end), Some(to_end)) = (self.end_sites(from_id, from_n), self.end_sites(to_id, to_n)) else { continue };
             let ((from_sites, a), (to_sites, b)) = settle_ends(from_end, to_end);
             let Some((begin, end, route, nearest)) = route_ends(&from_sites, a, &to_sites, b) else { continue };
