@@ -20,41 +20,37 @@ app, and the app's own state files (`recent.txt`, `stencils.txt`, `appearance.tx
 Behaviour that changes with it:
 
 - A saved file is a new file: owner, group, ACLs, extended attributes, alternate data streams and hard links of the old file are not kept.
-- A crash between the write and the rename leaves a `.<name>.<pid>-<n>.craft_tmp` file beside the drawing. Nothing removes these yet
-  (`sweep_temp_files` exists; see the todo list).
+- A crash between the write and the rename leaves a `.<name>.<pid>-<n>.craft_tmp` file beside the drawing. The app removes such files
+  once they are a day old (below).
+
+### Removing left-over staging files (2026-11-28)
+
+`layoutcraft-app/src/staging.rs`: when a drawing is opened, and for the settings folder at start, `craft_atomic::sweep_temp_files`
+removes the staging files of that folder that are at least a day old, on a background thread. Other programs that use craft-atomic
+name their staging files the same way, so theirs are removed too once that old; no save leaves its staging file untouched for a day.
+Subfolders are not searched. The MCP server does not sweep its roots.
+
+### Portable settings (2026-11-28, #93)
+
+Not from craft-libs, but found in this review: the portable Windows zip wrote its state to `%APPDATA%\LayoutCraft` although its
+README said it did not. A `portable.txt` beside the program now keeps the state in `LayoutCraftData` beside it
+(`layoutcraft-app/src/settings.rs`, `docs/36-packaging.md`).
 
 ## Todo
 
 In order of value.
 
-1. **Remove orphaned staging files.** Call `craft_atomic::sweep_temp_files` with a minimum age (at least a day) for the folder of a drawing
-   after it was opened or saved, and for the settings folder at start.
-2. **Printing: `craft-print` without its `ui` feature.** The app exports PDF but has no Print command. The crate hands a PDF to CUPS or the
+1. **Printing: `craft-print` without its `ui` feature.** The app exports PDF but has no Print command. The crate hands a PDF to CUPS or the
    Windows spooler. Its printer and job widgets need `craft-ui`, which is built on a fork of egui (see "Not used"), so only the spooling part
    is a candidate; check what `craft-host` and `craft-winprint-gdi` bring in first.
-3. **Hardened ZIP reading: `craft-zip` (optionally `craft-opc`).** Built for untrusted archives: the end records and central directory are
+2. **Hardened ZIP reading: `craft-zip` (optionally `craft-opc`).** Built for untrusted archives: the end records and central directory are
    checked before anything is indexed, declared entry sizes are not trusted, ZIP64 is handled. `07-known-gaps.md` lists ZIP64 and encrypted
    packages as unverified. This changes `layoutcraft-vsdx`, so it needs the full gate and a wasm build check.
-4. **TIFF pictures are not previewed** (`07-known-gaps.md`). `craft-tiff` is mostly a tag reader over the `tiff` crate; enabling the `tiff`
+3. **TIFF pictures are not previewed** (`07-known-gaps.md`). `craft-tiff` is mostly a tag reader over the `tiff` crate; enabling the `tiff`
    feature of the `image` crate already in use is probably the smaller fix and needs nothing from craft-libs.
-5. **Settings: `craft-settings`.** Platform folders, a `config.toml`, atomic saves, recovery and migration, in place of the three text
-   files. Only worth it together with the portable mode below.
-6. **DXF import: `craft-dxf`.** A DXF tag reader and writer from the published DXF reference; LayoutCraft only exports DXF today.
-
-### Portable settings (found 2026-11-28)
-
-The app keeps its state in `%APPDATA%\LayoutCraft` (or `$XDG_CONFIG_HOME/LayoutCraft`, `~/.config/LayoutCraft`):
-`stencils.txt`, `recent.txt` and `appearance.txt` (`stencil_memory_file` in `layoutcraft-app/src/main.rs`). The portable Windows zip is
-the same program, so it writes there too. That contradicts `tools/package-portable.ps1`: its header says nothing is written outside the
-unpacked folder, and the `README-portable.txt` it writes says settings are not written outside the user's own files.
-
-Proposed fix (one change, app and packaging only):
-
-- A marker file beside `layoutcraft-app.exe` (shipped in the portable zip only) switches on portable mode: the state files go into a data
-  folder beside the program, and nothing is written to the per-user folders. Deleting the marker switches it off.
-- When that folder cannot be written (a read-only drive), the app says so in the status line and uses the per-user folder.
-- `README-portable.txt` describes this in place of the current sentence. The MSI and the Linux and macOS packages are unchanged.
-- A test checks that with the marker the state file is inside the program's folder, and without it it is not.
+4. **Settings: `craft-settings`.** Platform folders, a `config.toml`, atomic saves, recovery and migration, in place of the three text
+   files, now that portable mode exists (below).
+5. **DXF import: `craft-dxf`.** A DXF tag reader and writer from the published DXF reference; LayoutCraft only exports DXF today.
 
 ## Not used
 
