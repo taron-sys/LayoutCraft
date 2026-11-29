@@ -250,6 +250,18 @@ mod preview_tests {
     }
 }
 
+/// Whether `point` lies inside the closed path `path` (the last point joins the first), by counting crossings.
+fn inside_loop(path: &[egui::Pos2], point: egui::Pos2) -> bool {
+    let mut inside = false;
+    for (index, from) in path.iter().enumerate() {
+        let to = path[(index + 1) % path.len()];
+        if (from.y > point.y) != (to.y > point.y) && point.x < from.x + (point.y - from.y) * (to.x - from.x) / (to.y - from.y) {
+            inside = !inside;
+        }
+    }
+    inside
+}
+
 /// The ids whose box lies COMPLETELY inside the rubber band (the web shell's `enclosed`): `candidates` are (id, box) of the page-level shapes in drawing order.
 fn enclosed_ids(candidates: &[(String, egui::Rect)], band: egui::Rect) -> Vec<String> {
     let mut found: Vec<String> = Vec::new();
@@ -4311,6 +4323,45 @@ label"), 0.0, 0.0, 0.0, 0.0, 0).unwrap();
     }
 
     #[test]
+    fn a_lasso_selects_what_its_loop_goes_round() {
+        let (mut driver, ids) = Driver::new();
+        driver.width = 1920.0;
+        driver.frames(4);
+        let choose = |driver: &mut Driver| {
+            for label in ["Select \u{25be}", "Lasso select"] {
+                let at = *driver.texts(label).first().unwrap_or_else(|| panic!("nothing says {label:?}"));
+                driver.click(at.center(), Modifiers::NONE);
+                driver.frames(3);
+            }
+            assert!(driver.app.tool == super::Tool::Lasso);
+        };
+        choose(&mut driver);
+        let image = driver.app.image_rect(driver.app.last_viewport);
+        let shape = driver.app.doc_shape(&ids[0]).unwrap();
+        let corner = |dx: f64, dy: f64| driver.app.scene_to_screen(pos2((shape.x + dx) as f32, (shape.y + dy) as f32), image);
+        let (w, h) = (shape.w, shape.h);
+        // a loop of five points round the first shape, starting on empty canvas
+        let path = [corner(-20.0, -20.0), corner(w + 20.0, -20.0), corner(w + 20.0, h + 20.0), corner(w / 2.0, h + 30.0), corner(-20.0, h + 20.0)];
+        let button = |at, pressed| Event::PointerButton { pos: at, button: egui::PointerButton::Primary, pressed, modifiers: Modifiers::NONE };
+        driver.run(vec![Event::PointerMoved(path[0])]);
+        driver.run(vec![button(path[0], true)]);
+        for pair in path.windows(2) {
+            for step in 1..=8 {
+                driver.run(vec![Event::PointerMoved(pair[0] + (pair[1] - pair[0]) * (step as f32 / 8.0))]);
+            }
+        }
+        driver.run(vec![button(path[4], false)]);
+        driver.frames(3);
+        assert_eq!(driver.app.all_selected(), [ids[0].clone()], "{}", driver.app.status);
+        assert!(driver.app.tool == super::Tool::Select);
+        // Escape puts the lasso down
+        choose(&mut driver);
+        driver.key(Key::Escape, Modifiers::NONE);
+        driver.frames(3);
+        assert!(driver.app.tool == super::Tool::Select);
+    }
+
+    #[test]
     fn the_font_group_sets_and_removes_all_capitals() {
         let (mut driver, ids) = Driver::new();
         driver.app.selected = Some(ids[0].clone());
@@ -5303,6 +5354,8 @@ enum DragMode {
     Rotate,
     /// Drag on empty canvas: a rubber band that selects what it encloses.
     Marquee,
+    /// Drag with the lasso: the pointer's path (`App::lasso`) selects what it encloses.
+    Lasso,
     /// Drag one end of the selected connector (`App::conn_end` says which): glue it to a shape / connection point, or leave it loose.
     ConnEnd,
 }
@@ -5359,6 +5412,8 @@ enum Tool {
     Connector,
     /// Adds, chooses and deletes connection points.
     ConnectionPoint,
+    /// A drag draws a free loop and selects what lies inside it.
+    Lasso,
 }
 
 /// One open stencil of the Shapes pane: the engine's slot number, its title and its masters (id, name).
@@ -5637,6 +5692,8 @@ struct LayoutCraftApp {
     open_stencil_shown: Option<usize>,
     /// The masters placed last, newest first, as (stencil, master, name); kept while the app runs.
     recent_masters: Vec<(usize, String, String)>,
+    /// The path of the lasso being drawn, in scene pixels.
+    lasso: Vec<egui::Pos2>,
     /// The recently opened drawings shown on the File page, with when each was last changed (read once per visit).
     recent_dates: Vec<(std::path::PathBuf, String)>,
     /// The Shape Formulas window, while it is open.
@@ -5836,6 +5893,7 @@ impl LayoutCraftApp {
             shapes_minimised: false,
             open_stencil_shown: None,
             recent_masters: Vec::new(),
+            lasso: Vec::new(),
             recent_dates: Vec::new(),
             sheet_pane: None,
             canvas_keys: false,
@@ -6939,6 +6997,19 @@ impl LayoutCraftApp {
             self.preview = None;
             return;
         }
+        if self.tool == Tool::Lasso {
+            // the loop starts anywhere, on a shape too; Shift keeps what is selected and adds to it
+            if !shift {
+                self.selected = None;
+                self.extra_selected.clear();
+            }
+            self.lasso = vec![scene_pointer];
+            let start = egui::Rect::from_min_size(scene_pointer, egui::Vec2::ZERO);
+            self.drag = Some(DragState { visio_id: String::new(), mode: DragMode::Lasso, start_pointer: scene_pointer, end_pointer: scene_pointer, start_rect: start });
+            self.preview = Some(start);
+            self.panning = false;
+            return;
+        }
         if shift && self.tool == Tool::Select {
             if let Some(id) = self.pick_shape(scene_pointer) {
                 self.toggle_selected(&id);
@@ -7113,6 +7184,12 @@ impl LayoutCraftApp {
         let rect = match drag.mode {
             DragMode::Draw(_) => egui::Rect::from_two_pos(self.snapped_point(drag.start_pointer), self.snapped_point(pointer)),
             DragMode::Connect | DragMode::Marquee | DragMode::ConnEnd => egui::Rect::from_two_pos(drag.start_pointer, pointer),
+            DragMode::Lasso => {
+                if self.lasso.last().is_none_or(|last| last.distance(pointer) >= 2.0) {
+                    self.lasso.push(pointer);
+                }
+                egui::Rect::from_points(&self.lasso)
+            }
             DragMode::Rotate => {
                 let start_rect = drag.start_rect;
                 let shift = self.shift_down;
@@ -7204,6 +7281,15 @@ impl LayoutCraftApp {
             self.finish_marquee(rect);
             return;
         }
+        if drag.mode == DragMode::Lasso {
+            let path = std::mem::take(&mut self.lasso);
+            self.tool = Tool::Select;
+            self.select_enclosed(|shapes| {
+                let within = |shape: &egui::Rect| [shape.left_top(), shape.right_top(), shape.right_bottom(), shape.left_bottom()].iter().all(|corner| inside_loop(&path, *corner));
+                shapes.iter().filter(|(_, shape)| within(shape)).map(|(id, _)| id.clone()).collect()
+            });
+            return;
+        }
         if drag.mode == DragMode::ConnEnd {
             if let Some(state) = self.conn_end.take() {
                 self.commit_connector_end(ctx, &drag.visio_id, state.begin, drag.end_pointer);
@@ -7238,7 +7324,7 @@ impl LayoutCraftApp {
         let verb = match drag.mode {
             DragMode::Move => "Moved",
             DragMode::Resize(_) => "Resized",
-            DragMode::Draw(_) | DragMode::Connect | DragMode::Rotate | DragMode::Marquee | DragMode::ConnEnd => "Drew",
+            DragMode::Draw(_) | DragMode::Connect | DragMode::Rotate | DragMode::Marquee | DragMode::Lasso | DragMode::ConnEnd => "Drew",
         };
         let resized = matches!(drag.mode, DragMode::Resize(_));
         self.commit_rect(ctx, &drag.visio_id, rect, verb, resized);
@@ -7265,6 +7351,11 @@ impl LayoutCraftApp {
         if band.width() < 3.0 && band.height() < 3.0 {
             return;
         }
+        self.select_enclosed(|shapes| enclosed_ids(shapes, band));
+    }
+
+    /// Select the shapes `enclosed` picks from the boxes of the page-level shapes, added to the selection while Shift or Ctrl is held.
+    fn select_enclosed(&mut self, enclosed: impl Fn(&[(String, egui::Rect)]) -> Vec<String>) {
         let Some(scene) = self.scene.as_ref() else {
             return;
         };
@@ -7283,7 +7374,7 @@ impl LayoutCraftApp {
                 _ => None,
             })
             .collect();
-        let found = enclosed_ids(&candidates, band);
+        let found = enclosed(&candidates);
         let mut chosen: Vec<String> = self.all_selected();
         if !self.add_down {
             chosen.clear();
@@ -8054,6 +8145,11 @@ impl LayoutCraftApp {
                             *action = Some(Action::SelectKind(kind));
                             ui.close();
                         }
+                    }
+                    ui.separator();
+                    if ui.add(egui::Button::new("Lasso select").selected(self.tool == Tool::Lasso)).clicked() {
+                        *action = Some(Action::Lasso);
+                        ui.close();
                     }
                 })
                 .response
@@ -10431,8 +10527,10 @@ impl eframe::App for LayoutCraftApp {
                 self.text_editor = None;
                 // an Esc that left a text field (or a focused button) does not also drop the selection
                 if !self.focus_at_frame_start {
-                    if self.tool == Tool::ConnectionPoint {
+                    if matches!(self.tool, Tool::ConnectionPoint | Tool::Lasso) {
                         self.take_tool(Tool::Select);
+                        self.drag = None;
+                        self.preview = None;
                     }
                     self.selected_guide = None;
                     self.guide_drag = None;
@@ -11311,6 +11409,14 @@ impl eframe::App for LayoutCraftApp {
                         painter.line_segment([a, b], stroke);
                         y += step;
                     }
+                }
+                // the lasso's path, closed back to where it began
+                if let Some(DragState { mode: DragMode::Lasso, .. }) = &self.drag {
+                    let mut path: Vec<egui::Pos2> = self.lasso.iter().map(|point| self.scene_rect_to_screen(egui::Rect::from_min_size(*point, egui::Vec2::ZERO), image_rect).min).collect();
+                    if let Some(first) = path.first().copied() {
+                        path.push(first);
+                    }
+                    painter.add(egui::Shape::line(path, egui::Stroke::new(1.5, egui::Color32::from_rgb(0, 160, 255))));
                 }
                 // the rubber band
                 if let (Some(DragState { mode: DragMode::Marquee, .. }), Some(band)) = (&self.drag, self.preview) {
@@ -12268,6 +12374,10 @@ impl LayoutCraftApp {
             Some(Action::DisbandContainer) => self.disband_container(&ctx),
             Some(Action::InsertContainer) => self.insert_container(&ctx),
             Some(Action::SelectKind(kind)) => self.select_kind(kind),
+            Some(Action::Lasso) => {
+                self.take_tool(Tool::Lasso);
+                self.status = "Draw a loop round the shapes to select (Esc cancels).".to_string();
+            }
             Some(Action::LockContainer(locked)) => self.lock_container(&ctx, locked),
             Some(Action::ZoomDialog) => self.zoom_draft = Some(ZoomDraft { focus: true, ..ZoomDraft::default() }),
             Some(Action::ZoomTo(percent)) => {
@@ -12322,6 +12432,8 @@ enum Action {
     InsertContainer,
     /// Select every object of one kind on the page.
     SelectKind(Kind),
+    /// Take the lasso: the next drag selects what it encloses.
+    Lasso,
     /// Lock or unlock the membership of the selected container.
     LockContainer(bool),
     /// Make the shown page a background page: it leaves the tabs.
