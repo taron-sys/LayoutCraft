@@ -134,7 +134,7 @@ these are row counts, not a count of every Visio button.
 | Save As | unverified | save | present | present | | P1 |
 | Export | unverified | exportBtn | present | present | | P2 |
 | Copy as picture | unverified | copyImgBtn | partial | present | Desktop: the whole page; not a selection | P3 |
-| Print | S1 (Ctrl+P is a web shortcut) | print | missing | present | Browser prints through the page | P1 |
+| Print | S1 (Ctrl+P is a web shortcut) | print; desktop: File > Print | present | present | Browser prints through the page | P1 |
 | Info / document properties | unverified | docPropsBtn | present | present | | P2 |
 | Options (Customize Ribbon, Advanced) | S16, S11 | - | missing | missing | | P2 |
 | Close / recent files | unverified | - | partial | missing | Desktop: recent drawings on the File page; no Close | P2 |
@@ -161,7 +161,7 @@ these are row counts, not a count of every Visio button.
 | Font: Bold / Italic / Underline | S1 | p:bold | present | present | Desktop: buttons and Ctrl+B / I / U | P1 |
 | Font: strikethrough, caps, sub/superscript, font colour | S1 for caps and sub/superscript; others unverified | p:strike | partial | partial | Desktop: strikethrough, all capitals and text colour for the whole text; superscript, subscript and small capitals too | P2 |
 | Paragraph: align left / centre / right / justify | S1 | p:alignL | present | present | Desktop: the whole text of the selected shapes | P1 |
-| Paragraph: vertical align top / middle / bottom | S1 | Desktop: three buttons in the Paragraph group, under the horizontal alignment | missing | present (desktop) | | P2 |
+| Paragraph: vertical align top / middle / bottom | S1 | Desktop: three buttons in the Paragraph group, under the horizontal alignment | present | partial | | P2 |
 | Paragraph: indent, line spacing | unverified | p:indLeft, p:lineSp | present | present | Desktop: fixed choices of left indent and line spacing, whole text | P3 |
 | Tools: Pointer Tool (Ctrl+1) | S5, S1 | - (default tool) | present | partial | Desktop: the Select button in Home > Tools, and Ctrl+1 | P1 |
 | Tools: Text (Ctrl+2) | S9, S1 | insertTextBox | present | present | | P1 |
