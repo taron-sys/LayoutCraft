@@ -14,6 +14,7 @@ pub mod excalidraw_export;
 pub mod excalidraw_import;
 pub mod inventory;
 mod not_a_drawing;
+mod painter;
 pub mod pdf;
 pub mod svgpdf;
 pub mod svgutil;

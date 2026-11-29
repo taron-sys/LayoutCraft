@@ -4386,6 +4386,39 @@ label"), 0.0, 0.0, 0.0, 0.0, 0).unwrap();
     }
 
     #[test]
+    fn copy_format_gives_the_next_clicked_shape_the_look_of_the_first() {
+        let (mut driver, ids) = Driver::new();
+        driver.app.engine.edit(0, 10, &format!("{}\n{}", ids[0], serde_json::json!({ "fill": "#ff8800", "weight": 5 })), 0.0, 0.0, 0.0, 0.0, 0).unwrap();
+        driver.app.build_page(&driver.ctx.clone(), false);
+        driver.width = 1920.0;
+        driver.frames(4);
+        let press = |driver: &mut Driver| {
+            let at = driver.texts("Copy Format")[0];
+            driver.click(at.center(), Modifiers::NONE);
+            driver.frames(3);
+        };
+        let fill = |driver: &Driver, id: &str| driver.app.doc_shape(id).and_then(|shape| shape.fill.clone());
+        press(&mut driver);
+        assert!(driver.app.painter.is_none(), "nothing selected: {}", driver.app.status);
+        driver.app.selected = Some(ids[0].clone());
+        driver.frames(2);
+        press(&mut driver);
+        assert!(driver.app.painter.is_some() && fill(&driver, &ids[1]) != fill(&driver, &ids[0]));
+        let image = driver.app.image_rect(driver.app.last_viewport);
+        let shape = driver.app.doc_shape(&ids[1]).unwrap();
+        let at = driver.app.scene_to_screen(pos2((shape.x + shape.w / 2.0) as f32, (shape.y + shape.h / 2.0) as f32), image);
+        driver.click(at, Modifiers::NONE);
+        driver.frames(3);
+        assert_eq!(fill(&driver, &ids[1]), fill(&driver, &ids[0]), "{}", driver.app.status);
+        assert!(driver.app.painter.is_none());
+        // Escape puts a copied format down
+        press(&mut driver);
+        driver.key(Key::Escape, Modifiers::NONE);
+        driver.frames(3);
+        assert!(driver.app.painter.is_none());
+    }
+
+    #[test]
     fn the_font_group_sets_and_removes_all_capitals() {
         let (mut driver, ids) = Driver::new();
         driver.app.selected = Some(ids[0].clone());
@@ -5239,6 +5272,10 @@ mod file_dialog {
         run_ext(false, "Open stencil", None, "Visio stencils", "vssx;*.vss;*.vsx")
     }
 
+    pub fn open_picture() -> Option<PathBuf> {
+        run_ext(false, "Insert picture", None, "Pictures", "png;*.jpg;*.jpeg;*.gif;*.bmp")
+    }
+
     pub fn save_csv(default_name: &str) -> Option<PathBuf> {
         run_csv(true, "Save list as", Some(default_name))
     }
@@ -5282,6 +5319,9 @@ mod file_dialog {
     }
     pub fn open_stencil() -> Option<PathBuf> {
         FileDialog::new().set_title("Open stencil").add_filter("Visio stencils", &["vssx", "vss", "vsx"]).pick_file()
+    }
+    pub fn open_picture() -> Option<PathBuf> {
+        FileDialog::new().set_title("Insert picture").add_filter("Pictures", &["png", "jpg", "jpeg", "gif", "bmp"]).pick_file()
     }
 }
 
@@ -5718,6 +5758,8 @@ struct LayoutCraftApp {
     recent_masters: Vec<(usize, String, String)>,
     /// The path of the lasso being drawn, in scene pixels.
     lasso: Vec<egui::Pos2>,
+    /// A copied format waiting for its target: the page and shape it came from, and the style (`Engine::format_of`).
+    painter: Option<(usize, String, String)>,
     /// The recently opened drawings shown on the File page, with when each was last changed (read once per visit).
     recent_dates: Vec<(std::path::PathBuf, String)>,
     /// The Shape Formulas window, while it is open.
@@ -5918,6 +5960,7 @@ impl LayoutCraftApp {
             open_stencil_shown: None,
             recent_masters: Vec::new(),
             lasso: Vec::new(),
+            painter: None,
             recent_dates: Vec::new(),
             sheet_pane: None,
             canvas_keys: false,
@@ -8265,7 +8308,8 @@ impl LayoutCraftApp {
             || (native == Some(ribbon::Native::ShowRulers) && self.show_rulers)
             || (native == Some(ribbon::Native::ShowGuides) && self.show_guides)
             || (native == Some(ribbon::Native::ConnectArrows) && self.connect_arrows)
-            || (native == Some(ribbon::Native::Inspector) && self.inspector_open);
+            || (native == Some(ribbon::Native::Inspector) && self.inspector_open)
+            || (native == Some(ribbon::Native::Painter) && self.painter.is_some());
         let compact = self.ribbon_compact;
         let large = std::mem::take(&mut self.ribbon_large);
         let response = match icon.and_then(|name| self.icon_texture(ctx, &name)) {
@@ -8663,6 +8707,8 @@ impl LayoutCraftApp {
             N::SizePosition => Action::SizePosition,
             N::InsertContainer => Action::InsertContainer,
             N::Tidy => Action::Arrange(ArrangeCmd::Tidy),
+            N::InsertPicture => Action::InsertPicture,
+            N::Painter => Action::Painter,
             N::FullScreen => Action::FullScreen,
             N::ShapeData => Action::ShapeData,
             N::Find => Action::Find,
@@ -8848,6 +8894,38 @@ impl LayoutCraftApp {
             Err(error) => self.status = format!("Could not insert {}: {error}", path.display()),
         }
         true
+    }
+
+    /// Copy Format: take the look of the selected shape, to be given to what is selected next; a second use puts it down.
+    fn toggle_painter(&mut self) {
+        if self.painter.take().is_some() {
+            self.status = "Copy Format cancelled.".to_string();
+            return;
+        }
+        let Some(id) = self.selected.clone().filter(|_| self.extra_selected.is_empty()) else {
+            self.status = "Select the one shape whose format you want to copy.".to_string();
+            return;
+        };
+        match self.engine.format_of(self.page_index, &id) {
+            Ok(style) => {
+                self.painter = Some((self.page_index, id, style));
+                self.status = "Format copied: click the shape to give it to (Esc cancels).".to_string();
+            }
+            Err(error) => self.status = format!("Could not copy the format: {error}"),
+        }
+    }
+
+    /// Give a copied format to the selection once something other than its source is selected and no drag is going on.
+    fn paint_format(&mut self, ctx: &egui::Context) {
+        let Some((page, source, _)) = &self.painter else { return };
+        let target = self.selected.as_ref().is_some_and(|id| *page != self.page_index || id != source);
+        if !target || self.drag.is_some() {
+            return;
+        }
+        if let Some((.., style)) = self.painter.take() {
+            let ids = self.all_selected();
+            self.style_shapes(ctx, &ids, &style);
+        }
     }
 
     /// A master has been put on a page: it heads the recently used shapes, which hold the last few.
@@ -10400,6 +10478,7 @@ impl eframe::App for LayoutCraftApp {
         if let Some(backwards) = self.tab_cycle.take() {
             self.cycle_shape(backwards);
         }
+        self.paint_format(&ctx);
 
         let dropped = ctx.input(|input| {
             input
@@ -10573,6 +10652,7 @@ impl eframe::App for LayoutCraftApp {
             }
             if ctx.input(|input| input.key_pressed(egui::Key::Escape)) {
                 self.text_editor = None;
+                self.painter = None;
                 // an Esc that left a text field (or a focused button) does not also drop the selection
                 if !self.focus_at_frame_start {
                     if matches!(self.tool, Tool::ConnectionPoint | Tool::Lasso) {
@@ -12422,6 +12502,14 @@ impl LayoutCraftApp {
             Some(Action::DisbandContainer) => self.disband_container(&ctx),
             Some(Action::InsertContainer) => self.insert_container(&ctx),
             Some(Action::SelectKind(kind)) => self.select_kind(kind),
+            Some(Action::InsertPicture) => {
+                if let Some(path) = file_dialog::open_picture() {
+                    if !self.drop_picture(&ctx, &path) {
+                        self.status = format!("{} is not named as a PNG, JPEG, GIF or BMP picture.", path.display());
+                    }
+                }
+            }
+            Some(Action::Painter) => self.toggle_painter(),
             Some(Action::Lasso) => {
                 self.take_tool(Tool::Lasso);
                 self.status = "Draw a loop round the shapes to select (Esc cancels).".to_string();
@@ -12482,6 +12570,10 @@ enum Action {
     SelectKind(Kind),
     /// Take the lasso: the next drag selects what it encloses.
     Lasso,
+    /// Choose a picture file and put it on the page.
+    InsertPicture,
+    /// Copy the selected shape's format, or put the copied one down.
+    Painter,
     /// Lock or unlock the membership of the selected container.
     LockContainer(bool),
     /// Make the shown page a background page: it leaves the tabs.

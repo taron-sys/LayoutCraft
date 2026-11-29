@@ -155,7 +155,7 @@ these are row counts, not a count of every Visio button.
 | Clipboard: Paste | S4 (clipboard group named only in general) | paste | present | present | | P0 |
 | Clipboard: Cut | S4 | cut | present | present | | P0 |
 | Clipboard: Copy | S4 | copy | present | present | | P0 |
-| Format Painter (Ctrl+Shift+P) | S1 | painter | missing | present | Engine copy format exists for browser | P1 |
+| Format Painter (Ctrl+Shift+P) | S1 | painter; desktop: Home > Copy Format (once, then it is put down) | present | present | Copies fill, line, shadow and text; not gradients or other effects | P1 |
 | Font: family | S1 (Font group named) | p:fontFamily | present | present | Desktop: font list with search | P1 |
 | Font: size and Increase/Decrease size (Ctrl+Shift+> and <) | S1 | p:fontSize | present | present | Desktop: smaller / larger buttons, a typed size, and Ctrl+Shift+> / < (US key positions) | P1 |
 | Font: Bold / Italic / Underline | S1 | p:bold | present | present | Desktop: buttons and Ctrl+B / I / U | P1 |
@@ -203,7 +203,7 @@ these are row counts, not a count of every Visio button.
 |---|---|---|---|---|---|---|
 | Pages: new / duplicate / rename / delete / reorder (Reorder Pages dialog Ctrl+Alt+P; Page dialog Shift+F4) | S1 | pageTools, pageAdd pageDup pageRename pageDel pageLeft pageRight | present | present | Desktop ribbon items exist; no Reorder dialog | P0 |
 | Pages: background page | S5 | - | partial | partial | Desktop: a page tab's menu makes a background page; Page setup chooses which one shows beneath a page and makes one ordinary again. A background page itself cannot be shown for editing | P2 |
-| Illustrations: Pictures | S25 snippet | insertPicture, pictureFile; desktop: drop a PNG / JPEG / GIF / BMP file on the page | partial | present | Desktop has no ribbon button yet | P1 |
+| Illustrations: Pictures | S25 snippet | insertPicture, pictureFile; desktop: Insert > Picture, or drop a PNG / JPEG / GIF / BMP file on the page | present | present | | P1 |
 | Illustrations: Icons | S25 snippet (Visio 2016 book) | - | missing | missing | Needs our own icon set | P3 |
 | Diagram Parts: Container | S20 | Desktop: Insert > Container round the selected shapes, one plain style | partial | missing | No style gallery; Visio treats the written container as one (hand check, docs/45) | P2 |
 | Diagram Parts: Callout | S25 | - | missing | missing | | P2 |

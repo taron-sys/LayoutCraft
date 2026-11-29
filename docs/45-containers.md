@@ -61,7 +61,19 @@ rectangles), all as expected:
 | Drag the third shape in, then move the container | it moves along |
 | Drag a member out, then move the container | it stays behind |
 
-Not covered by this check: locking, disbanding, saving from Visio and reading the result back.
+Not covered by this check: locking, disbanding, saving from Visio and reading the result back. Those were measured the
+same day through the automation interface on a copy of that drawing:
+
+| Operation | Seen |
+| --- | --- |
+| Read the written file | one container, both members, margin 0.1181 in (3 mm), unlocked, resize "as needed"; the third shape outside |
+| Lock and unlock | the lock setting changes; membership unchanged |
+| Fit to contents | the container becomes its members' box plus the margin on every side: the room LayoutCraft leaves above for the heading goes |
+| Save in Visio, open in LayoutCraft | no notice; same shapes and members, unlocked; moving the container moves its members |
+| Disband | the container goes; the members stay, with `DEPENDSON(4)` |
+
+Open point from this: after fitting, the heading of a LayoutCraft container has no room of its own, since the written
+container does not tell Visio how much its heading needs.
 
 ## Not established
 
