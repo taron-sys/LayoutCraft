@@ -202,6 +202,8 @@ pub struct StyleEdit {
     pub font_family: Option<String>,
     /// The text colour as `#rrggbb`.
     pub text_color: Option<String>,
+    /// Where the text stands in its block from top to bottom: "top", "middle" or "bottom" (`VerticalAlign`).
+    pub v_align: Option<String>,
     /// Fill / line transparency, 0 (opaque) to 1 (invisible): `FillForegndTrans` / `LineColorTrans`.
     pub fill_trans: Option<f64>,
     pub line_trans: Option<f64>,
@@ -1526,6 +1528,13 @@ impl GroupEditor {
             Some(name) => return Err(Error(format!("{name:?} is not a usable font name"))),
         };
         let text_color = edit.text_color.as_deref().map(hex_colour).transpose()?;
+        let v_align = match edit.v_align.as_deref() {
+            None => None,
+            Some("top") => Some("0"),
+            Some("middle") => Some("1"),
+            Some("bottom") => Some("2"),
+            Some(other) => return Err(Error(format!("the vertical alignment must be top, middle or bottom, not {other}"))),
+        };
         let fill_back = edit.fill_back.as_deref().map(hex_colour).transpose()?;
         let shadow_colour = edit.shadow_color.as_deref().map(hex_colour).transpose()?;
         if edit.fill_pattern.is_some_and(|p| p > 40) {
@@ -1678,6 +1687,10 @@ impl GroupEditor {
                         patch = patch.char_size(pt / 72.0);
                         any = true;
                     }
+                }
+                if let Some(place) = v_align {
+                    patch = patch.set("VerticalAlign", place);
+                    any = true;
                 }
                 if let Some(t) = edit.fill_trans {
                     patch = patch.set("FillForegndTrans", fmt(t));

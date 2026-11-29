@@ -1036,6 +1036,39 @@ fn align_button(ui: &mut egui::Ui, mode: &str, name: &str, enabled: bool, select
     .inner
 }
 
+/// A small button that draws three lines of text where the vertical alignment `place` (top, middle, bottom) puts them in a
+/// box.
+fn v_align_button(ui: &mut egui::Ui, place: &str, name: &str, enabled: bool, selected: bool) -> egui::Response {
+    ui.add_enabled_ui(enabled, |ui| {
+        let size = egui::vec2(26.0, ui.spacing().interact_size.y.min(26.0));
+        let (rect, response) = ui.allocate_exact_size(size, egui::Sense::click());
+        response.widget_info(|| egui::WidgetInfo::selected(egui::WidgetType::Button, enabled, selected, name));
+        let visuals = ui.style().interact_selectable(&response, selected);
+        ui.painter().rect(rect, visuals.corner_radius, visuals.weak_bg_fill, visuals.bg_stroke, egui::StrokeKind::Inside);
+        let frame = egui::Rect::from_center_size(rect.center(), egui::vec2(16.0, (rect.height() - 6.0).max(12.0)));
+        let first = match place {
+            "top" => frame.top() + 1.0,
+            "bottom" => frame.bottom() - 7.0,
+            _ => frame.center().y - 3.0,
+        };
+        for (row, width) in [14.0, 10.0, 14.0].into_iter().enumerate() {
+            let y = first + 3.0 * row as f32;
+            ui.painter().line_segment([egui::pos2(rect.center().x - width / 2.0, y), egui::pos2(rect.center().x + width / 2.0, y)], egui::Stroke::new(1.2, visuals.text_color()));
+        }
+        // the edge the text keeps to
+        let edge = match place {
+            "top" => Some(frame.top() - 1.5),
+            "bottom" => Some(frame.bottom() + 0.5),
+            _ => None,
+        };
+        if let Some(y) = edge {
+            ui.painter().line_segment([egui::pos2(frame.left(), y), egui::pos2(frame.right(), y)], egui::Stroke::new(1.8, visuals.text_color()));
+        }
+        response
+    })
+    .inner
+}
+
 /// What the top row says: the drawing's file name (or that it is new), whether it has unsaved changes, and the product.
 fn window_title(path: Option<&Path>, open: bool, changed: bool) -> String {
     if !open {
@@ -4258,6 +4291,23 @@ label"), 0.0, 0.0, 0.0, 0.0, 0).unwrap();
         driver.frames(3);
         let now = level(&driver);
         assert!((now[0] - now[1]).abs() < 0.2, "{now:?}: {}", driver.app.status);
+    }
+
+    #[test]
+    fn text_is_moved_to_the_top_middle_or_bottom_from_the_paragraph_group() {
+        let (mut driver, ids) = Driver::new();
+        driver.app.selected = Some(ids[0].clone());
+        driver.width = 1920.0;
+        driver.frames(4);
+        let place = |driver: &Driver| driver.app.doc_shape(&ids[0]).and_then(|shape| shape.v_align.clone()).unwrap_or_default();
+        for wanted in ["top", "bottom", "middle"] {
+            let spec = serde_json::json!({ "vAlign": wanted }).to_string();
+            let ctx = driver.ctx.clone();
+            driver.app.style_selected(&ctx, &spec);
+            driver.frames(3);
+            assert_eq!(place(&driver), wanted, "{}", driver.app.status);
+        }
+        assert!(driver.app.engine.edit(0, 10, &format!("{}\n{}", ids[0], serde_json::json!({ "vAlign": "sideways" })), 0.0, 0.0, 0.0, 0.0, 0).is_err());
     }
 
     #[test]
@@ -8252,6 +8302,16 @@ impl LayoutCraftApp {
                     .response
                     .on_hover_text("Line spacing of the whole text, in lines");
                 });
+                // and from top to bottom, in the shape's text block
+                ui.separator();
+                let place = primary.as_ref().and_then(|shape| shape.v_align.clone());
+                for (label, model, tip) in [("Top", "top", "Align text to the top"), ("Middle", "middle", "Align text to the middle"), ("Bottom", "bottom", "Align text to the bottom")] {
+                    let chosen = place.as_deref() == Some(model);
+                    let button = if short { v_align_button(ui, model, tip, enabled, chosen) } else { ui.add_enabled(enabled, egui::Button::new(label).selected(chosen)) };
+                    if button.on_hover_text(tip).clicked() {
+                        *action = Some(Action::StyleSelected(serde_json::json!({ "vAlign": model }).to_string()));
+                    }
+                }
             }
             "p:shadow" => {
                 let on = primary.as_ref().is_some_and(|shape| shape.shadow.is_some());

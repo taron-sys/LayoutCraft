@@ -448,6 +448,7 @@ impl Engine {
                     underline: value.get("underline").and_then(|v| v.as_bool()),
                     font_family: text("fontFamily"),
                     text_color: text("textColor"),
+                    v_align: text("vAlign"),
                     fill_trans: value.get("fillTrans").and_then(|v| v.as_f64()),
                     line_trans: value.get("lineTrans").and_then(|v| v.as_f64()),
                     shadow: value.get("shadow").and_then(|v| v.as_bool()),
