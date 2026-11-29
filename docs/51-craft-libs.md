@@ -54,10 +54,20 @@ entries before its directory is indexed, refuses two entries with one name, and 
 Not from craft-libs: the `tiff` feature of the `image` crate already in use. TIFF pictures are served to the renderers as PNG
 (`tests/tiff_pictures.rs`).
 
+### DXF import: `craft-dxf` (2026-11-29)
+
+Vendored in `rust/vendor/craft-dxf` with `rust/vendor/craft-codepage` (see their `PROVENANCE.md`; two functions of `craft-dxf`'s `paths`
+module made public). `layoutcraft-engine/src/dxf_import.rs` turns the model space into a new drawing: craft-dxf reads the file and gives
+each curve as a Bézier path; the import draws out block references and dimensions, takes colours and line weights from the entity, its
+layer or its reference, converts the units, scales a drawing larger than 44 in down to fit, and makes a page layer per DXF layer. The
+page is written in one go by the fresh writer, which now also writes a page's layers and the shapes' layer membership
+(`tests/fresh_layers.rs`); 20,000 lines on 20 layers import in about 2 s. File > Open in the desktop app and the MCP `open` and
+`compare_files` tools take `.dxf`; `docs/07-known-gaps.md` lists what is not imported. `encoding_rs` (the code pages of DXF files before
+2007) came with it from crates.io.
+
 ## Todo
 
-1. **DXF import: `craft-dxf`.** A DXF tag reader and writer from the published DXF reference; LayoutCraft only exports DXF today. The
-   mapping from DXF entities, layers, units and text to shapes is the work, and needs a decision on what is imported first.
+Nothing from this review is left open.
 
 ## Not used
 

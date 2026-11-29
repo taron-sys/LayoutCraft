@@ -12,7 +12,8 @@ What LayoutCraft does today. For what is missing or inexact, see [Known gaps](07
 
 ## Files
 
-- Open: `.vsdx`, `.vstx`, `.vsdm`, `.vstm`, draw.io (`.drawio`), Excalidraw (`.excalidraw`). Stencils (`.vssx`) open in
+- Open: `.vsdx`, `.vstx`, `.vsdm`, `.vstm`, draw.io (`.drawio`), Excalidraw (`.excalidraw`), DXF (`.dxf`, desktop app and MCP server:
+  the model space as a new drawing with its layers, see `layoutcraft-engine/src/dxf_import.rs`). Stencils (`.vssx`) open in
   the Shapes pane.
 - The older `.vsd` / `.vss` / `.vst` (Visio 2000-2010) and `.vdx` / `.vsx` / `.vtx` files are converted to a new drawing when
   opened (desktop app and MCP server); the app says what could not be carried over ([47](47-legacy-formats.md)).

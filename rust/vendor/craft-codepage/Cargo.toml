@@ -1,0 +1,14 @@
+# Vendored from craft-libs (https://github.com/storytold/craft-libs, crates/codepage) at commit 09c3736e7bbeb91bee91a89eb893ae3850691f69,
+# unmodified except this manifest (workspace fields written out, workspace lints and the dev-dependency of its own tests left out). See PROVENANCE.md.
+[package]
+name = "craft-codepage"
+description = "Legacy 8-bit code pages, one table each: the single-byte Windows pages, Mac OS Roman and the DOS (OEM) pages, keyed by Windows code page number, with the RTF/Word font charsets."
+version = "0.1.0"
+edition = "2024"
+license = "MIT OR Apache-2.0"
+rust-version = "1.95"
+repository = "https://github.com/storytold/craft-libs"
+publish = false
+
+[dev-dependencies]
+encoding_rs = "0.8.35"
