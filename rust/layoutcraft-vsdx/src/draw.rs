@@ -388,6 +388,12 @@ pub fn picture_kind(bytes: &[u8]) -> Option<(&'static str, &'static str)> {
     }
 }
 
+/// The width and height in pixels a picture file states in its header, for the kinds [`picture_kind`] knows.
+pub fn picture_size(bytes: &[u8]) -> Option<(u32, u32)> {
+    picture_kind(bytes)?;
+    image::ImageReader::new(std::io::Cursor::new(bytes)).with_guessed_format().ok()?.into_dimensions().ok().filter(|(width, height)| *width > 0 && *height > 0)
+}
+
 /// Insert a picture (PNG, JPEG, GIF or BMP, recognised by its first bytes, at most 30 MB) on `page_index` in the box from (`x0`, `y0`) to (`x1`, `y1`) (page inches, y up):
 /// a Foreign shape with a bitmap `ForeignData`, the media part and its relationship written the way the editor writes pictures (`writer::add_picture`).
 /// Returns the new package bytes and the new shape's ID.

@@ -4362,6 +4362,30 @@ label"), 0.0, 0.0, 0.0, 0.0, 0).unwrap();
     }
 
     #[test]
+    fn a_dropped_picture_goes_on_the_page_and_other_files_do_not() {
+        let (mut driver, _ids) = Driver::new();
+        driver.frames(3);
+        let png: &[u8] = &[
+            0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0x00, 0x00, 0x00, 0x0d, 0x49, 0x48, 0x44, 0x52, 0x00, 0x00, 0x00, 0x01, 0x00, 0x00, 0x00, 0x01, 0x08, 0x06, 0x00, 0x00, 0x00, 0x1f, 0x15, 0xc4,
+            0x89, 0x00, 0x00, 0x00, 0x0d, 0x49, 0x44, 0x41, 0x54, 0x78, 0xda, 0x63, 0xfc, 0xff, 0xff, 0x3f, 0x03, 0x00, 0x05, 0x00, 0x01, 0xa5, 0xf6, 0x45, 0x40, 0x00, 0x00, 0x00, 0x00, 0x49, 0x45, 0x4e, 0x44, 0xae, 0x42, 0x60, 0x82,
+        ];
+        let folder = std::env::temp_dir().join(format!("layoutcraft-drop-{}", std::process::id()));
+        std::fs::create_dir_all(&folder).unwrap();
+        let file = folder.join("dot.PNG");
+        std::fs::write(&file, png).unwrap();
+        let shapes = |driver: &Driver| driver.app.engine.document().unwrap().pages[0].shapes.len();
+        let before = shapes(&driver);
+        let ctx = driver.ctx.clone();
+        assert!(driver.app.drop_picture(&ctx, &file));
+        assert_eq!(shapes(&driver), before + 1, "{}", driver.app.status);
+        assert!(driver.app.selected.as_deref().and_then(|id| driver.app.doc_shape(id)).is_some_and(|shape| shape.image.is_some()));
+        // a drawing is left to be opened
+        assert!(!driver.app.drop_picture(&ctx, &folder.join("plan.vsdx")));
+        assert_eq!(shapes(&driver), before + 1);
+        let _ = std::fs::remove_dir_all(folder);
+    }
+
+    #[test]
     fn the_font_group_sets_and_removes_all_capitals() {
         let (mut driver, ids) = Driver::new();
         driver.app.selected = Some(ids[0].clone());
@@ -8803,6 +8827,29 @@ impl LayoutCraftApp {
         };
     }
 
+    /// Put the picture file `path` on the shown page, at the pointer when it is over the page and else in its middle.
+    /// `false`: `path` is not named as a picture, or no drawing is open.
+    fn drop_picture(&mut self, ctx: &egui::Context, path: &Path) -> bool {
+        let picture = path.extension().and_then(|extension| extension.to_str()).is_some_and(|extension| ["png", "jpg", "jpeg", "gif", "bmp"].iter().any(|known| extension.eq_ignore_ascii_case(known)));
+        if !picture || self.texture.is_none() || self.file_page_open() {
+            return false;
+        }
+        let image = self.image_rect(self.last_viewport);
+        let over = ctx.pointer_latest_pos().filter(|at| image.contains(*at) && self.last_viewport.contains(*at));
+        let at = self.screen_to_scene(over.unwrap_or_else(|| image.center()), image);
+        let (x, y) = (at.x as f64 / DPI, self.page_height_in - at.y as f64 / DPI);
+        let page = self.page_index;
+        let placed = fs::read(path).map_err(|error| error.to_string()).and_then(|bytes| self.engine.place_picture(page, &bytes, x, y));
+        match placed {
+            Ok(id) => {
+                self.extra_selected.clear();
+                self.finish_edit(ctx, Ok(()), "Put the picture on the page", Some(id));
+            }
+            Err(error) => self.status = format!("Could not insert {}: {error}", path.display()),
+        }
+        true
+    }
+
     /// A master has been put on a page: it heads the recently used shapes, which hold the last few.
     fn remember_master(&mut self, index: usize, master: &str) {
         let name = self.stencils.iter().find(|stencil| stencil.index == index).and_then(|stencil| stencil.masters.iter().find(|(id, _)| id == master)).map(|(_, name)| name.clone());
@@ -10362,7 +10409,8 @@ impl eframe::App for LayoutCraftApp {
                 .map(|file| file.path().to_path_buf())
                 .next()
         });
-        if let Some(path) = dropped {
+        // a picture dropped on an open drawing goes onto the page; anything else is opened
+        if let Some(path) = dropped.filter(|path| !self.drop_picture(&ctx, path)) {
             self.path_input = path.display().to_string();
             if self.dirty {
                 self.pending_open = Some(PendingOpen::Load(self.path_input.clone()));
