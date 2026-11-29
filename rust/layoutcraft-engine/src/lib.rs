@@ -15,6 +15,7 @@ pub mod excalidraw_export;
 pub mod excalidraw_import;
 pub mod inventory;
 mod not_a_drawing;
+mod painter;
 pub mod pdf;
 pub mod svgpdf;
 pub mod svgutil;
@@ -330,6 +331,22 @@ impl Engine {
         Ok(id)
     }
 
+    /// Put a picture file on `page` at its own size (96 pixels to the inch, smaller if the page needs it), centred on
+    /// (`x`, `y`) in page inches (y up). ONE undo step; returns the new shape's ID.
+    pub fn place_picture(&mut self, page: usize, data: &[u8], x: f64, y: f64) -> Result<String, String> {
+        let (width, height) = layoutcraft_vsdx::draw::picture_size(data).ok_or("the file is not a PNG, JPEG, GIF or BMP picture that can be read")?;
+        let package = self.package_ref()?;
+        let pages = package.pages().map_err(|e| e.to_string())?;
+        let size = pages.get(page).ok_or("no such page")?;
+        let (page_width, page_height) = (size.width.unwrap_or(8.5), size.height.unwrap_or(11.0));
+        // its pixels at 96 to the inch, made smaller when that would not fit well on the page
+        let (w, h) = (f64::from(width) / 96.0, f64::from(height) / 96.0);
+        let scale = (page_width * 0.8 / w).min(page_height * 0.8 / h).min(1.0);
+        // a tiny picture is still large enough to pick up
+        let (w, h) = ((w * scale).max(0.1), (h * scale).max(0.1));
+        self.insert_picture(page, data, x - w / 2.0, y - h / 2.0, x + w / 2.0, y + h / 2.0)
+    }
+
     /// Insert a picture (PNG, JPEG, GIF or BMP bytes) in the box (x0,y0)-(x1,y1).
     pub fn insert_picture(&mut self, page: usize, data: &[u8], x0: f64, y0: f64, x1: f64, y1: f64) -> Result<String, String> {
         let package = self.package_ref()?;
@@ -449,6 +466,7 @@ impl Engine {
                     underline: value.get("underline").and_then(|v| v.as_bool()),
                     font_family: text("fontFamily"),
                     text_color: text("textColor"),
+                    v_align: text("vAlign"),
                     fill_trans: value.get("fillTrans").and_then(|v| v.as_f64()),
                     line_trans: value.get("lineTrans").and_then(|v| v.as_f64()),
                     shadow: value.get("shadow").and_then(|v| v.as_bool()),

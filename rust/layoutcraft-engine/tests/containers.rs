@@ -260,3 +260,25 @@ fn a_new_container_holds_the_shapes_lies_behind_them_and_moves_them() {
     assert!(page(&engine).containers.is_empty() && !present(&engine).contains(&made));
     assert!(engine.insert_container(0, &[]).is_err() && engine.insert_container(0, &["999".to_string()]).is_err());
 }
+
+#[test]
+fn a_new_containers_heading_room_stays_at_its_top_when_it_is_resized() {
+    let mut engine = Engine::new();
+    engine.new_blank(11.0, 8.5, false, "Page-1").unwrap();
+    let a = engine.draw(0, 0, 2.0, 4.0, 3.0, 5.0).unwrap();
+    let made = engine.insert_container(0, &[a.clone()]).unwrap();
+    // the container and the member that holds the room for its heading: (top, width, height)
+    let frames = |engine: &Engine| {
+        let page = &engine.document().unwrap().pages[0];
+        let of = |shape: &layoutcraft_model::Shape| (shape.y, shape.w, shape.h);
+        let container = page.shapes.iter().find(|shape| shape.visio_id.as_deref() == Some(made.as_str())).map(of).unwrap();
+        let heading = page.shapes.iter().find(|shape| shape.visio_id.as_deref() != Some(made.as_str()) && shape.group.is_some()).map(of).unwrap();
+        (container, heading)
+    };
+    let (container, heading) = frames(&engine);
+    assert!((heading.0 - container.0).abs() < 0.5 && (heading.1 - container.1).abs() < 0.5 && heading.2 < container.2, "{container:?} {heading:?}");
+    engine.edit(0, 1, &made, container.1 / 96.0 * 1.5, container.2 / 96.0 * 2.0, 0.0, 0.0, 0).unwrap();
+    let (larger, kept) = frames(&engine);
+    assert!(larger.1 > container.1 * 1.4 && larger.2 > container.2 * 1.9, "{larger:?}");
+    assert!((kept.0 - larger.0).abs() < 0.5 && (kept.1 - larger.1).abs() < 0.5 && (kept.2 - heading.2).abs() < 0.5, "{larger:?} {kept:?}");
+}

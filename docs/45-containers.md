@@ -46,17 +46,56 @@ status bar. A container's right-click menu offers Select contents and Disband co
 goes, its contents stay and stop being members).
 
 Insert > Container puts a new container, in LayoutCraft's own plain look, behind the selected shapes: a margin of 3 mm, a
-heading above, `msvStructureType`, the margin, resize and lock cells, and membership on both ends. Reading it back in
-LayoutCraft is tested; that Visio accepts it as a container has **not** been verified yet. A container's right-click menu also locks
-and unlocks its membership (`msvSDContainerLocked`).
+heading above (see Heading room below), `msvStructureType`, the margin, resize and lock cells, and membership on both ends. Reading it back in
+LayoutCraft is tested. A container's right-click menu also locks and unlocks its membership (`msvSDContainerLocked`).
+
+Checked by hand in Visio on 2026-11-29 by a maintainer, with a drawing LayoutCraft made (a container holding two of three
+rectangles), all as expected:
+
+| In the application | Seen |
+| --- | --- |
+| Open the file | no error or repair message |
+| Select the container | the container tools tab appears in the ribbon |
+| Drag the container | its two members move with it, the third shape stays |
+| Select Contents from the container's menu | the two members only are selected |
+| Drag the third shape in, then move the container | it moves along |
+| Drag a member out, then move the container | it stays behind |
+
+Not covered by this check: locking, disbanding, saving from Visio and reading the result back. Those were measured the
+same day through the automation interface on a copy of that drawing:
+
+| Operation | Seen |
+| --- | --- |
+| Read the written file | one container, both members, margin 0.1181 in (3 mm), unlocked, resize "as needed"; the third shape outside |
+| Lock and unlock | the lock setting changes; membership unchanged |
+| Fit to contents | the container becomes its members' box plus the margin on every side: the room LayoutCraft leaves above for the heading goes |
+| Save in Visio, open in LayoutCraft | no notice; same shapes and members, unlocked; moving the container moves its members |
+| Disband | the container goes; the members stay, with `DEPENDSON(4)` |
+
+That showed a fault: after fitting, the heading had no room of its own.
+
+### Heading room
+
+Measured the same day (cell values through the automation interface, containers dropped from the built-in stencil and
+copies of ours):
+
+- Visio's container is a group; one member states `User.msvStructureType = "Heading"` and
+  `User.msvSDContainerHeadingEdge`, the edge of the heading that faces the contents (`"Bottom"` for a heading at the top).
+- Fit to contents keeps room equal to that member's height. With the heading style 0 or an empty edge cell it keeps none.
+- Naming the wrong edge (`"Top"` for a heading at the top) made Fit to contents not return.
+
+LayoutCraft therefore writes the container as a group with one such member, 0.3 in high along the top, with neither
+geometry nor text (the title stays the container's own text). Resizing a container in LayoutCraft keeps the member's
+height and its place at the top. Checked in Visio on a drawing written this way: it reads one container with both
+members, and lock, fit to contents (the size stays, room included), save and disband work.
 
 ## Not established
 
-- Moving: moving a selection that holds only the container (a page selection or the window's selection) did **not** move the
+- Moving through automation: moving a selection that holds only the container (a page selection or the window's selection) did **not** move the
   members through automation, and they stopped being members. Selecting container and members together moved all and kept the
   membership. Dragging a container in the application is documented to take its contents along (source S20 of
-  [43](43-ui-parity.md)); automation did not show that here.
-- Dragging a shape into or out of a container in the application (automation moves added no member).
+  [43](43-ui-parity.md)), and the hand check above showed that; automation did not.
+- Automation moves added no member, unlike dragging in the application.
 - Copy and paste: pasting after copying a selection of only the container through automation gave one shape whose term held
   unresolved references. What the application's own copy does was not measured.
 - Lists, swimlanes and callouts.

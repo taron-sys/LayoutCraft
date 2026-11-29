@@ -162,6 +162,23 @@ pub fn page_membership(page_xml: &str) -> (BTreeMap<String, String>, BTreeMap<St
 pub const MARGIN: f64 = 0.118_110_236_220_472;
 pub const HEADING: f64 = 0.3;
 
+/// The heading member `id` of the container `owner`: [`HEADING`] high along its top, with neither geometry nor text.
+fn heading_member(owner: u64, id: u64, width: f64, height: f64) -> String {
+    let cell = |name: &str, value: f64, formula: String| format!("<Cell N='{name}' V='{}' F='{formula}'/>", crate::writer::num_text(value));
+    let user = |name: &str, value: &str| format!("<Row N='{name}'><Cell N='Value' V='{value}' U='STR'/></Row>");
+    format!(
+        "<Shape ID='{id}' NameU='Heading.{id}' Type='Shape'>{}{}{}<Cell N='Height' V='{}'/>{}{}<Section N='User'>{}{}</Section></Shape>",
+        cell("PinX", width / 2.0, format!("Sheet.{owner}!Width*0.5")),
+        cell("PinY", height - HEADING / 2.0, format!("Sheet.{owner}!Height-Height*0.5")),
+        cell("Width", width, format!("Sheet.{owner}!Width")),
+        crate::writer::num_text(HEADING),
+        cell("LocPinX", width / 2.0, "Width*0.5".to_string()),
+        cell("LocPinY", HEADING / 2.0, "Height*0.5".to_string()),
+        user("msvStructureType", "Heading"),
+        user("msvSDContainerHeadingEdge", "Bottom"),
+    )
+}
+
 /// Put a new container round shapes of page `page_index`, behind them, in LayoutCraft's own plain look: the box (`left`,
 /// `bottom`, `width`, `height`, page inches, y up) with its heading at the top. The container and `members` name each
 /// other as Visio writes it (`docs/45-containers.md`). Returns the new package and the container's ID.
@@ -191,7 +208,10 @@ pub fn create(package: &Package, page_index: usize, members: &[String], left: f6
     // the cells go before the first section, the text last
     let at = shape.find("<Section ").ok_or_else(|| Error("the container shape has no section".to_string()))?;
     let end = shape.rfind("</Shape>").ok_or_else(|| Error("the container shape is not closed".to_string()))?;
-    let shape = format!("{}{cells}{}<Text>{escaped}</Text></Shape>", &shape[..at], &shape[at..end]);
+    // Visio keeps room for a heading only for a member that is marked as one and names the edge it turns to the contents
+    // (docs/45). Ours holds the room and paints nothing; the title stays the container's own text.
+    let room = heading_member(id, id + 1, width, height);
+    let shape = format!("{}{cells}{}<Text>{escaped}</Text><Shapes>{room}</Shapes></Shape>", &shape[..at], &shape[at..end]).replacen("Type='Shape'", "Type='Group'", 1);
     let mut xml = package.text(&part)?.to_string();
     // first among the shapes: behind everything it holds
     let open = xml.find("<Shapes>").map(|n| n + "<Shapes>".len()).ok_or_else(|| Error("page has no root Shapes element".to_string()))?;

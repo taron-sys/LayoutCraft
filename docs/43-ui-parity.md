@@ -155,13 +155,13 @@ these are row counts, not a count of every Visio button.
 | Clipboard: Paste | S4 (clipboard group named only in general) | paste | present | present | | P0 |
 | Clipboard: Cut | S4 | cut | present | present | | P0 |
 | Clipboard: Copy | S4 | copy | present | present | | P0 |
-| Format Painter (Ctrl+Shift+P) | S1 | painter | missing | present | Engine copy format exists for browser | P1 |
+| Format Painter (Ctrl+Shift+P) | S1 | painter; desktop: Home > Copy Format (once, then it is put down) | present | present | Copies fill, line, shadow and text; not gradients or other effects | P1 |
 | Font: family | S1 (Font group named) | p:fontFamily | present | present | Desktop: font list with search | P1 |
 | Font: size and Increase/Decrease size (Ctrl+Shift+> and <) | S1 | p:fontSize | present | present | Desktop: smaller / larger buttons, a typed size, and Ctrl+Shift+> / < (US key positions) | P1 |
 | Font: Bold / Italic / Underline | S1 | p:bold | present | present | Desktop: buttons and Ctrl+B / I / U | P1 |
 | Font: strikethrough, caps, sub/superscript, font colour | S1 for caps and sub/superscript; others unverified | p:strike | partial | partial | Desktop: strikethrough, all capitals and text colour for the whole text; superscript, subscript and small capitals too | P2 |
 | Paragraph: align left / centre / right / justify | S1 | p:alignL | present | present | Desktop: the whole text of the selected shapes | P1 |
-| Paragraph: vertical align top / middle / bottom | S1 | p:alignL (menu) | missing | partial | | P2 |
+| Paragraph: vertical align top / middle / bottom | S1 | Desktop: three buttons in the Paragraph group, under the horizontal alignment | missing | present (desktop) | | P2 |
 | Paragraph: indent, line spacing | unverified | p:indLeft, p:lineSp | present | present | Desktop: fixed choices of left indent and line spacing, whole text | P3 |
 | Tools: Pointer Tool (Ctrl+1) | S5, S1 | - (default tool) | present | partial | Desktop: the Select button in Home > Tools, and Ctrl+1 | P1 |
 | Tools: Text (Ctrl+2) | S9, S1 | insertTextBox | present | present | | P1 |
@@ -189,7 +189,7 @@ these are row counts, not a count of every Visio button.
 | Arrange: reverse connector ends | unverified | reverseEnds | present | present | | P2 |
 | Arrange: lock | unverified | lockShape | missing | present | | P2 |
 | Arrange: shape operations (Union, Combine, Fragment, Intersect, Subtract, Join, Trim) | S18 for Trim (Developer tab, Shape Design, Operations); the others unverified | opUnion opCombine opFragment opIntersect opSubtract opJoin opTrim | present | present | Visio puts them on Developer (S18); LayoutCraft shows them in Home > Arrange. Engine: `shape_operation`; follow Visio's place | P1 |
-| Editing: Select (Area Select, Lasso Select, Select All, Select by Type) | S19 | - | partial | partial | Rectangle drag, Ctrl+A and a Select menu (all, shapes, connectors, containers) exist; lasso missing | P1 |
+| Editing: Select (Area Select, Lasso Select, Select All, Select by Type) | S19 | - | partial | partial | Rectangle drag, Ctrl+A and a Select menu (all, shapes, connectors, containers) exist, as does a lasso (shapes wholly inside the loop) | P1 |
 | Editing: Layers > Assign to Layer, Layer Properties | S22 | layersBtn | partial | present | Desktop: Layers window and inspector (visible, prints, locked, membership, rename, colour); no Active / Snap / Glue | P2 |
 | Editing: Change Shape | unverified | changeShapeBtn | present | present | Desktop: the button, then a click in the Shapes panel, or the panel's context menu | P2 |
 | Editing: Find | unverified | findBtn | present | present | Desktop: finds and replaces on the current page | P2 |
@@ -203,9 +203,9 @@ these are row counts, not a count of every Visio button.
 |---|---|---|---|---|---|---|
 | Pages: new / duplicate / rename / delete / reorder (Reorder Pages dialog Ctrl+Alt+P; Page dialog Shift+F4) | S1 | pageTools, pageAdd pageDup pageRename pageDel pageLeft pageRight | present | present | Desktop ribbon items exist; no Reorder dialog | P0 |
 | Pages: background page | S5 | - | partial | partial | Desktop: a page tab's menu makes a background page; Page setup chooses which one shows beneath a page and makes one ordinary again. A background page itself cannot be shown for editing | P2 |
-| Illustrations: Pictures | S25 snippet | insertPicture, pictureFile | missing | present | Engine `insert_picture` | P1 |
+| Illustrations: Pictures | S25 snippet | insertPicture, pictureFile; desktop: Insert > Picture, or drop a PNG / JPEG / GIF / BMP file on the page | present | present | | P1 |
 | Illustrations: Icons | S25 snippet (Visio 2016 book) | - | missing | missing | Needs our own icon set | P3 |
-| Diagram Parts: Container | S20 | - | missing | missing | | P2 |
+| Diagram Parts: Container | S20 | Desktop: Insert > Container round the selected shapes, one plain style | partial | missing | No style gallery; Visio treats the written container as one (hand check, docs/45) | P2 |
 | Diagram Parts: Callout | S25 | - | missing | missing | | P2 |
 | Diagram Parts: Connector | S25 snippet | connectTool | present | present | Same tool as Home | P2 |
 | Links: Hyperlink | S25 snippet (Links group) | insertHyperlink | present | present | Desktop: Hyperlinks window (address, sub-address, description) | P1 |
@@ -310,7 +310,7 @@ these are row counts, not a count of every Visio button.
 
 | Visio command | Src | LC id | Desktop | Browser | Notes | Prio |
 |---|---|---|---|---|---|---|
-| Container Format tab (margins, resize, select contents, lock, disband) | S20 | - | missing | missing | Needs Containers first | P2 |
+| Container Format tab (margins, resize, select contents, lock, disband) | S20 | Desktop: right-click menu of a container: select contents, disband, lock / unlock membership | partial | missing | No tab, margins or fit to contents | P2 |
 | Plan tab (office layout template) | S5 | - | missing | missing | Template specific | P3 |
 | Picture, connector, text contextual tabs | unverified | - | missing | missing | | P3 |
 

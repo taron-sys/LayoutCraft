@@ -251,6 +251,18 @@ mod preview_tests {
     }
 }
 
+/// Whether `point` lies inside the closed path `path` (the last point joins the first), by counting crossings.
+fn inside_loop(path: &[egui::Pos2], point: egui::Pos2) -> bool {
+    let mut inside = false;
+    for (index, from) in path.iter().enumerate() {
+        let to = path[(index + 1) % path.len()];
+        if (from.y > point.y) != (to.y > point.y) && point.x < from.x + (point.y - from.y) * (to.x - from.x) / (to.y - from.y) {
+            inside = !inside;
+        }
+    }
+    inside
+}
+
 /// The ids whose box lies COMPLETELY inside the rubber band (the web shell's `enclosed`): `candidates` are (id, box) of the page-level shapes in drawing order.
 fn enclosed_ids(candidates: &[(String, egui::Rect)], band: egui::Rect) -> Vec<String> {
     let mut found: Vec<String> = Vec::new();
@@ -1031,6 +1043,39 @@ fn align_button(ui: &mut egui::Ui, mode: &str, name: &str, enabled: bool, select
             };
             let y = rect.center().y - 6.0 + 4.0 * row as f32;
             ui.painter().line_segment([egui::pos2(from, y), egui::pos2(from + width, y)], egui::Stroke::new(1.4, visuals.text_color()));
+        }
+        response
+    })
+    .inner
+}
+
+/// A small button that draws three lines of text where the vertical alignment `place` (top, middle, bottom) puts them in a
+/// box.
+fn v_align_button(ui: &mut egui::Ui, place: &str, name: &str, enabled: bool, selected: bool) -> egui::Response {
+    ui.add_enabled_ui(enabled, |ui| {
+        let size = egui::vec2(26.0, ui.spacing().interact_size.y.min(26.0));
+        let (rect, response) = ui.allocate_exact_size(size, egui::Sense::click());
+        response.widget_info(|| egui::WidgetInfo::selected(egui::WidgetType::Button, enabled, selected, name));
+        let visuals = ui.style().interact_selectable(&response, selected);
+        ui.painter().rect(rect, visuals.corner_radius, visuals.weak_bg_fill, visuals.bg_stroke, egui::StrokeKind::Inside);
+        let frame = egui::Rect::from_center_size(rect.center(), egui::vec2(16.0, (rect.height() - 6.0).max(12.0)));
+        let first = match place {
+            "top" => frame.top() + 1.0,
+            "bottom" => frame.bottom() - 7.0,
+            _ => frame.center().y - 3.0,
+        };
+        for (row, width) in [14.0, 10.0, 14.0].into_iter().enumerate() {
+            let y = first + 3.0 * row as f32;
+            ui.painter().line_segment([egui::pos2(rect.center().x - width / 2.0, y), egui::pos2(rect.center().x + width / 2.0, y)], egui::Stroke::new(1.2, visuals.text_color()));
+        }
+        // the edge the text keeps to
+        let edge = match place {
+            "top" => Some(frame.top() - 1.5),
+            "bottom" => Some(frame.bottom() + 0.5),
+            _ => None,
+        };
+        if let Some(y) = edge {
+            ui.painter().line_segment([egui::pos2(frame.left(), y), egui::pos2(frame.right(), y)], egui::Stroke::new(1.8, visuals.text_color()));
         }
         response
     })
@@ -4262,6 +4307,119 @@ label"), 0.0, 0.0, 0.0, 0.0, 0).unwrap();
     }
 
     #[test]
+    fn text_is_moved_to_the_top_middle_or_bottom_from_the_paragraph_group() {
+        let (mut driver, ids) = Driver::new();
+        driver.app.selected = Some(ids[0].clone());
+        driver.width = 1920.0;
+        driver.frames(4);
+        let place = |driver: &Driver| driver.app.doc_shape(&ids[0]).and_then(|shape| shape.v_align.clone()).unwrap_or_default();
+        for wanted in ["top", "bottom", "middle"] {
+            let spec = serde_json::json!({ "vAlign": wanted }).to_string();
+            let ctx = driver.ctx.clone();
+            driver.app.style_selected(&ctx, &spec);
+            driver.frames(3);
+            assert_eq!(place(&driver), wanted, "{}", driver.app.status);
+        }
+        assert!(driver.app.engine.edit(0, 10, &format!("{}\n{}", ids[0], serde_json::json!({ "vAlign": "sideways" })), 0.0, 0.0, 0.0, 0.0, 0).is_err());
+    }
+
+    #[test]
+    fn a_lasso_selects_what_its_loop_goes_round() {
+        let (mut driver, ids) = Driver::new();
+        driver.width = 1920.0;
+        driver.frames(4);
+        let choose = |driver: &mut Driver| {
+            for label in ["Select \u{25be}", "Lasso select"] {
+                let at = *driver.texts(label).first().unwrap_or_else(|| panic!("nothing says {label:?}"));
+                driver.click(at.center(), Modifiers::NONE);
+                driver.frames(3);
+            }
+            assert!(driver.app.tool == super::Tool::Lasso);
+        };
+        choose(&mut driver);
+        let image = driver.app.image_rect(driver.app.last_viewport);
+        let shape = driver.app.doc_shape(&ids[0]).unwrap();
+        let corner = |dx: f64, dy: f64| driver.app.scene_to_screen(pos2((shape.x + dx) as f32, (shape.y + dy) as f32), image);
+        let (w, h) = (shape.w, shape.h);
+        // a loop of five points round the first shape, starting on empty canvas
+        let path = [corner(-20.0, -20.0), corner(w + 20.0, -20.0), corner(w + 20.0, h + 20.0), corner(w / 2.0, h + 30.0), corner(-20.0, h + 20.0)];
+        let button = |at, pressed| Event::PointerButton { pos: at, button: egui::PointerButton::Primary, pressed, modifiers: Modifiers::NONE };
+        driver.run(vec![Event::PointerMoved(path[0])]);
+        driver.run(vec![button(path[0], true)]);
+        for pair in path.windows(2) {
+            for step in 1..=8 {
+                driver.run(vec![Event::PointerMoved(pair[0] + (pair[1] - pair[0]) * (step as f32 / 8.0))]);
+            }
+        }
+        driver.run(vec![button(path[4], false)]);
+        driver.frames(3);
+        assert_eq!(driver.app.all_selected(), [ids[0].clone()], "{}", driver.app.status);
+        assert!(driver.app.tool == super::Tool::Select);
+        // Escape puts the lasso down
+        choose(&mut driver);
+        driver.key(Key::Escape, Modifiers::NONE);
+        driver.frames(3);
+        assert!(driver.app.tool == super::Tool::Select);
+    }
+
+    #[test]
+    fn a_dropped_picture_goes_on_the_page_and_other_files_do_not() {
+        let (mut driver, _ids) = Driver::new();
+        driver.frames(3);
+        let png: &[u8] = &[
+            0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0x00, 0x00, 0x00, 0x0d, 0x49, 0x48, 0x44, 0x52, 0x00, 0x00, 0x00, 0x01, 0x00, 0x00, 0x00, 0x01, 0x08, 0x06, 0x00, 0x00, 0x00, 0x1f, 0x15, 0xc4,
+            0x89, 0x00, 0x00, 0x00, 0x0d, 0x49, 0x44, 0x41, 0x54, 0x78, 0xda, 0x63, 0xfc, 0xff, 0xff, 0x3f, 0x03, 0x00, 0x05, 0x00, 0x01, 0xa5, 0xf6, 0x45, 0x40, 0x00, 0x00, 0x00, 0x00, 0x49, 0x45, 0x4e, 0x44, 0xae, 0x42, 0x60, 0x82,
+        ];
+        let folder = std::env::temp_dir().join(format!("layoutcraft-drop-{}", std::process::id()));
+        std::fs::create_dir_all(&folder).unwrap();
+        let file = folder.join("dot.PNG");
+        std::fs::write(&file, png).unwrap();
+        let shapes = |driver: &Driver| driver.app.engine.document().unwrap().pages[0].shapes.len();
+        let before = shapes(&driver);
+        let ctx = driver.ctx.clone();
+        assert!(driver.app.drop_picture(&ctx, &file));
+        assert_eq!(shapes(&driver), before + 1, "{}", driver.app.status);
+        assert!(driver.app.selected.as_deref().and_then(|id| driver.app.doc_shape(id)).is_some_and(|shape| shape.image.is_some()));
+        // a drawing is left to be opened
+        assert!(!driver.app.drop_picture(&ctx, &folder.join("plan.vsdx")));
+        assert_eq!(shapes(&driver), before + 1);
+        let _ = std::fs::remove_dir_all(folder);
+    }
+
+    #[test]
+    fn copy_format_gives_the_next_clicked_shape_the_look_of_the_first() {
+        let (mut driver, ids) = Driver::new();
+        driver.app.engine.edit(0, 10, &format!("{}\n{}", ids[0], serde_json::json!({ "fill": "#ff8800", "weight": 5 })), 0.0, 0.0, 0.0, 0.0, 0).unwrap();
+        driver.app.build_page(&driver.ctx.clone(), false);
+        driver.width = 1920.0;
+        driver.frames(4);
+        let press = |driver: &mut Driver| {
+            let at = driver.texts("Copy Format")[0];
+            driver.click(at.center(), Modifiers::NONE);
+            driver.frames(3);
+        };
+        let fill = |driver: &Driver, id: &str| driver.app.doc_shape(id).and_then(|shape| shape.fill.clone());
+        press(&mut driver);
+        assert!(driver.app.painter.is_none(), "nothing selected: {}", driver.app.status);
+        driver.app.selected = Some(ids[0].clone());
+        driver.frames(2);
+        press(&mut driver);
+        assert!(driver.app.painter.is_some() && fill(&driver, &ids[1]) != fill(&driver, &ids[0]));
+        let image = driver.app.image_rect(driver.app.last_viewport);
+        let shape = driver.app.doc_shape(&ids[1]).unwrap();
+        let at = driver.app.scene_to_screen(pos2((shape.x + shape.w / 2.0) as f32, (shape.y + shape.h / 2.0) as f32), image);
+        driver.click(at, Modifiers::NONE);
+        driver.frames(3);
+        assert_eq!(fill(&driver, &ids[1]), fill(&driver, &ids[0]), "{}", driver.app.status);
+        assert!(driver.app.painter.is_none());
+        // Escape puts a copied format down
+        press(&mut driver);
+        driver.key(Key::Escape, Modifiers::NONE);
+        driver.frames(3);
+        assert!(driver.app.painter.is_none());
+    }
+
+    #[test]
     fn the_font_group_sets_and_removes_all_capitals() {
         let (mut driver, ids) = Driver::new();
         driver.app.selected = Some(ids[0].clone());
@@ -5133,6 +5291,10 @@ mod file_dialog {
         run_ext(false, "Open stencil", None, "Visio stencils", "vssx;*.vss;*.vsx")
     }
 
+    pub fn open_picture() -> Option<PathBuf> {
+        run_ext(false, "Insert picture", None, "Pictures", "png;*.jpg;*.jpeg;*.gif;*.bmp")
+    }
+
     pub fn save_csv(default_name: &str) -> Option<PathBuf> {
         run_csv(true, "Save list as", Some(default_name))
     }
@@ -5176,6 +5338,9 @@ mod file_dialog {
     }
     pub fn open_stencil() -> Option<PathBuf> {
         FileDialog::new().set_title("Open stencil").add_filter("Visio stencils", &["vssx", "vss", "vsx"]).pick_file()
+    }
+    pub fn open_picture() -> Option<PathBuf> {
+        FileDialog::new().set_title("Insert picture").add_filter("Pictures", &["png", "jpg", "jpeg", "gif", "bmp"]).pick_file()
     }
 }
 
@@ -5272,6 +5437,8 @@ enum DragMode {
     Rotate,
     /// Drag on empty canvas: a rubber band that selects what it encloses.
     Marquee,
+    /// Drag with the lasso: the pointer's path (`App::lasso`) selects what it encloses.
+    Lasso,
     /// Drag one end of the selected connector (`App::conn_end` says which): glue it to a shape / connection point, or leave it loose.
     ConnEnd,
 }
@@ -5328,6 +5495,8 @@ enum Tool {
     Connector,
     /// Adds, chooses and deletes connection points.
     ConnectionPoint,
+    /// A drag draws a free loop and selects what lies inside it.
+    Lasso,
 }
 
 /// One open stencil of the Shapes pane: the engine's slot number, its title and its masters (id, name).
@@ -5606,6 +5775,10 @@ struct LayoutCraftApp {
     open_stencil_shown: Option<usize>,
     /// The masters placed last, newest first, as (stencil, master, name); kept while the app runs.
     recent_masters: Vec<(usize, String, String)>,
+    /// The path of the lasso being drawn, in scene pixels.
+    lasso: Vec<egui::Pos2>,
+    /// A copied format waiting for its target: the page and shape it came from, and the style (`Engine::format_of`).
+    painter: Option<(usize, String, String)>,
     /// The recently opened drawings shown on the File page, with when each was last changed (read once per visit).
     recent_dates: Vec<(std::path::PathBuf, String)>,
     /// The Shape Formulas window, while it is open.
@@ -5814,6 +5987,8 @@ impl LayoutCraftApp {
             shapes_minimised: false,
             open_stencil_shown: None,
             recent_masters: Vec::new(),
+            lasso: Vec::new(),
+            painter: None,
             recent_dates: Vec::new(),
             sheet_pane: None,
             canvas_keys: false,
@@ -6931,6 +7106,19 @@ impl LayoutCraftApp {
             self.preview = None;
             return;
         }
+        if self.tool == Tool::Lasso {
+            // the loop starts anywhere, on a shape too; Shift keeps what is selected and adds to it
+            if !shift {
+                self.selected = None;
+                self.extra_selected.clear();
+            }
+            self.lasso = vec![scene_pointer];
+            let start = egui::Rect::from_min_size(scene_pointer, egui::Vec2::ZERO);
+            self.drag = Some(DragState { visio_id: String::new(), mode: DragMode::Lasso, start_pointer: scene_pointer, end_pointer: scene_pointer, start_rect: start });
+            self.preview = Some(start);
+            self.panning = false;
+            return;
+        }
         if shift && self.tool == Tool::Select {
             if let Some(id) = self.pick_shape(scene_pointer) {
                 self.toggle_selected(&id);
@@ -7105,6 +7293,12 @@ impl LayoutCraftApp {
         let rect = match drag.mode {
             DragMode::Draw(_) => egui::Rect::from_two_pos(self.snapped_point(drag.start_pointer), self.snapped_point(pointer)),
             DragMode::Connect | DragMode::Marquee | DragMode::ConnEnd => egui::Rect::from_two_pos(drag.start_pointer, pointer),
+            DragMode::Lasso => {
+                if self.lasso.last().is_none_or(|last| last.distance(pointer) >= 2.0) {
+                    self.lasso.push(pointer);
+                }
+                egui::Rect::from_points(&self.lasso)
+            }
             DragMode::Rotate => {
                 let start_rect = drag.start_rect;
                 let shift = self.shift_down;
@@ -7196,6 +7390,15 @@ impl LayoutCraftApp {
             self.finish_marquee(rect);
             return;
         }
+        if drag.mode == DragMode::Lasso {
+            let path = std::mem::take(&mut self.lasso);
+            self.tool = Tool::Select;
+            self.select_enclosed(|shapes| {
+                let within = |shape: &egui::Rect| [shape.left_top(), shape.right_top(), shape.right_bottom(), shape.left_bottom()].iter().all(|corner| inside_loop(&path, *corner));
+                shapes.iter().filter(|(_, shape)| within(shape)).map(|(id, _)| id.clone()).collect()
+            });
+            return;
+        }
         if drag.mode == DragMode::ConnEnd {
             if let Some(state) = self.conn_end.take() {
                 self.commit_connector_end(ctx, &drag.visio_id, state.begin, drag.end_pointer);
@@ -7230,7 +7433,7 @@ impl LayoutCraftApp {
         let verb = match drag.mode {
             DragMode::Move => "Moved",
             DragMode::Resize(_) => "Resized",
-            DragMode::Draw(_) | DragMode::Connect | DragMode::Rotate | DragMode::Marquee | DragMode::ConnEnd => "Drew",
+            DragMode::Draw(_) | DragMode::Connect | DragMode::Rotate | DragMode::Marquee | DragMode::Lasso | DragMode::ConnEnd => "Drew",
         };
         let resized = matches!(drag.mode, DragMode::Resize(_));
         self.commit_rect(ctx, &drag.visio_id, rect, verb, resized);
@@ -7257,6 +7460,11 @@ impl LayoutCraftApp {
         if band.width() < 3.0 && band.height() < 3.0 {
             return;
         }
+        self.select_enclosed(|shapes| enclosed_ids(shapes, band));
+    }
+
+    /// Select the shapes `enclosed` picks from the boxes of the page-level shapes, added to the selection while Shift or Ctrl is held.
+    fn select_enclosed(&mut self, enclosed: impl Fn(&[(String, egui::Rect)]) -> Vec<String>) {
         let Some(scene) = self.scene.as_ref() else {
             return;
         };
@@ -7275,7 +7483,7 @@ impl LayoutCraftApp {
                 _ => None,
             })
             .collect();
-        let found = enclosed_ids(&candidates, band);
+        let found = enclosed(&candidates);
         let mut chosen: Vec<String> = self.all_selected();
         if !self.add_down {
             chosen.clear();
@@ -8047,6 +8255,11 @@ impl LayoutCraftApp {
                             ui.close();
                         }
                     }
+                    ui.separator();
+                    if ui.add(egui::Button::new("Lasso select").selected(self.tool == Tool::Lasso)).clicked() {
+                        *action = Some(Action::Lasso);
+                        ui.close();
+                    }
                 })
                 .response
                 .on_hover_text("Select objects on this page");
@@ -8137,7 +8350,8 @@ impl LayoutCraftApp {
             || (native == Some(ribbon::Native::ShowRulers) && self.show_rulers)
             || (native == Some(ribbon::Native::ShowGuides) && self.show_guides)
             || (native == Some(ribbon::Native::ConnectArrows) && self.connect_arrows)
-            || (native == Some(ribbon::Native::Inspector) && self.inspector_open);
+            || (native == Some(ribbon::Native::Inspector) && self.inspector_open)
+            || (native == Some(ribbon::Native::Painter) && self.painter.is_some());
         let compact = self.ribbon_compact;
         let large = std::mem::take(&mut self.ribbon_large);
         let response = match icon.and_then(|name| self.icon_texture(ctx, &name)) {
@@ -8294,6 +8508,16 @@ impl LayoutCraftApp {
                     .response
                     .on_hover_text("Line spacing of the whole text, in lines");
                 });
+                // and from top to bottom, in the shape's text block
+                ui.separator();
+                let place = primary.as_ref().and_then(|shape| shape.v_align.clone());
+                for (label, model, tip) in [("Top", "top", "Align text to the top"), ("Middle", "middle", "Align text to the middle"), ("Bottom", "bottom", "Align text to the bottom")] {
+                    let chosen = place.as_deref() == Some(model);
+                    let button = if short { v_align_button(ui, model, tip, enabled, chosen) } else { ui.add_enabled(enabled, egui::Button::new(label).selected(chosen)) };
+                    if button.on_hover_text(tip).clicked() {
+                        *action = Some(Action::StyleSelected(serde_json::json!({ "vAlign": model }).to_string()));
+                    }
+                }
             }
             "p:shadow" => {
                 let on = primary.as_ref().is_some_and(|shape| shape.shadow.is_some());
@@ -8525,6 +8749,8 @@ impl LayoutCraftApp {
             N::SizePosition => Action::SizePosition,
             N::InsertContainer => Action::InsertContainer,
             N::Tidy => Action::Arrange(ArrangeCmd::Tidy),
+            N::InsertPicture => Action::InsertPicture,
+            N::Painter => Action::Painter,
             N::FullScreen => Action::FullScreen,
             N::ShapeData => Action::ShapeData,
             N::Find => Action::Find,
@@ -8687,6 +8913,61 @@ impl LayoutCraftApp {
             Ok(()) => format!("Opened the stencil {name}: click a shape, then click on the page to place it. {converted}"),
             Err(error) => format!("Could not open {}: {error}", path.display()),
         };
+    }
+
+    /// Put the picture file `path` on the shown page, at the pointer when it is over the page and else in its middle.
+    /// `false`: `path` is not named as a picture, or no drawing is open.
+    fn drop_picture(&mut self, ctx: &egui::Context, path: &Path) -> bool {
+        let picture = path.extension().and_then(|extension| extension.to_str()).is_some_and(|extension| ["png", "jpg", "jpeg", "gif", "bmp"].iter().any(|known| extension.eq_ignore_ascii_case(known)));
+        if !picture || self.texture.is_none() || self.file_page_open() {
+            return false;
+        }
+        let image = self.image_rect(self.last_viewport);
+        let over = ctx.pointer_latest_pos().filter(|at| image.contains(*at) && self.last_viewport.contains(*at));
+        let at = self.screen_to_scene(over.unwrap_or_else(|| image.center()), image);
+        let (x, y) = (at.x as f64 / DPI, self.page_height_in - at.y as f64 / DPI);
+        let page = self.page_index;
+        let placed = fs::read(path).map_err(|error| error.to_string()).and_then(|bytes| self.engine.place_picture(page, &bytes, x, y));
+        match placed {
+            Ok(id) => {
+                self.extra_selected.clear();
+                self.finish_edit(ctx, Ok(()), "Put the picture on the page", Some(id));
+            }
+            Err(error) => self.status = format!("Could not insert {}: {error}", path.display()),
+        }
+        true
+    }
+
+    /// Copy Format: take the look of the selected shape, to be given to what is selected next; a second use puts it down.
+    fn toggle_painter(&mut self) {
+        if self.painter.take().is_some() {
+            self.status = "Copy Format cancelled.".to_string();
+            return;
+        }
+        let Some(id) = self.selected.clone().filter(|_| self.extra_selected.is_empty()) else {
+            self.status = "Select the one shape whose format you want to copy.".to_string();
+            return;
+        };
+        match self.engine.format_of(self.page_index, &id) {
+            Ok(style) => {
+                self.painter = Some((self.page_index, id, style));
+                self.status = "Format copied: click the shape to give it to (Esc cancels).".to_string();
+            }
+            Err(error) => self.status = format!("Could not copy the format: {error}"),
+        }
+    }
+
+    /// Give a copied format to the selection once something other than its source is selected and no drag is going on.
+    fn paint_format(&mut self, ctx: &egui::Context) {
+        let Some((page, source, _)) = &self.painter else { return };
+        let target = self.selected.as_ref().is_some_and(|id| *page != self.page_index || id != source);
+        if !target || self.drag.is_some() {
+            return;
+        }
+        if let Some((.., style)) = self.painter.take() {
+            let ids = self.all_selected();
+            self.style_shapes(ctx, &ids, &style);
+        }
     }
 
     /// A master has been put on a page: it heads the recently used shapes, which hold the last few.
@@ -10239,6 +10520,7 @@ impl eframe::App for LayoutCraftApp {
         if let Some(backwards) = self.tab_cycle.take() {
             self.cycle_shape(backwards);
         }
+        self.paint_format(&ctx);
 
         let dropped = ctx.input(|input| {
             input
@@ -10248,7 +10530,8 @@ impl eframe::App for LayoutCraftApp {
                 .map(|file| file.path().to_path_buf())
                 .next()
         });
-        if let Some(path) = dropped {
+        // a picture dropped on an open drawing goes onto the page; anything else is opened
+        if let Some(path) = dropped.filter(|path| !self.drop_picture(&ctx, path)) {
             self.path_input = path.display().to_string();
             if self.dirty {
                 self.pending_open = Some(PendingOpen::Load(self.path_input.clone()));
@@ -10414,10 +10697,13 @@ impl eframe::App for LayoutCraftApp {
             }
             if ctx.input(|input| input.key_pressed(egui::Key::Escape)) {
                 self.text_editor = None;
+                self.painter = None;
                 // an Esc that left a text field (or a focused button) does not also drop the selection
                 if !self.focus_at_frame_start {
-                    if self.tool == Tool::ConnectionPoint {
+                    if matches!(self.tool, Tool::ConnectionPoint | Tool::Lasso) {
                         self.take_tool(Tool::Select);
+                        self.drag = None;
+                        self.preview = None;
                     }
                     self.selected_guide = None;
                     self.guide_drag = None;
@@ -11296,6 +11582,14 @@ impl eframe::App for LayoutCraftApp {
                         painter.line_segment([a, b], stroke);
                         y += step;
                     }
+                }
+                // the lasso's path, closed back to where it began
+                if let Some(DragState { mode: DragMode::Lasso, .. }) = &self.drag {
+                    let mut path: Vec<egui::Pos2> = self.lasso.iter().map(|point| self.scene_rect_to_screen(egui::Rect::from_min_size(*point, egui::Vec2::ZERO), image_rect).min).collect();
+                    if let Some(first) = path.first().copied() {
+                        path.push(first);
+                    }
+                    painter.add(egui::Shape::line(path, egui::Stroke::new(1.5, egui::Color32::from_rgb(0, 160, 255))));
                 }
                 // the rubber band
                 if let (Some(DragState { mode: DragMode::Marquee, .. }), Some(band)) = (&self.drag, self.preview) {
@@ -12255,6 +12549,18 @@ impl LayoutCraftApp {
             Some(Action::DisbandContainer) => self.disband_container(&ctx),
             Some(Action::InsertContainer) => self.insert_container(&ctx),
             Some(Action::SelectKind(kind)) => self.select_kind(kind),
+            Some(Action::InsertPicture) => {
+                if let Some(path) = file_dialog::open_picture() {
+                    if !self.drop_picture(&ctx, &path) {
+                        self.status = format!("{} is not named as a PNG, JPEG, GIF or BMP picture.", path.display());
+                    }
+                }
+            }
+            Some(Action::Painter) => self.toggle_painter(),
+            Some(Action::Lasso) => {
+                self.take_tool(Tool::Lasso);
+                self.status = "Draw a loop round the shapes to select (Esc cancels).".to_string();
+            }
             Some(Action::LockContainer(locked)) => self.lock_container(&ctx, locked),
             Some(Action::ZoomDialog) => self.zoom_draft = Some(ZoomDraft { focus: true, ..ZoomDraft::default() }),
             Some(Action::ZoomTo(percent)) => {
@@ -12309,6 +12615,12 @@ enum Action {
     InsertContainer,
     /// Select every object of one kind on the page.
     SelectKind(Kind),
+    /// Take the lasso: the next drag selects what it encloses.
+    Lasso,
+    /// Choose a picture file and put it on the page.
+    InsertPicture,
+    /// Copy the selected shape's format, or put the copied one down.
+    Painter,
     /// Lock or unlock the membership of the selected container.
     LockContainer(bool),
     /// Make the shown page a background page: it leaves the tabs.
