@@ -1896,7 +1896,7 @@ dependencies = [
 
 [[package]]
 name = "layoutcraft-app"
-version = "0.1.0-rc.5"
+version = "0.1.0"
 dependencies = [
  "craft-atomic",
  "eframe",
@@ -1958,7 +1958,7 @@ dependencies = [
 
 [[package]]
 name = "layoutcraft-mcp"
-version = "0.1.0-rc.5"
+version = "0.1.0"
 dependencies = [
  "craft-atomic",
  "layoutcraft-engine",
