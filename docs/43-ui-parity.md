@@ -205,7 +205,7 @@ these are row counts, not a count of every Visio button.
 | Pages: background page | S5 | - | partial | partial | Desktop: a page tab's menu makes a background page; Page setup chooses which one shows beneath a page and makes one ordinary again. A background page itself cannot be shown for editing | P2 |
 | Illustrations: Pictures | S25 snippet | insertPicture, pictureFile; desktop: drop a PNG / JPEG / GIF / BMP file on the page | partial | present | Desktop has no ribbon button yet | P1 |
 | Illustrations: Icons | S25 snippet (Visio 2016 book) | - | missing | missing | Needs our own icon set | P3 |
-| Diagram Parts: Container | S20 | Desktop: Insert > Container round the selected shapes, one plain style | partial | missing | No style gallery; that Visio accepts the written container is not verified (docs/45) | P2 |
+| Diagram Parts: Container | S20 | Desktop: Insert > Container round the selected shapes, one plain style | partial | missing | No style gallery; Visio treats the written container as one (hand check, docs/45) | P2 |
 | Diagram Parts: Callout | S25 | - | missing | missing | | P2 |
 | Diagram Parts: Connector | S25 snippet | connectTool | present | present | Same tool as Home | P2 |
 | Links: Hyperlink | S25 snippet (Links group) | insertHyperlink | present | present | Desktop: Hyperlinks window (address, sub-address, description) | P1 |
