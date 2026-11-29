@@ -46,7 +46,7 @@ status bar. A container's right-click menu offers Select contents and Disband co
 goes, its contents stay and stop being members).
 
 Insert > Container puts a new container, in LayoutCraft's own plain look, behind the selected shapes: a margin of 3 mm, a
-heading above, `msvStructureType`, the margin, resize and lock cells, and membership on both ends. Reading it back in
+heading above (see Heading room below), `msvStructureType`, the margin, resize and lock cells, and membership on both ends. Reading it back in
 LayoutCraft is tested. A container's right-click menu also locks and unlocks its membership (`msvSDContainerLocked`).
 
 Checked by hand in Visio on 2026-11-29 by a maintainer, with a drawing LayoutCraft made (a container holding two of three
@@ -72,8 +72,22 @@ same day through the automation interface on a copy of that drawing:
 | Save in Visio, open in LayoutCraft | no notice; same shapes and members, unlocked; moving the container moves its members |
 | Disband | the container goes; the members stay, with `DEPENDSON(4)` |
 
-Open point from this: after fitting, the heading of a LayoutCraft container has no room of its own, since the written
-container does not tell Visio how much its heading needs.
+That showed a fault: after fitting, the heading had no room of its own.
+
+### Heading room
+
+Measured the same day (cell values through the automation interface, containers dropped from the built-in stencil and
+copies of ours):
+
+- Visio's container is a group; one member states `User.msvStructureType = "Heading"` and
+  `User.msvSDContainerHeadingEdge`, the edge of the heading that faces the contents (`"Bottom"` for a heading at the top).
+- Fit to contents keeps room equal to that member's height. With the heading style 0 or an empty edge cell it keeps none.
+- Naming the wrong edge (`"Top"` for a heading at the top) made Fit to contents not return.
+
+LayoutCraft therefore writes the container as a group with one such member, 0.3 in high along the top, with neither
+geometry nor text (the title stays the container's own text). Resizing a container in LayoutCraft keeps the member's
+height and its place at the top. Checked in Visio on a drawing written this way: it reads one container with both
+members, and lock, fit to contents (the size stays, room included), save and disband work.
 
 ## Not established
 

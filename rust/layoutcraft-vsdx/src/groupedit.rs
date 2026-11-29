@@ -2780,13 +2780,20 @@ fn scale_children(group: &ResolvedShape, scale: (f64, f64), out: &mut Vec<ShapeC
         let Ok(frame) = frame_of(child) else { continue };
         // Scale in the child's own axes (see `own_scale`: a child turned by any angle keeps it).
         let own = own_scale(frame.angle, scale).ok_or_else(|| Error(format!("member {} cannot be scaled", child.id)))?;
-        let scaled = Frame {
+        let mut scaled = Frame {
             pin: (frame.pin.0 * scale.0, frame.pin.1 * scale.1),
             size: (frame.size.0 * own.0, frame.size.1 * own.1),
             loc: (frame.loc.0 * own.0, frame.loc.1 * own.1),
             angle: frame.angle,
             flip: frame.flip,
         };
+        // a container's heading keeps its height and its distance from the container's top: that is the room it holds
+        if is_heading(child) {
+            let height = frame_of(group)?.size.1;
+            scaled.size.1 = frame.size.1;
+            scaled.loc.1 = frame.loc.1;
+            scaled.pin.1 = height * scale.1 - (height - frame.pin.1);
+        }
         let mut patch = frame_patch(&child.id, &scaled);
         // a one-dimensional member (a decorative line) keeps its end points in the group's own coordinates: they scale like its pin
         for (xn, yn) in [("BeginX", "BeginY"), ("EndX", "EndY")] {
@@ -2800,6 +2807,13 @@ fn scale_children(group: &ResolvedShape, scale: (f64, f64), out: &mut Vec<ShapeC
         }
     }
     Ok(())
+}
+
+/// Whether `node` is the heading member of a container.
+fn is_heading(node: &ResolvedShape) -> bool {
+    node.sections.iter().filter(|section| section.name == "User").flat_map(|section| &section.rows).any(|row| {
+        row.name.as_deref() == Some("msvStructureType") && row.cells.get("Value").and_then(|cell| cell.value.as_deref()) == Some("Heading")
+    })
 }
 
 /// Hop size at factor 1: 2.5 mm wide, 1.25 mm high (Visio stores 0.0656 in x 0.0328 in at 2/3).
