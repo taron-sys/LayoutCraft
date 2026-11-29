@@ -5013,7 +5013,7 @@ mod file_dialog {
 
     fn run(save: bool, title: &str, default_name: Option<&str>) -> Option<PathBuf> {
         let filter: Vec<u16> =
-            "Visio, Excalidraw and draw.io files (*.vsdx;*.vstx;*.vsdm;*.vstm;*.vsd;*.vss;*.vst;*.vdx;*.vsx;*.vtx;*.excalidraw;*.drawio) *.vsdx;*.vstx;*.vsdm;*.vstm;*.vsd;*.vss;*.vst;*.vdx;*.vsx;*.vtx;*.excalidraw;*.drawio All files (*.*) *.*  "
+            "Visio, Excalidraw, draw.io and DXF files (*.vsdx;*.vstx;*.vsdm;*.vstm;*.vsd;*.vss;*.vst;*.vdx;*.vsx;*.vtx;*.excalidraw;*.drawio;*.dxf) *.vsdx;*.vstx;*.vsdm;*.vstm;*.vsd;*.vss;*.vst;*.vdx;*.vsx;*.vtx;*.excalidraw;*.drawio;*.dxf All files (*.*) *.*  "
                 .encode_utf16()
                 .collect();
         let title = wide(title);
@@ -5152,12 +5152,12 @@ mod file_dialog {
     use rfd::FileDialog;
     use std::path::PathBuf;
 
-    const DRAWINGS: &[&str] = &["vsdx", "vstx", "vsdm", "vstm", "vsd", "vss", "vst", "vdx", "vsx", "vtx", "excalidraw", "drawio"];
+    const DRAWINGS: &[&str] = &["vsdx", "vstx", "vsdm", "vstm", "vsd", "vss", "vst", "vdx", "vsx", "vtx", "excalidraw", "drawio", "dxf"];
 
     pub fn open() -> Option<PathBuf> {
         FileDialog::new()
             .set_title("Open Visio drawing")
-            .add_filter("Visio, Excalidraw and draw.io files", DRAWINGS)
+            .add_filter("Visio, Excalidraw, draw.io and DXF files", DRAWINGS)
             .add_filter("All files", &["*"])
             .pick_file()
     }
@@ -5944,9 +5944,14 @@ impl LayoutCraftApp {
         }
         let is_drawio = path.extension().is_some_and(|extension| extension.eq_ignore_ascii_case("drawio"));
         let is_excalidraw = path.extension().is_some_and(|extension| extension.eq_ignore_ascii_case("excalidraw"));
-        let is_scene = is_drawio || is_excalidraw;
+        let is_dxf = path.extension().is_some_and(|extension| extension.eq_ignore_ascii_case("dxf"));
+        let is_scene = is_drawio || is_excalidraw || is_dxf;
+        // what a DXF import made and left out, for the status line
+        let mut import_notice = None;
         let opened: Result<(), String> = if is_drawio {
             self.engine.import_drawio(&bytes).map(|_| ())
+        } else if is_dxf {
+            self.engine.import_dxf(&bytes).map(|summary| import_notice = Some(summary.notice()))
         } else if is_excalidraw {
             String::from_utf8(bytes).map_err(|_| "This is not an Excalidraw file (it is not UTF-8 text)".to_string()).and_then(|text| self.engine.import_excalidraw(&text).map(|_| ()))
         } else {
@@ -5980,7 +5985,9 @@ impl LayoutCraftApp {
             .document
             .as_ref()
             .map_or(0, |document| document.pages.len());
-        self.status = if is_scene {
+        self.status = if let Some(notice) = import_notice {
+            format!("Imported {} as a new drawing: {notice}. Use Save as to keep it", path.display())
+        } else if is_scene {
             format!("Imported {} as a new drawing; use Save as to keep it", path.display())
         } else if let Some(notice) = self.engine.open_notice() {
             format!("{} - {pages} page(s). {notice}", path.display())

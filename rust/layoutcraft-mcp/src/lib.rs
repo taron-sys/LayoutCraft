@@ -231,6 +231,10 @@ impl Server {
                         let r = self.engine.import_excalidraw(&String::from_utf8_lossy(&bytes))?;
                         Ok(format!("opened {shown} (Excalidraw): {r:?}"))
                     }
+                    Some("dxf") => {
+                        let r = self.engine.import_dxf(&bytes)?;
+                        Ok(format!("opened {shown} (DXF) as a new drawing: {}", r.notice()))
+                    }
                     _ => {
                         self.engine.open(bytes)?;
                         let converted = self.engine.open_notice().map_or_else(String::new, |notice| format!(". {notice}"));
@@ -619,6 +623,9 @@ impl Server {
                             e.new_blank(11.0, 8.5, false, "Page-1")?;
                             e.import_excalidraw(&String::from_utf8_lossy(&bytes))?;
                         }
+                        Some("dxf") => {
+                            e.import_dxf(&bytes)?;
+                        }
                         _ => e.open(bytes)?,
                     }
                     Ok(e)
@@ -787,6 +794,22 @@ mod tests {
             assert!(!text.contains("not in the native server yet") && !text.starts_with("unknown tool"), "{}: {text}", t["name"]);
         }
         assert!(call(&mut s, "no_such_tool", json!({})).1.starts_with("unknown tool"));
+    }
+
+    /// A .dxf below the root opens as a new drawing; one outside the root is refused like any other file.
+    #[test]
+    fn a_dxf_file_opens_as_a_new_drawing() {
+        let root = std::env::temp_dir().join(format!("lcmcp-dxf-{}", std::process::id()));
+        std::fs::create_dir_all(&root).unwrap();
+        let line = "0\nSECTION\n2\nENTITIES\n0\nLINE\n8\nWalls\n10\n0\n20\n0\n11\n2\n21\n0\n0\nENDSEC\n0\nEOF\n";
+        std::fs::write(root.join("plan.dxf"), line).unwrap();
+        let mut s = Server::new(root.clone());
+        let (err, text) = call(&mut s, "open", json!({"path":"plan.dxf"}));
+        assert!(!err && text.contains("DXF") && text.contains("1 shape(s)"), "{text}");
+        let shapes: Value = serde_json::from_str(&call(&mut s, "list_shapes", json!({})).1).unwrap();
+        assert_eq!(shapes.as_array().unwrap().len(), 1);
+        assert!(call(&mut s, "open", json!({"path":"../plan.dxf"})).0, "outside the root");
+        std::fs::remove_dir_all(&root).unwrap();
     }
 
     #[test]

@@ -46,7 +46,7 @@ pub fn write_fresh_document_with_media(
             page_index + 1
         ));
         pages_xml.push_str(&format!(
-            "<Page ID='{}' NameU='{}' IsCustomNameU='1' Name='{}' IsCustomName='1' ViewScale='-1' ViewCenterX='{}' ViewCenterY='{}'><PageSheet LineStyle='0' FillStyle='0' TextStyle='0'><Cell N='PageWidth' V='{}' U='IN'/><Cell N='PageHeight' V='{}' U='IN'/><Cell N='PageScale' V='1' U='IN'/><Cell N='DrawingScale' V='1' U='IN_F'/><Cell N='DrawingSizeType' V='0'/><Cell N='DrawingScaleType' V='0'/><Cell N='InhibitSnap' V='0'/><Cell N='DrawingResizeType' V='1'/><Cell N='PrintPageOrientation' V='2'/><Cell N='PaperKind' V='1'/></PageSheet><Rel r:id='rId{}'/></Page>",
+            "<Page ID='{}' NameU='{}' IsCustomNameU='1' Name='{}' IsCustomName='1' ViewScale='-1' ViewCenterX='{}' ViewCenterY='{}'><PageSheet LineStyle='0' FillStyle='0' TextStyle='0'><Cell N='PageWidth' V='{}' U='IN'/><Cell N='PageHeight' V='{}' U='IN'/><Cell N='PageScale' V='1' U='IN'/><Cell N='DrawingScale' V='1' U='IN_F'/><Cell N='DrawingSizeType' V='0'/><Cell N='DrawingScaleType' V='0'/><Cell N='InhibitSnap' V='0'/><Cell N='DrawingResizeType' V='1'/><Cell N='PrintPageOrientation' V='2'/><Cell N='PaperKind' V='1'/>{}</PageSheet><Rel r:id='rId{}'/></Page>",
             page_index,
             escape_attr(&page.name),
             escape_attr(&page.name),
@@ -54,6 +54,7 @@ pub fn write_fresh_document_with_media(
             page_h / 2.0,
             num(page_w),
             num(page_h),
+            layer_section(&page.layers),
             page_index + 1
         ));
     }
@@ -233,6 +234,29 @@ pub fn write_blank_document(options: &BlankOptions) -> Result<Vec<u8>> {
         extras.insert("[Content_Types].xml".to_string(), format!("{}{}", &types[..at], &types[end..]).into_bytes());
     }
     crate::writer::write_package_edit(&package, extras, &["visio/theme/theme1.xml".to_string()])
+}
+
+/// The page's layers as the page sheet's Layer section, each row with the cells Add Layer writes (`pageops::add_layer`); nothing when
+/// the page has no layers.
+fn layer_section(layers: &[layoutcraft_model::Layer]) -> String {
+    if layers.is_empty() {
+        return String::new();
+    }
+    let flag = |on: bool| if on { 1 } else { 0 };
+    let rows: String = layers
+        .iter()
+        .map(|layer| {
+            let name = escape_attr(&layer.name);
+            format!(
+                "<Row IX='{}'><Cell N='Name' V='{name}'/><Cell N='Color' V='255'/><Cell N='Status' V='0'/><Cell N='Visible' V='{}'/><Cell N='Print' V='{}'/><Cell N='Active' V='0'/><Cell N='Lock' V='{}'/><Cell N='Snap' V='1'/><Cell N='Glue' V='1'/><Cell N='NameUniv' V='{name}'/><Cell N='ColorTrans' V='0'/></Row>",
+                layer.index,
+                flag(layer.visible),
+                flag(layer.print),
+                flag(layer.locked)
+            )
+        })
+        .collect();
+    format!("<Section N='Layer'>{rows}</Section>")
 }
 
 fn page_size(page: &layoutcraft_model::Page) -> (f64, f64) {
@@ -425,6 +449,13 @@ fn shape_xml(
         ),
     ] {
         out.push_str(&format!("<Cell N='{name}' V='{}'/>", num(value)));
+    }
+    if !shape.layers.is_empty() {
+        let mut layers = shape.layers.clone();
+        layers.sort_unstable();
+        layers.dedup();
+        let list = layers.iter().map(u32::to_string).collect::<Vec<_>>().join(";");
+        out.push_str(&format!("<Cell N='LayerMember' V='{list}'/>"));
     }
     if let Some(fill) = &shape.fill {
         if fill != "none" {

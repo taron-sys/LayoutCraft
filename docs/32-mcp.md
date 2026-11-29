@@ -35,7 +35,7 @@ Inches. The origin is the lower left corner of the page and y grows upward (the 
 | Tool | What it does |
 |---|---|
 | `new_drawing` | empty drawing, `width`, `height` (inches), `metric`, `name` |
-| `open` / `save` | `.vsdx`, `.drawio`, `.excalidraw` (open) and `.vsdx` (save), below the root |
+| `open` / `save` | `.vsdx`, `.drawio`, `.excalidraw`, `.dxf` (open; a `.dxf` becomes a new drawing and the answer says what was not imported) and `.vsdx` (save), below the root |
 | `export` | `svg`, `dxf` (one page), `drawio` (all pages), `excalidraw` (one page); with `path` it writes the file, without it returns the text |
 | `list_pages`, `list_shapes` | pages with sizes and shape counts; shapes with id, type, x, y, w, h, rotation, text, fill, line |
 | `draw_shape` | `kind` rectangle / rounded / ellipse / diamond / triangle / textbox / line, corners `x0 y0 x1 y1`, optional `text` and `style` |
@@ -55,7 +55,7 @@ Inches. The origin is the lower left corner of the page and y grows upward (the 
 | `find_shapes` | find shapes by a part of the text, alt text, name or Shape Data value (`query`), or by a Shape Data row (`dataName`, optional exact `dataValue`); one page or `allPages`; the rows of `list_shapes` plus the page index |
 | `add_border`, `remove_border` | Design > Borders & Titles: a border (Frame, Double frame, Frame with title block, Title bar) as a background page beneath a page, and off again. The model shows the background as part of the page, so `list_shapes` then lists the border shapes too |
 | `get_page` | one page in one answer: index, name, size, shape and connector counts, layers, the assigned background page |
-| `compare_files` | compare two drawing files below the root (.vsdx, .drawio, .excalidraw) without touching the open drawing: added / removed / changed, optional CSV file; ids of .drawio / .excalidraw files shift when shapes are added or removed |
+| `compare_files` | compare two drawing files below the root (.vsdx, .drawio, .excalidraw, .dxf) without touching the open drawing: added / removed / changed, optional CSV file; ids of .drawio / .excalidraw / .dxf files shift when shapes are added or removed |
 | `insert_picture` | a PNG / JPEG / GIF / BMP file below the root as a picture shape in the box (x0, y0)-(x1, y1) inches |
 | `open_stencil`, `drop_master` | open a stencil (a .vssx / .vsdx below the root, or the built-in Basic shapes without a path) and drop one of its masters with its centre at (x, y) inches |
 | `shape_operation` | union, combine, fragment, intersect, subtract, join, trim (the first shape is the one the others work on) |

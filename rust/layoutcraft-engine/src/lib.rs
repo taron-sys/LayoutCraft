@@ -8,6 +8,7 @@ pub mod compare;
 pub mod drawio_edges;
 pub mod drawio_export;
 pub mod drawio_import;
+pub mod dxf_import;
 pub mod drawio_shapes;
 pub mod dxf;
 pub mod excalidraw_export;

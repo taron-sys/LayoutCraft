@@ -7,6 +7,8 @@ license = "MIT OR Apache-2.0"
 publish = false
 
 [dependencies]
+craft-dxf = { path = "../vendor/craft-dxf" } # MIT OR Apache-2.0: the DXF reader of File > Open (vendored from craft-libs, see its PROVENANCE.md)
+kurbo = "0.13" # MIT OR Apache-2.0: the paths craft-dxf gives, flattened here (already in the lockfile)
 layoutcraft-model = { path = "../layoutcraft-model" }
 layoutcraft-vsdx = { path = "../layoutcraft-vsdx" }
 layoutcraft-render = { path = "../layoutcraft-render" }

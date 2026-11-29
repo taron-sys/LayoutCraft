@@ -1,0 +1,21 @@
+# Vendored from craft-libs (https://github.com/storytold/craft-libs, crates/dxf) at commit 09c3736e7bbeb91bee91a89eb893ae3850691f69. Changes: this
+# manifest (workspace fields written out, workspace lints left out, the integration tests not copied, only tests/data/drawing_*.dxf)
+# and `entity_paths` and `spline_path` in
+# src/paths.rs made public. See PROVENANCE.md.
+[package]
+name = "craft-dxf"
+description = "Standalone DXF tag reader/writer (ASCII and binary, pre-2007 code pages), from the published DXF reference"
+version = "0.1.0"
+edition = "2024"
+license = "MIT OR Apache-2.0"
+rust-version = "1.95"
+repository = "https://github.com/storytold/craft-libs"
+publish = false
+autotests = false
+
+[dependencies]
+craft-codepage = { path = "../craft-codepage" }
+thiserror = "2"
+log = "0.4"
+encoding_rs = "0.8.35"
+kurbo = "0.13"
