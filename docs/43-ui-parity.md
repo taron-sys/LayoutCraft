@@ -205,7 +205,7 @@ these are row counts, not a count of every Visio button.
 | Pages: background page | S5 | - | partial | partial | Desktop: a page tab's menu makes a background page; Page setup chooses which one shows beneath a page and makes one ordinary again. A background page itself cannot be shown for editing | P2 |
 | Illustrations: Pictures | S25 snippet | insertPicture, pictureFile; desktop: drop a PNG / JPEG / GIF / BMP file on the page | partial | present | Desktop has no ribbon button yet | P1 |
 | Illustrations: Icons | S25 snippet (Visio 2016 book) | - | missing | missing | Needs our own icon set | P3 |
-| Diagram Parts: Container | S20 | - | missing | missing | | P2 |
+| Diagram Parts: Container | S20 | Desktop: Insert > Container round the selected shapes, one plain style | partial | missing | No style gallery; that Visio accepts the written container is not verified (docs/45) | P2 |
 | Diagram Parts: Callout | S25 | - | missing | missing | | P2 |
 | Diagram Parts: Connector | S25 snippet | connectTool | present | present | Same tool as Home | P2 |
 | Links: Hyperlink | S25 snippet (Links group) | insertHyperlink | present | present | Desktop: Hyperlinks window (address, sub-address, description) | P1 |
@@ -310,7 +310,7 @@ these are row counts, not a count of every Visio button.
 
 | Visio command | Src | LC id | Desktop | Browser | Notes | Prio |
 |---|---|---|---|---|---|---|
-| Container Format tab (margins, resize, select contents, lock, disband) | S20 | - | missing | missing | Needs Containers first | P2 |
+| Container Format tab (margins, resize, select contents, lock, disband) | S20 | Desktop: right-click menu of a container: select contents, disband, lock / unlock membership | partial | missing | No tab, margins or fit to contents | P2 |
 | Plan tab (office layout template) | S5 | - | missing | missing | Template specific | P3 |
 | Picture, connector, text contextual tabs | unverified | - | missing | missing | | P3 |
 
