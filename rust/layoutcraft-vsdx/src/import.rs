@@ -2261,8 +2261,12 @@ fn rich_text(
             TextToken::Char(ix) => {
                 cp = ix.clone();
             }
+            // A paragraph begins at the start of the text and after a line break, and keeps the formatting row it began
+            // with: a row named in the middle of a line has no effect (docs/04).
             TextToken::Para(ix) => {
-                start_paragraph(&mut paragraphs, &mut current, ix);
+                if !paragraph_has_content(&current) {
+                    current.pp = ix.clone();
+                }
             }
             TextToken::Field { ix, text } => {
                 let field = fields

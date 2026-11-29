@@ -243,7 +243,9 @@ model; ordinary single-run labels still use only `label`/style fields.
 
 - `<cp IX>` selects a Character row (font size/name, bold/italic/underline,
   colour)
-- `<pp IX>` starts a paragraph using that Paragraph row (alignment, bullet,
+- `<pp IX>` at the start of a paragraph (the start of the text, or after a line break) chooses its Paragraph row; in
+  the middle of a line it has no effect, and the paragraphs after keep the row of the last one that began with one
+  (measured 2026-11-29 in Visio through automation, rectangles drawn for the purpose). The row gives (alignment, bullet,
   bullet string, indent)
 - `<fld IX>` becomes a field run with its `Field` row formula, format and
   cached value
