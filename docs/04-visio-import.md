@@ -190,6 +190,9 @@ If a reference cannot be resolved, the cached `V` is used.
 A full formula engine is deliberately not part of the importer: the cached `V`
 values that Visio stores with each cell are used instead.
 
+Lines may also break after a hyphen or a slash inside a word (measured 2026-11-28 in Visio 16.0 through automation:
+narrow rectangles drawn for the purpose, exported to PNG).
+
 ## Theme and quick styles
 
 Theme loading parses `visio/theme/theme1.xml` and related theme parts, including:

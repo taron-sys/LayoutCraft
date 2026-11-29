@@ -1553,37 +1553,53 @@ fn paragraph_geometry(paragraph: &SceneParagraph, text: &SceneText) -> Option<Pa
     }
 }
 
-/// The words of a paragraph in order, `None` standing for a line break. A word is what stands between white space: where
-/// the formatting changes inside it, it is several parts of different runs, and no line breaks between them.
-fn words(runs: &[SceneRun]) -> Vec<Option<Vec<(&SceneRun, &str)>>> {
+/// A stretch of a paragraph no line breaks inside, as the parts of the runs it spans; `joined` when it follows the one
+/// before without a space (after a hyphen or a slash).
+struct Word<'a> {
+    parts: Vec<(&'a SceneRun, &'a str)>,
+    joined: bool,
+}
+
+/// The words of a paragraph in order, `None` standing for a line break. A word is what stands between white space, over
+/// however many runs the formatting makes of it; a line may also break after a hyphen or a slash inside it (as Visio
+/// does, docs/04).
+fn words(runs: &[SceneRun]) -> Vec<Option<Word<'_>>> {
     let mut out = Vec::new();
-    let mut word: Vec<(&SceneRun, &str)> = Vec::new();
-    fn end<'a>(word: &mut Vec<(&'a SceneRun, &'a str)>, out: &mut Vec<Option<Vec<(&'a SceneRun, &'a str)>>>) {
-        if !word.is_empty() {
-            out.push(Some(std::mem::take(word)));
+    let mut word = Word { parts: Vec::new(), joined: false };
+    fn end<'a>(word: &mut Word<'a>, out: &mut Vec<Option<Word<'a>>>, joined: bool) {
+        if !word.parts.is_empty() {
+            out.push(Some(std::mem::replace(word, Word { parts: Vec::new(), joined })));
+        } else {
+            word.joined = joined;
         }
     }
+    let breaks_after = |c: char| c == '-' || c == '/';
     for run in runs {
         for (line, segment) in run.text.split('\n').enumerate() {
             if line > 0 {
-                end(&mut word, &mut out);
+                end(&mut word, &mut out, false);
                 out.push(None);
             }
             if segment.starts_with(char::is_whitespace) {
-                end(&mut word, &mut out);
+                end(&mut word, &mut out, false);
             }
             for (index, part) in segment.split_whitespace().enumerate() {
                 if index > 0 {
-                    end(&mut word, &mut out);
+                    end(&mut word, &mut out, false);
                 }
-                word.push((run, part));
+                for piece in part.split_inclusive(breaks_after) {
+                    if word.parts.last().is_some_and(|(_, before)| before.ends_with(breaks_after)) {
+                        end(&mut word, &mut out, true);
+                    }
+                    word.parts.push((run, piece));
+                }
             }
             if segment.ends_with(char::is_whitespace) {
-                end(&mut word, &mut out);
+                end(&mut word, &mut out, false);
             }
         }
     }
-    end(&mut word, &mut out);
+    end(&mut word, &mut out, false);
     out
 }
 
@@ -1621,7 +1637,7 @@ fn wrap_paragraph(paragraph: &SceneParagraph, text: &SceneText) -> Vec<Vec<Scene
         current.push(run);
     }
     for item in words(&paragraph.runs) {
-        let Some(word) = item else {
+        let Some(Word { parts: word, joined }) = item else {
             lines.push(std::mem::take(&mut current));
             max_width = rest_width;
             width = 0.0;
@@ -1632,7 +1648,7 @@ fn wrap_paragraph(paragraph: &SceneParagraph, text: &SceneText) -> Vec<Vec<Scene
             text_width(value, family, run_size(run, text), run_bold(run, text), run.italic.unwrap_or(text.italic))
         };
         let word_width: f64 = word.iter().map(|(run, part)| measured(run, part)).sum();
-        let space_width = word.first().map_or(0.0, |(run, _)| measured(run, " "));
+        let space_width = if joined { 0.0 } else { word.first().map_or(0.0, |(run, _)| measured(run, " ")) };
         if !current.is_empty() && width + space_width + word_width > max_width {
             lines.push(std::mem::take(&mut current));
             max_width = rest_width;
@@ -1676,7 +1692,7 @@ fn wrap_paragraph(paragraph: &SceneParagraph, text: &SceneText) -> Vec<Vec<Scene
         }
         width += if current.is_empty() { word_width } else { space_width + word_width };
         for (index, (run, part)) in word.into_iter().enumerate() {
-            let prefix = if index > 0 || current.is_empty() { "" } else { " " };
+            let prefix = if index > 0 || joined || current.is_empty() { "" } else { " " };
             let mut next = run.clone();
             next.text = format!("{prefix}{part}");
             current.push(next);
