@@ -643,9 +643,10 @@ fn page_entries(pages: Node<'_, '_>) -> Vec<PageEntry> {
         .filter(|n| n.is_element() && n.tag_name().name() == "Page")
         .map(|node| PageEntry {
             id: node.attribute("ID").map(str::to_string),
+            // the name the tab shows; `NameU` is the name that stays the same in every language, used when there is no other
             name: node
-                .attribute("NameU")
-                .or_else(|| node.attribute("Name"))
+                .attribute("Name")
+                .or_else(|| node.attribute("NameU"))
                 .map(str::to_string)
                 .unwrap_or_default(),
             // Visio writes `<Page ...><PageSheet/><Rel r:id="rId1"/></Page>`; some

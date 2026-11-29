@@ -57,7 +57,7 @@ fn entries(xml: &str) -> Vec<PageEntry> {
             start,
             end,
             id: attr(tag, "ID").unwrap_or_default(),
-            name: attr(tag, "NameU").or_else(|| attr(tag, "Name")).unwrap_or_default(),
+            name: attr(tag, "Name").or_else(|| attr(tag, "NameU")).unwrap_or_default(),
             rel,
             background: attr(tag, "Background").as_deref() == Some("1"),
             back: attr(tag, "BackPage"),

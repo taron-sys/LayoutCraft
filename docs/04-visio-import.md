@@ -31,6 +31,9 @@ VSDX files use deflate and work.
 `visio/pages/pages.xml`, page relationships, and a sorted
 `visio/pages/pageN.xml` fallback.
 
+A page is called by its `Name`, the name its tab shows; `NameU` is used only when there is no `Name`. Checked 2026-11-29
+against the page names Visio reports through automation for every drawing of the test set where the two differ.
+
 ## Master and style resolution
 
 `VisioFile` (in `js/visio.js`) holds:
