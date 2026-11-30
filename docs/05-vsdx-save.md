@@ -169,6 +169,27 @@ keeps `<Connects>` rows only when the glued end's X/Y cells carry the
 appearance matches LayoutCraft; Visio may reroute the connector after a later
 shape move instead of keeping the exact authored route.
 
+### Connectors after a shape edit (engine)
+
+An edit that can change a shape's frame (move, resize, turn, align, ...) routes
+again only the glued connectors it touched: those glued to a shape the edit
+wrote (or to a shape inside it), and those it wrote itself
+(`GroupEditor::reroute_connectors_after`, called from `Engine::edit`). Every
+other connector keeps its stored route, and its line jumps, even where our
+router would pick another route. A connector's stored hops are redrawn only
+where a rerouted connector crosses it, now or before the edit. When a new route
+has fewer geometry rows than the connector's master, the master's later rows
+are written as deleted (`<Row T='LineTo' IX='3' Del='1'/>`), so they are not
+inherited.
+
+Evidence (issue #106, measured by the reporter in Visio 2021, build 20625, not
+re-measured here): moving a shape that nothing is glued to and that lies far
+from a glued connector left that connector's geometry rows identical. On a
+larger set of moves, Visio rerouted a connector only when it was glued to the
+moved shape, or when the moved shape was placeable and then lay on the
+connector's route. The second case is not done: our router only avoids the two
+end shapes, not other shapes on the page.
+
 ### Group edits
 
 An explicit page-level group has its own `<Shape Type="Group">` frame, while the

@@ -619,6 +619,8 @@ impl Engine {
         }
         .map_err(|e| e.to_string())?;
         let mut bytes = patch_page(package, page, &patches, &[], &removed).map_err(|e| e.to_string())?;
+        // the shapes this edit wrote: only the connectors glued to them (or written themselves) are routed again below
+        let changed: Vec<String> = patches.iter().map(|patch| patch.visio_id.clone()).collect();
         if let Some(font) = new_font {
             // A font the document does not list yet is added to its font list, as Visio does.
             let styled = Package::from_bytes(&bytes).map_err(|e| e.to_string())?;
@@ -640,7 +642,7 @@ impl Engine {
                 }
                 .map_err(|e| e.to_string())?;
                 let jump = moved.pages().map_err(|e| e.to_string())?[page].line_jump.clone().unwrap_or_default();
-                let reroutes = editor.reroute_connectors(&connects, &jump);
+                let reroutes = editor.reroute_connectors_after(&connects, &jump, &changed);
                 if !reroutes.is_empty() {
                     bytes = patch_page_cells(&moved, page, &reroutes).map_err(|e| e.to_string())?;
                     moved = Package::from_bytes(&bytes).map_err(|e| e.to_string())?;
