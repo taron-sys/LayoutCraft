@@ -255,6 +255,35 @@ fn a_master_shape_stored_as_a_tree_of_streams_keeps_its_size_and_outline() {
 }
 
 #[test]
+fn a_tree_shape_whose_record_list_is_not_marked_as_pointers_keeps_its_size() {
+    let mut document = Document { bytes: vec![0; 0x40] };
+    document.bytes[..20].copy_from_slice(b"Visio (TM) Drawing\r\n");
+    document.bytes[0x1a] = 11;
+    let mut transform = cells(&[4.0, 5.0, 2.0, 1.0, 1.0, 0.5, 0.0]);
+    transform.extend([0, 0, 0]);
+    let transform = document.stream(0x9b, 0, &transform, false);
+    // the list of the shape's own records, laid out like a pointer stream but with format 0
+    let mut list: Vec<u8> = [8u32, 0, 1, 0].iter().flat_map(|word| word.to_le_bytes()).collect();
+    list.extend(transform);
+    let list = document.stream(0x68, 0, &list, false);
+    let mut data = vec![0xffu8; 54];
+    data[..4].copy_from_slice(&58u32.to_le_bytes());
+    data[10..14].copy_from_slice(&0u32.to_le_bytes());
+    for word in [0u32, 1, 0] {
+        data.extend(word.to_le_bytes());
+    }
+    data.extend(list);
+    let shape = document.stream(0x4e, 0x50, &data, false);
+    let master = document.list(0x1e, &[shape]);
+    let stencils = document.list(0x1d, &[master]);
+    let trailer = document.list(0x14, &[stencils]);
+    document.bytes[0x24..0x24 + 18].copy_from_slice(&trailer);
+    let (package, _) = converted(&compound(document.bytes));
+    let master = package.text("visio/masters/master1.xml").unwrap();
+    assert!(master.contains("N='Width' V='2'") && master.contains("N='PinY' V='5'"), "{master}");
+}
+
+#[test]
 fn an_unreadable_binary_version_is_refused_by_name() {
     let error = legacy::convert(&binary(5)).unwrap_err().to_string();
     assert!(error.contains("version 5"), "{error}");

@@ -39,7 +39,9 @@ const NAME_LIST: u32 = 0x32;
 const NAME_INDEX: u32 = 0xc9;
 // Shapes (group, shape, guide, picture) and the lists a shape may hold.
 const SHAPE_KINDS: [u32; 4] = [0x47, 0x48, 0x4d, 0x4e];
-const SHAPE_LISTS: [u32; 5] = [0x65, 0x66, 0x69, 0x6a, 0x6c];
+// (children, fields, the shape's own records, characters, paragraphs, geometry, properties); some are stored without the
+// format bit that otherwise marks a stream of pointers.
+const SHAPE_LISTS: [u32; 7] = [0x65, 0x66, 0x68, 0x69, 0x6a, 0x6c, 0x71];
 const FONT_FACE: u32 = 0xd7;
 const FONT_LIST: u32 = 0xd8;
 
