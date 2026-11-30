@@ -113,3 +113,47 @@ fn a_text_background_is_drawn_over_the_members_and_under_the_text() {
     let text = svg.find("<text").expect("the label is drawn");
     assert!(member < background && background < text, "member {member}, background {background}, text {text}");
 }
+
+fn rects(svg: &str, fill: &str) -> Vec<[f64; 4]> {
+    svg.split("<rect")
+        .skip(1)
+        .map(|part| part.split("/>").next().unwrap_or(""))
+        .filter(|rect| rect.contains(&format!("fill=\"{fill}\"")))
+        .map(|rect| ["x", "y", "width", "height"].map(|name| rect.split(&format!(" {name}=\"")).nth(1).unwrap().split('"').next().unwrap().parse().unwrap()))
+        .collect()
+}
+
+/// #107: a line (a shape with no members) whose label has a text background. Visio 2021 fills the area of the text, not the 5 in wide text
+/// block, so the line shows on both sides of the label and is hidden behind it.
+#[test]
+fn a_line_label_background_covers_the_text_and_not_the_whole_block() {
+    let json = r##"{"pages":[{"name":"p","shapes":[
+        {"type":"custom","x":48,"y":96,"w":480,"h":2,"label":"WITH BACKGROUND","visioId":"1","fontFamily":"Arial","fontSize":18.67,
+         "parts":[{"d":"M0 0L480 0","fill":"none","stroke":"#000000","strokeWidth":2.88}],
+         "textBox":{"x":5.33,"y":-10,"w":469.33,"h":22},"textBkgnd":"#123456"}]}]}"##;
+    let document: Document = serde_json::from_str(json).expect("document");
+    let svg = to_svg(&scene_from_document(&document, 0).unwrap());
+    let [x, y, w, h] = *rects(&svg, "#123456").first().unwrap_or_else(|| panic!("the background is drawn: {svg}"));
+    assert!(w > 0.0 && w < 469.0 * 0.6, "as wide as the text, not the block: {w}");
+    assert!(x > 48.0 && x + w < 528.0, "inside the line's length: {x} .. {}", x + w);
+    assert!(y < 96.0 && y + h > 96.0, "over the line: {y} .. {}", y + h);
+    assert!(svg.find("#123456").unwrap() < svg.find("<text").unwrap(), "under the text");
+}
+
+/// #107: the label of a connector with a text background hides the connector's line behind the text.
+#[test]
+fn a_connector_label_background_lies_over_the_line_under_the_text() {
+    let json = r##"{"pages":[{"name":"p","shapes":[],"connectors":[
+        {"from":{"point":{"x":0,"y":50}},"to":{"point":{"x":400,"y":50}},"route":"straight","label":"yes","textBkgnd":"#123456"},
+        {"from":{"point":{"x":0,"y":150}},"to":{"point":{"x":400,"y":150}},"route":"straight","label":"no"}]}]}"##;
+    let document: Document = serde_json::from_str(json).expect("document");
+    let svg = to_svg(&scene_from_document(&document, 0).unwrap());
+    let found = rects(&svg, "#123456");
+    assert_eq!(found.len(), 1, "only the first connector has one: {svg}");
+    let [x, y, w, h] = found[0];
+    assert!(x < 200.0 && x + w > 200.0 && w < 100.0, "around the label at the middle: {x} .. {}", x + w);
+    assert!(y < 50.0 && y + h > 50.0, "over the line: {y} .. {}", y + h);
+    let background = svg.find("#123456").unwrap();
+    assert!(svg[..background].contains("<path") || svg[..background].contains("<line"), "after the line");
+    assert!(svg[background..].contains(">yes<"), "before the text");
+}

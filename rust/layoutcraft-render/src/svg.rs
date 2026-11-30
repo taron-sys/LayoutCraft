@@ -1371,12 +1371,19 @@ fn render_text(out: &mut String, text: &SceneText) {
         return;
     }
     if let Some(colour) = &text.background {
+        // the whole block, or (on a line) the area of the text
+        let (x, y, w, h) = if text.background_fits_text {
+            let (left, top, right, bottom) = text_ink_extent(text);
+            (left, top, right - left, bottom - top)
+        } else {
+            (text.x, text.y, text.w, text.h)
+        };
         out.push_str(&format!(
             r#"<rect x="{}" y="{}" width="{}" height="{}" fill="{}"/>"#,
-            num(text.x),
-            num(text.y),
-            num(text.w),
-            num(text.h),
+            num(x),
+            num(y),
+            num(w),
+            num(h),
             escape(colour)
         ));
     }
@@ -1952,6 +1959,18 @@ fn render_connector(out: &mut String, connector: &SceneConnector) {
         let line_height = 12.5;
         let total = lines.len().max(1) as f64 * line_height;
         let start = connector.label_point.y - total / 2.0 + line_height * 0.8;
+        if let Some(colour) = &connector.label_background {
+            // the area of the text, over the line (#107)
+            let width = lines.iter().map(|line| text_width(line, "sans-serif", 11.0, false, false)).fold(0.0, f64::max);
+            out.push_str(&format!(
+                r#"<rect x="{}" y="{}" width="{}" height="{}" fill="{}"/>"#,
+                num(connector.label_point.x - width / 2.0),
+                num(connector.label_point.y - total / 2.0),
+                num(width),
+                num(total),
+                escape(colour)
+            ));
+        }
         for (index, line) in lines.iter().enumerate() {
             out.push_str(&format!(
                 r##"<text x="{}" y="{}" text-anchor="middle" font-family="sans-serif" font-size="11" fill="#1b2733">{}</text>"##,
