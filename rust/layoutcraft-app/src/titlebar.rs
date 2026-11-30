@@ -145,6 +145,7 @@ fn window_button(ui: &mut egui::Ui, size: egui::Vec2, glyph: Glyph, name: &str) 
     let system_hover = glyph != Glyph::Close && glyph != Glyph::Minimize && native::maximize_hovered();
     #[cfg(not(windows))]
     let system_hover = false;
+    system_tooltip(ui, &response, system_hover && !response.hovered(), name);
     let active = response.hovered() || response.has_focus() || system_hover;
     let (fill, ink) = match (close, active) {
         (true, true) => (egui::Color32::from_rgb(0xc4, 0x2b, 0x1c), egui::Color32::WHITE),
@@ -182,6 +183,24 @@ fn window_button(ui: &mut egui::Ui, size: egui::Vec2, glyph: Glyph, name: &str) 
         }
     }
     response
+}
+
+/// The tooltip of a button whose hover only the system sees (the maximise button on Windows, where the pointer is in the non-client
+/// area and `on_hover_text` never fires): shown after the usual tooltip delay, counted from the frame the system hover began.
+fn system_tooltip(ui: &egui::Ui, response: &egui::Response, hovered: bool, name: &str) {
+    let id = response.id.with("system-hover-since");
+    if !hovered {
+        ui.data_mut(|data| data.remove::<f64>(id));
+        return;
+    }
+    let now = ui.input(|input| input.time);
+    let since = ui.data_mut(|data| *data.get_temp_mut_or(id, now));
+    let wait = f64::from(ui.style().interaction.tooltip_delay) - (now - since);
+    if wait <= 0.0 {
+        response.show_tooltip_text(name);
+    } else {
+        ui.ctx().request_repaint_after_secs(wait as f32);
+    }
 }
 
 /// Which edge or corner of the window `pos` is on, within `margin` of the border.
