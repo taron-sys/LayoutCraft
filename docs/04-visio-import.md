@@ -120,6 +120,11 @@ a shape moved wholly into a container joins it, and a member moved so that it no
 
 ## Geometry
 
+A line shape (one with begin and end points) may have a zero width, or a negative width or height when it runs left or
+down; Visio draws it (measured 2026-11-30 through automation on stencil masters of third-party samples: a box 0 x 5.2
+and boxes of negative height, each with geometry). It is drawn with the same points and a positive box.
+Where its straight lines leave the box (a cable bracket on a box of zero width), `Rounding` rounds the line's own corners.
+
 A shape or group with **no Geometry section** (none of its own and none from a master) paints no fill and no line, whatever
 its cells say; its text and its member shapes still draw, and a picture is its own content. Measured 2026-11-27 in Visio
 16.0 through automation: rectangles whose section was deleted, and a group, drawn for the purpose, exported to PNG with no

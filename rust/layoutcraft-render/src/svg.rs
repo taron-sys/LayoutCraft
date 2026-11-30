@@ -300,6 +300,9 @@ fn render_shape(out: &mut String, shape: &SceneShape, index: usize) {
             && shape.parts.len() > 1
             && shape.parts.iter().all(|part| polygon_points(&part.d).is_some())
             && shape.parts.iter().any(|part| part.d != shape.parts[0].d);
+        // A line that leaves the box (a cable bracket on a box of zero width) would be cut away by that clip: its own
+        // corners are rounded instead.
+        let round_each = round_each || (rounded && shape.parts.iter().any(|part| path_leaves_box(&part.d, shape.w, shape.h)));
         let rounded = rounded && !round_each;
         let rx = rounding
             .min(shape.w.abs() / 2.0)
@@ -345,7 +348,7 @@ fn render_shape(out: &mut String, shape: &SceneShape, index: usize) {
             }
             out.push_str(&format!(
                 r#"<path d="{}"{}"#,
-                escape(&if round_each { round_polygon(&part.d, rounding) } else { part.d.clone() }),
+                escape(&if round_each { round_polygon(&round_open_line(&part.d, rounding), rounding) } else { part.d.clone() }),
                 paint_attrs(
                     &fill,
                     part.fill_opacity,
@@ -2356,6 +2359,44 @@ fn round_polygon(d: &str, radius: f64) -> String {
         out.push_str(&format!("C{} {} {} {} {} {}", num(c1.0), num(c1.1), num(c2.0), num(c2.1), num(end.0), num(end.1)));
     }
     out.push('Z');
+    out
+}
+
+/// Whether a path of straight lines goes more than a pixel outside the `w` x `h` box.
+fn path_leaves_box(d: &str, w: f64, h: f64) -> bool {
+    open_line_points(d).is_some_and(|points| points.iter().any(|&(x, y)| x < -1.0 || y < -1.0 || x > w + 1.0 || y > h + 1.0))
+}
+
+/// The points of an open path made of one run of straight lines.
+fn open_line_points(d: &str) -> Option<Vec<(f64, f64)>> {
+    if d.matches('M').count() != 1 || d.contains(['Z', 'z', 'C', 'Q', 'A', 'c', 'q', 'a', 'S', 'T']) {
+        return None;
+    }
+    let numbers: Vec<f64> = d.split(|c: char| !(c.is_ascii_digit() || c == '.' || c == '-')).filter_map(|t| t.parse().ok()).collect();
+    (numbers.len() >= 4 && numbers.len() % 2 == 0).then(|| numbers.chunks(2).map(|c| (c[0], c[1])).collect())
+}
+
+/// An open line with every inner corner rounded by up to `radius` (limited to half of each edge); other paths unchanged.
+fn round_open_line(d: &str, radius: f64) -> String {
+    let Some(points) = open_line_points(d).filter(|points| points.len() >= 3 && points.first() != points.last()) else {
+        return d.to_string();
+    };
+    const K: f64 = 0.552_284_749_830_793_4;
+    let mut out = format!("M{} {}", num(points[0].0), num(points[0].1));
+    for corner in points.windows(3) {
+        let (prev, cur, next) = (corner[0], corner[1], corner[2]);
+        let (dx0, dy0) = (prev.0 - cur.0, prev.1 - cur.1);
+        let (dx1, dy1) = (next.0 - cur.0, next.1 - cur.1);
+        let (l0, l1) = (dx0.hypot(dy0).max(1e-9), dx1.hypot(dy1).max(1e-9));
+        let cut = radius.min(l0 / 2.0).min(l1 / 2.0);
+        let start = (cur.0 + dx0 / l0 * cut, cur.1 + dy0 / l0 * cut);
+        let end = (cur.0 + dx1 / l1 * cut, cur.1 + dy1 / l1 * cut);
+        let c1 = (start.0 + (cur.0 - start.0) * K, start.1 + (cur.1 - start.1) * K);
+        let c2 = (end.0 + (cur.0 - end.0) * K, end.1 + (cur.1 - end.1) * K);
+        out.push_str(&format!("L{} {}C{} {} {} {} {} {}", num(start.0), num(start.1), num(c1.0), num(c1.1), num(c2.0), num(c2.1), num(end.0), num(end.1)));
+    }
+    let last = points[points.len() - 1];
+    out.push_str(&format!("L{} {}", num(last.0), num(last.1)));
     out
 }
 

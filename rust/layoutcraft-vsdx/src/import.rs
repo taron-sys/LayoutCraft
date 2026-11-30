@@ -210,7 +210,8 @@ pub fn import_document_with(
         without_height.push(stated.is_none().then(|| page.name.clone()));
         let page_height = stated.unwrap_or(ASSUMED_PAGE_HEIGHT);
         let tree = package.page_shapes(&page.part)?;
-        let (resolved, unread) = catalog.resolve_readable(&tree);
+        let (mut resolved, unread) = catalog.resolve_readable(&tree);
+        positive_line_boxes(&mut resolved);
         left_out.push(unread.into_iter().map(|reason| format!("page \"{}\": {reason}", page.name)).collect());
         let mut shapes = Vec::new();
         let mut z;
@@ -225,7 +226,8 @@ pub fn import_document_with(
                 .unwrap_or(true);
             if scales_match {
                 if let Ok(back_tree) = package.page_shapes(back_part) {
-                    if let Ok(back_resolved) = catalog.resolve(&back_tree) {
+                    if let Ok(mut back_resolved) = catalog.resolve(&back_tree) {
+                        positive_line_boxes(&mut back_resolved);
                         let back_height = page.back_height.unwrap_or(page_height);
                         let mut back_z = -1_000_000i64;
                         for node in &back_resolved {
@@ -909,13 +911,73 @@ fn is_point_shape(node: &ResolvedShape) -> bool {
         && node.sections.iter().any(|section| section.name == "Geometry")
 }
 
+/// A line shape (it has begin and end points) that is not a group: its box may be zero wide, and its width or height
+/// negative when it runs left or down (Visio draws both, docs/04).
+fn is_line_shape(node: &ResolvedShape) -> bool {
+    node.cells.contains_key("BeginX")
+        && node.shape_type.as_deref() != Some("Group")
+        && node.foreign.is_none()
+        && node.sections.iter().any(|section| section.name == "Geometry")
+}
+
+/// A line shape of zero width that has a height.
+fn is_upright_line(node: &ResolvedShape) -> bool {
+    is_line_shape(node) && cell_num(node, "Width") == Some(0.0) && cell_num(node, "Height").is_some_and(|height| height != 0.0)
+}
+
+/// Gives every line shape of negative width or height the same drawing with a positive one: the local origin moves to the
+/// other end of the box, so the pin, the geometry, the connection points and the text block keep their places on the page.
+/// Connectors have a drawing path of their own and are left alone.
+fn positive_line_boxes(nodes: &mut [ResolvedShape]) {
+    for node in nodes {
+        positive_line_boxes(&mut node.children);
+        if !is_line_shape(node) || is_connector(node) {
+            continue;
+        }
+        for (size_name, axis) in [("Width", 0), ("Height", 1)] {
+            let Some(size) = cell_num(node, size_name).filter(|size| *size < 0.0) else { continue };
+            set_number(&mut node.cells, size_name, -size);
+            for name in [["LocPinX", "TxtPinX"], ["LocPinY", "TxtPinY"]][axis] {
+                if let Some(value) = cell_num(node, name) {
+                    set_number(&mut node.cells, name, value - size);
+                }
+            }
+            for section in &mut node.sections {
+                for row in &mut section.rows {
+                    let kind = row.row_type.clone().unwrap_or_default();
+                    // the cells of a row that are coordinates along this axis
+                    let names: &[&str] = match (section.name.as_str(), kind.as_str()) {
+                        ("Connection", _) => [&["X"][..], &["Y"]][axis],
+                        ("Geometry", "Ellipse" | "RelCubBezTo") => [&["X", "A", "C"][..], &["Y", "B", "D"]][axis],
+                        ("Geometry", "EllipticalArcTo" | "InfiniteLine" | "RelQuadBezTo" | "RelEllipticalArcTo") => [&["X", "A"][..], &["Y", "B"]][axis],
+                        ("Geometry", _) => [&["X"][..], &["Y"]][axis],
+                        _ => continue,
+                    };
+                    for name in names {
+                        let value = row.cells.get(*name).and_then(|cell| cell.value.as_deref()).and_then(|value| value.parse::<f64>().ok()).unwrap_or(0.0);
+                        // relative rows give fractions of the size
+                        let moved = if kind.starts_with("Rel") { 1.0 - value } else { value - size };
+                        set_number(&mut row.cells, name, moved);
+                    }
+                }
+            }
+        }
+    }
+}
+
+fn set_number(cells: &mut BTreeMap<String, crate::shapes::Cell>, name: &str, value: f64) {
+    let cell = cells.entry(name.to_string()).or_default();
+    cell.value = Some(value.to_string());
+    cell.formula = None;
+}
+
 fn shape_transform(node: &ResolvedShape) -> Option<Transform> {
     let w_in = cell_num(node, "Width")?;
     let h_in = cell_num(node, "Height")?;
     // A group may be zero wide (a Gantt milestone is a point on the timeline); its children
     // are placed in absolute local inches.
     let zero_width_group = w_in == 0.0 && node.shape_type.as_deref() == Some("Group");
-    if (w_in <= 0.0 && !zero_width_group && !is_point_shape(node)) || h_in < 0.0 {
+    if (w_in <= 0.0 && !zero_width_group && !is_point_shape(node) && !is_upright_line(node)) || h_in < 0.0 {
         return None;
     }
     let pin_x = cell_num(node, "PinX").unwrap_or(0.0);
@@ -1077,7 +1139,7 @@ fn flatten_node(
     let w_in = cell_num(node, "Width").unwrap_or(0.0);
     let h_in = cell_num(node, "Height").unwrap_or(0.0);
     let zero_width_group = w_in == 0.0 && node.shape_type.as_deref() == Some("Group");
-    if (w_in <= 0.0 && !zero_width_group && !is_point_shape(node)) || h_in < 0.0 {
+    if (w_in <= 0.0 && !zero_width_group && !is_point_shape(node) && !is_upright_line(node)) || h_in < 0.0 {
         return;
     }
     let loc_x = cell_num(node, "LocPinX").unwrap_or(w_in / 2.0);
