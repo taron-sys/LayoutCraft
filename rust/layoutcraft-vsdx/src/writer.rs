@@ -88,6 +88,8 @@ pub struct GeometryRow {
     pub formulas: BTreeMap<String, String>,
     /// Cells written with a value AND a formula: `(name, (value, formula))` (`Width*0.5` cells of a drawn shape).
     pub value_formulas: BTreeMap<String, (String, String)>,
+    /// `Del='1'`: the row takes away the master's row of this index (and has no cells).
+    pub deleted: bool,
 }
 
 impl GeometryRow {
@@ -98,7 +100,13 @@ impl GeometryRow {
             cells: BTreeMap::new(),
             formulas: BTreeMap::new(),
             value_formulas: BTreeMap::new(),
+            deleted: false,
         }
+    }
+
+    /// A row that removes the master's row `index` (of type `kind`) from the instance: `<Row T='LineTo' IX='3' Del='1'/>`.
+    pub fn deleted(kind: impl Into<String>, index: impl Into<String>) -> Self {
+        Self { deleted: true, ..Self::new(kind, index) }
     }
 
     pub fn with_formula(mut self, name: impl Into<String>, value: impl Into<String>, formula: impl Into<String>) -> Self {
@@ -1545,6 +1553,10 @@ fn replace_geometry_rows(shape: &str, index: &str, rows: &[GeometryRow]) -> Resu
         .ok_or_else(|| Error("invalid geometry section".to_string()))?;
     let mut rows_xml = String::new();
     for row in rows {
+        if row.deleted {
+            rows_xml.push_str(&format!("<Row T='{}' IX='{}' Del='1'/>", escape_attr(&row.kind), escape_attr(&row.index)));
+            continue;
+        }
         let mut row_xml = format!(
             "<Row T='{}' IX='{}'>",
             escape_attr(&row.kind),
@@ -3404,6 +3416,16 @@ fn renumber_runs(shape: &str) -> Result<String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_deleted_geometry_row_is_written_as_a_del_row_without_cells() {
+        let shape = "<Shape ID='5' Master='2'><Section N='Geometry' IX='0'><Row T='LineTo' IX='4'><Cell N='X' V='4'/></Row></Section></Shape>";
+        let rows = [GeometryRow::new("MoveTo", "1").set("X", "0"), GeometryRow::new("LineTo", "2").set("X", "4"), GeometryRow::deleted("LineTo", "3")];
+        let written = replace_geometry_rows(shape, "0", &rows).unwrap();
+        assert!(written.contains("<Row T='LineTo' IX='3' Del='1'/>"), "{written}");
+        assert!(!written.contains("IX='4'"), "the old local rows are gone: {written}");
+        assert!(written.contains("<Row T='LineTo' IX='2'><Cell N='X' V='4'/></Row>"), "{written}");
+    }
 
     const NESTED: &str = "<PageContents><Shapes>\
         <Shape ID='1' Name='outer'><Cell N='PinX' V='1'/><Shapes>\

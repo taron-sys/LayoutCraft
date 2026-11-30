@@ -701,7 +701,7 @@ pub fn move_connector_end(package: &Package, page_index: usize, id: &str, begin:
         .set_cached("Height", fmt(h))
         .set_cached("LocPinX", fmt(w / 2.0))
         .set_cached("LocPinY", fmt(h / 2.0))
-        .geometry_rows("0", rows);
+        .geometry_rows("0", without_inherited_tail(node, rows));
     let bytes = crate::writer::patch_page_cells(package, page_index, &[patch])?;
     let patched = Package::from_reader(std::io::Cursor::new(bytes))?;
     let (cell, part_no) = if begin { ("BeginX", 9) } else { ("EndX", 12) };
@@ -1322,10 +1322,23 @@ impl GroupEditor {
         Some((Site { point, out }, self.page_box(id, &frame)?))
     }
 
-    /// New routes for the page's right-angle connectors that are glued at both ends to
-    /// connection points, where a shape has moved so the stored ends no longer match. Connectors
-    /// inside groups, rotated connectors and ends glued to whole shapes are left alone.
+    /// New routes for the page's right-angle connectors that are glued at both ends, wherever the stored route is not the one the
+    /// router picks now. Connectors inside turned groups and rotated connectors are left alone. For an edit that knows which shapes it
+    /// changed, `reroute_connectors_after` is the one to use: this one also rewrites connectors the edit did not touch.
     pub fn reroute_connectors(&self, connects: &[Connect], jump: &LineJump) -> Vec<ShapeCellPatch> {
+        self.reroute(connects, jump, None)
+    }
+
+    /// The same, after an edit that changed the shapes `changed` (moved, resized, turned, ...): only a connector glued to one of them
+    /// (or to a shape inside one), or one of them itself, is routed again. Every other connector keeps its stored route and line jumps,
+    /// as Visio does: a move of a shape that nothing is glued to leaves the connectors elsewhere on the page as they are (issue #106,
+    /// measured in Visio 2021 by the reporter: a connector's rows were the same before and after such a move).
+    pub fn reroute_connectors_after(&self, connects: &[Connect], jump: &LineJump, changed: &[String]) -> Vec<ShapeCellPatch> {
+        self.reroute(connects, jump, Some(changed))
+    }
+
+    fn reroute(&self, connects: &[Connect], jump: &LineJump, changed: Option<&[String]>) -> Vec<ShapeCellPatch> {
+        let touched = |id: &str| changed.is_none_or(|changed| self.chain(id).is_some_and(|chain| chain.iter().any(|node| changed.contains(&node.id))));
         let mut patches = Vec::new();
         // New hop-free routes (page inches) of the connectors rerouted below, with their frame origin.
         let mut rerouted: BTreeMap<String, (Vec<(f64, f64)>, (f64, f64))> = BTreeMap::new();
@@ -1335,6 +1348,9 @@ impl GroupEditor {
                 continue;
             }
             let (Some((from_id, from_n)), Some((to_id, to_n))) = (self.glued_point(connects, &node.id, "Begin"), self.glued_point(connects, &node.id, "End")) else { continue };
+            if !touched(&node.id) && !touched(from_id) && !touched(to_id) {
+                continue;
+            }
             let (Some(from_end), Some(to_end)) = (self.end_sites(from_id, from_n), self.end_sites(to_id, to_n)) else { continue };
             let ((from_sites, a), (to_sites, b)) = settle_ends(from_end, to_end);
             let Some((begin, end, route, nearest)) = route_ends(&from_sites, a, &to_sites, b) else { continue };
@@ -1371,6 +1387,7 @@ impl GroupEditor {
                         .set("Y", fmt(p.1 - begin.point.1)),
                 );
             }
+            let rows = without_inherited_tail(node, rows);
             patches.push(
                 ShapeCellPatch::new(node.id.clone())
                     .set_cached("BeginX", fmt(begin.point.0 - off.0))
@@ -1424,16 +1441,23 @@ impl GroupEditor {
             }
         }
         let hops = compute_hops(&entries.iter().map(|e| e.route.clone()).collect::<Vec<_>>(), jump);
+        // The routes the rerouted connectors had before: a connector they crossed loses its hop there.
+        let old_routes: Vec<Vec<(f64, f64)>> =
+            self.roots.iter().filter(|node| rerouted.contains_key(&node.id)).filter_map(|node| stored_base_route(node).map(|(route, _, _)| route)).collect();
+        let crossed_before = |route: &Vec<(f64, f64)>| {
+            old_routes.iter().any(|old| compute_hops(&[route.clone(), old.clone()], jump).iter().any(|hops| !hops.is_empty()))
+        };
         for (index, entry) in entries.iter().enumerate() {
             let crosses_rerouted = hops[index].iter().any(|h| rerouted.contains_key(entries[h.other].id))
                 || entries.iter().enumerate().any(|(j, other)| {
                     rerouted.contains_key(other.id) && hops[j].iter().any(|h| h.other == index)
                 });
             let is_rerouted = rerouted.contains_key(entry.id);
-            if !(is_rerouted || entry.stored_hops || crosses_rerouted) {
+            // a connector with hops that no rerouted connector crosses, now or before, keeps the hops it has (Visio keeps them as stored)
+            if !(is_rerouted || crosses_rerouted || (entry.stored_hops && crossed_before(&entry.route))) {
                 continue;
             }
-            let rows = hop_rows(&entry.route, &hops[index], entry.origin, jump);
+            let rows = without_inherited_tail(entry.node, hop_rows(&entry.route, &hops[index], entry.origin, jump));
             let existing = patches.iter().position(|p| p.visio_id == entry.id);
             if is_rerouted {
                 if let Some(at) = existing {
@@ -2967,6 +2991,23 @@ fn hop_rows(route: &[(f64, f64)], hops: &[Hop], origin: (f64, f64), jump: &LineJ
 
 /// A connector's stored route without its hops (page inches), the origin of its local frame and
 /// whether it stores any hop rows (`ArcTo`, `PolylineTo`, or a `MoveTo` after the first row).
+/// `rows` (rows 1..n of geometry section 0) followed by a deleted row for each later row of the master's section: the instance's rows
+/// override the master's row by row, so a route with fewer rows than the master would keep the master's later rows (issue #106: a
+/// straight two-row route kept the Dynamic connector master's third row, which Visio draws as a spur).
+fn without_inherited_tail(node: &ResolvedShape, mut rows: Vec<GeometryRow>) -> Vec<GeometryRow> {
+    let Some(section) = node.master_sections.iter().find(|s| s.name == "Geometry" && s.index.as_deref().unwrap_or("0") == "0") else {
+        return rows;
+    };
+    let count = rows.len();
+    for row in &section.rows {
+        let Some(index) = row.index.as_deref().and_then(|ix| ix.parse::<usize>().ok()) else { continue };
+        if index > count && !row.deleted {
+            rows.push(GeometryRow::deleted(row.row_type.as_deref().unwrap_or("LineTo"), index.to_string()));
+        }
+    }
+    rows
+}
+
 fn stored_base_route(node: &ResolvedShape) -> Option<(Vec<(f64, f64)>, (f64, f64), bool)> {
     let section = node.sections.iter().find(|s| s.name == "Geometry")?;
     let origin = (num(node, "PinX")? - num(node, "LocPinX")?, num(node, "PinY")? - num(node, "LocPinY")?);
@@ -3185,6 +3226,27 @@ mod hop_reroute_tests {
         // The vertical connector was rerouted too and must not hop over the horizontal one.
         let vertical = patches.iter().find(|p| p.visio_id == "6").expect("the vertical connector is rewritten");
         assert!(vertical.geometry_rows.as_ref().unwrap().1.iter().all(|r| r.kind != "ArcTo"));
+    }
+}
+
+#[cfg(test)]
+mod inherited_rows_tests {
+    use super::*;
+    use crate::shapes::{Section, SectionRow};
+
+    #[test]
+    fn a_route_shorter_than_the_masters_geometry_deletes_the_masters_later_rows() {
+        // the Dynamic connector master of issue #106 has three rows; a straight route writes two
+        let row = |ix: &str, kind: &str| SectionRow { index: Some(ix.into()), row_type: Some(kind.into()), ..Default::default() };
+        let master = Section { name: "Geometry".into(), index: Some("0".into()), cells: Default::default(), rows: vec![row("1", "MoveTo"), row("2", "LineTo"), row("3", "LineTo")] };
+        let node = ResolvedShape { master_sections: vec![master], ..Default::default() };
+        let route = |n: usize| (1..=n).map(|i| GeometryRow::new(if i == 1 { "MoveTo" } else { "LineTo" }, i.to_string())).collect::<Vec<_>>();
+        let rows = without_inherited_tail(&node, route(2));
+        assert_eq!(rows.iter().map(|r| (r.index.as_str(), r.deleted)).collect::<Vec<_>>(), [("1", false), ("2", false), ("3", true)]);
+        // as long as the master's, longer, or no master: nothing is added
+        assert!(without_inherited_tail(&node, route(3)).iter().all(|r| !r.deleted));
+        assert!(without_inherited_tail(&node, route(5)).iter().all(|r| !r.deleted));
+        assert_eq!(without_inherited_tail(&ResolvedShape::default(), route(2)).len(), 2);
     }
 }
 
