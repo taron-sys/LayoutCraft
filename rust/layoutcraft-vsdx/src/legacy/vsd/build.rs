@@ -277,7 +277,30 @@ impl Builder {
     }
 
     pub fn chunk_stream(&mut self, scope: Scope, index: u32, data: &[u8]) {
+        self.chunks(scope, Target::Nothing, index, data);
+    }
+
+    /// Starts a shape from its record `body`, for one stored as a tree of streams; answers where it is kept.
+    pub fn open_shape(&mut self, scope: Scope, kind: u32, index: u32, body: &[u8]) -> Option<usize> {
         let mut target = Target::Nothing;
+        self.record(scope, &mut target, kind, index, body, &[]);
+        match target {
+            Target::Shape(shape) => Some(shape),
+            _ => None,
+        }
+    }
+
+    /// A record of the shape `shape` that has a stream of its own.
+    pub fn shape_record(&mut self, scope: Scope, shape: usize, kind: u32, index: u32, body: &[u8]) {
+        self.record(scope, &mut Target::Shape(shape), kind, index, body, &[]);
+    }
+
+    /// A run of records that belongs to the shape `shape`.
+    pub fn shape_chunks(&mut self, scope: Scope, shape: usize, index: u32, data: &[u8]) {
+        self.chunks(scope, Target::Shape(shape), index, data);
+    }
+
+    fn chunks(&mut self, scope: Scope, mut target: Target, index: u32, data: &[u8]) {
         const HEADER: usize = 19;
         let mut at = 0usize;
         loop {

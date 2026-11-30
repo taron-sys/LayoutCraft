@@ -37,6 +37,9 @@ const PAGES: u32 = 0x27;
 const NAME: u32 = 0x33;
 const NAME_LIST: u32 = 0x32;
 const NAME_INDEX: u32 = 0xc9;
+// Shapes (group, shape, guide, picture) and the lists a shape may hold.
+const SHAPE_KINDS: [u32; 4] = [0x47, 0x48, 0x4d, 0x4e];
+const SHAPE_LISTS: [u32; 5] = [0x65, 0x66, 0x69, 0x6a, 0x6c];
 const FONT_FACE: u32 = 0xd7;
 const FONT_LIST: u32 = 0xd8;
 
@@ -120,29 +123,34 @@ struct Walker<'a> {
 }
 
 impl Walker<'_> {
-    fn visit(&mut self, pointer: Pointer, index: u32, scope: Scope, depth: usize) -> Result<()> {
+    /// The content of a stream, expanded where it is compressed; `None` for one that points outside the file.
+    fn data(&mut self, pointer: Pointer, depth: usize) -> Result<Option<Vec<u8>>> {
         self.streams += 1;
         if self.streams > MAX_STREAMS || depth > MAX_STREAM_DEPTH {
             return Err(Error("the drawing has too many or too deeply nested streams".to_string()));
         }
         let Some(raw) = pointer.offset.checked_add(pointer.length).and_then(|end| self.document.get(pointer.offset..end)) else {
             self.builder.drawing.note("a part of the file points outside the file and was skipped");
-            return Ok(());
+            return Ok(None);
         };
-        let expanded;
-        let data: &[u8] = if pointer.compressed() {
+        let data = if pointer.compressed() {
             let Some(bytes) = expand(raw, MAX_EXPANDED - self.expanded.min(MAX_EXPANDED)) else {
                 return Err(Error("the drawing expands to more than the size limit".to_string()));
             };
-            expanded = bytes;
-            &expanded
+            bytes
         } else {
-            raw
+            raw.to_vec()
         };
         self.expanded = self.expanded.saturating_add(data.len());
         if self.expanded > MAX_EXPANDED {
             return Err(Error("the drawing expands to more than the size limit".to_string()));
         }
+        Ok(Some(data))
+    }
+
+    fn visit(&mut self, pointer: Pointer, index: u32, scope: Scope, depth: usize) -> Result<()> {
+        let Some(data) = self.data(pointer, depth)? else { return Ok(()) };
+        let data = data.as_slice();
         // Compressed streams other than record runs start with four bytes that are not part of the content.
         let shift = if pointer.compressed() { 4 } else { 0 };
         let scope = match pointer.kind {
@@ -153,6 +161,9 @@ impl Walker<'_> {
             PAGE => Scope::Page(index),
             _ => scope,
         };
+        if SHAPE_KINDS.contains(&pointer.kind) && pointer.holds_pointers() {
+            return self.shape_tree(pointer, data, index, scope, depth);
+        }
         if pointer.holds_chunks() {
             self.builder.chunk_stream(scope, index, data);
         } else if !pointer.holds_pointers() {
@@ -179,6 +190,44 @@ impl Walker<'_> {
             for (index, child) in children {
                 self.visit(child, index, scope, depth + 1)?;
             }
+        }
+        Ok(())
+    }
+
+    /// A shape stored as a tree of streams instead of a run of records (seen in stencils): the stream holds the shape's
+    /// record and points to one stream for each further record or list of records.
+    fn shape_tree(&mut self, pointer: Pointer, data: &[u8], index: u32, scope: Scope, depth: usize) -> Result<()> {
+        if !self.seen.insert(pointer.offset) {
+            return Ok(());
+        }
+        let shift = if pointer.compressed() { 4 } else { 0 };
+        let Some(shape) = self.builder.open_shape(scope, pointer.kind, index, data.get(shift..).unwrap_or_default()) else { return Ok(()) };
+        for (index, child) in self.pointers(data, shift) {
+            self.shape_part(child, index, scope, shape, depth + 1)?;
+        }
+        Ok(())
+    }
+
+    /// One stream below a shape stored as a tree; `shape` is the one its records belong to.
+    fn shape_part(&mut self, pointer: Pointer, index: u32, scope: Scope, shape: usize, depth: usize) -> Result<()> {
+        if SHAPE_KINDS.contains(&pointer.kind) {
+            return self.visit(pointer, index, scope, depth);
+        }
+        let Some(data) = self.data(pointer, depth)? else { return Ok(()) };
+        let shift = if pointer.compressed() { 4 } else { 0 };
+        if pointer.holds_chunks() {
+            self.builder.shape_chunks(scope, shape, index, &data);
+        } else if pointer.holds_pointers() || SHAPE_LISTS.contains(&pointer.kind) {
+            // The list's own record comes first (a geometry list starts a section); its order is that of the pointers.
+            if !self.seen.insert(pointer.offset) {
+                return Ok(());
+            }
+            self.builder.shape_record(scope, shape, pointer.kind, index, &[]);
+            for (index, child) in self.pointers(&data, shift) {
+                self.shape_part(child, index, scope, shape, depth + 1)?;
+            }
+        } else {
+            self.builder.shape_record(scope, shape, pointer.kind, index, data.get(shift..).unwrap_or_default());
         }
         Ok(())
     }
