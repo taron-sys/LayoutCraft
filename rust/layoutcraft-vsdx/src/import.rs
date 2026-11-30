@@ -2497,19 +2497,33 @@ fn resolve_text(
     }
 }
 
-/// The colour of the text block's background: `TextBkgnd` when it is a concrete colour (0 means none) and `TextBkgndTrans` leaves it visible.
+/// The colour of the text block's background: `TextBkgnd` when it is a concrete colour and `TextBkgndTrans` leaves it visible. The cell holds
+/// either `#rrggbb` or a number: 0 is none and n + 1 is colour index n (2 is white, index 1).
 /// Measured in Visio on the Aruba SFP modules: the white block of the label hides the lower half of the icon; `TextBkgnd = 0` or a transparency of
-/// 100 % shows the whole icon.
-fn text_background(node: &ResolvedShape) -> Option<String> {
-    // Only a group's label matters: it is drawn over the members. A plain shape's block lies over its own fill, which the cell's white default
-    // (a themed background colour on most styles) leaves unchanged on a white page.
-    if node.children.is_empty() {
+/// 100 % shows the whole icon. On a line (#107, Visio 2021) the white block hides the line behind the label.
+fn text_background(node: &ResolvedShape, theme: &Theme) -> Option<String> {
+    // A group's label is drawn over the members and a line's over the line itself. A plain 2-D shape's block lies over its own fill, which
+    // the cell's white default (a themed background colour on most styles) leaves unchanged on a white page.
+    if node.children.is_empty() && !node.cells.contains_key("BeginX") {
         return None;
     }
-    let colour = node.cells.get("TextBkgnd")?.value.as_deref()?;
-    let hex = colour.starts_with('#') && colour.len() == 7 && colour[1..].chars().all(|c| c.is_ascii_hexdigit());
+    let colour = text_background_colour(node.cells.get("TextBkgnd")?.value.as_deref()?, theme)?;
     let transparent = numeric_cell(node.cells.get("TextBkgndTrans")).is_some_and(|value| value >= 0.995);
-    (hex && !transparent).then(|| colour.to_ascii_lowercase())
+    (!transparent).then_some(colour)
+}
+
+/// `TextBkgnd`'s value as `#rrggbb`: the colour itself, or colour index n for the number n + 1 (the document's colour table first, then the
+/// built-in one); `None` for 0 (no background) and for anything else.
+fn text_background_colour(value: &str, theme: &Theme) -> Option<String> {
+    if value.starts_with('#') && value.len() == 7 && value[1..].chars().all(|c| c.is_ascii_hexdigit()) {
+        return Some(value.to_ascii_lowercase());
+    }
+    let number: f64 = value.trim().parse().ok()?;
+    if number.fract() != 0.0 || number < 1.0 {
+        return None;
+    }
+    let index = number as usize - 1;
+    theme.colors.get(&index.to_string()).cloned().or_else(|| crate::styles::BUILTIN_COLORS.get(index).map(|colour| colour.to_string()))
 }
 
 /// `Char.Pos` as 0 (normal), 1 (superscript) or 2 (subscript).
@@ -2827,7 +2841,7 @@ fn convert_shape(
         text_fit,
         text_fits_line: text_width_fits_line(node),
         text_script: text.script,
-        text_bkgnd: text_background(node),
+        text_bkgnd: text_background(node, theme),
         callout: None,
         native_data_graphic: None,
         layers: layer_members(node),
@@ -3109,6 +3123,7 @@ fn convert_connector(
         containers: Vec::new(),
         z: Some(z),
         order_z: None,
+        text_bkgnd: text_background(node, theme),
         visio: None,
         extra: Default::default(),
     }
@@ -4477,6 +4492,38 @@ fn row_cell_num(row: &crate::shapes::SectionRow, name: &str) -> Option<f64> {
         .get(name)
         .and_then(|c| c.value.as_deref())
         .and_then(|v| v.parse().ok())
+}
+
+#[cfg(test)]
+mod text_background_tests {
+    use super::{text_background, Theme};
+    use crate::shapes::{Cell, ResolvedShape};
+
+    fn shape(cells: &[(&str, &str)]) -> ResolvedShape {
+        let mut node = ResolvedShape::default();
+        for (name, value) in cells {
+            node.cells.insert(name.to_string(), Cell { value: Some(value.to_string()), ..Default::default() });
+        }
+        node
+    }
+
+    /// #107: Visio 2021 hides a line behind its label when `TextBkgnd` is 2 (colour index 1 plus one) and shows it through the text at 0.
+    #[test]
+    fn a_line_gets_its_text_background_in_either_form_of_the_cell() {
+        let theme = Theme::default();
+        let line = |value: &str| text_background(&shape(&[("BeginX", "0.5"), ("TextBkgnd", value)]), &theme);
+        assert_eq!(line("2").as_deref(), Some("#ffffff"), "n + 1 is colour index n: 2 is white");
+        assert_eq!(line("1").as_deref(), Some("#000000"), "and 1 is black");
+        assert_eq!(line("#FFFFFF").as_deref(), Some("#ffffff"));
+        assert_eq!(line("0"), None, "0 is no background");
+        let transparent = shape(&[("BeginX", "0.5"), ("TextBkgnd", "2"), ("TextBkgndTrans", "1")]);
+        assert_eq!(text_background(&transparent, &theme), None);
+    }
+
+    #[test]
+    fn a_plain_two_dimensional_shape_still_gets_none() {
+        assert_eq!(text_background(&shape(&[("TextBkgnd", "2")]), &Theme::default()), None);
+    }
 }
 
 #[cfg(test)]

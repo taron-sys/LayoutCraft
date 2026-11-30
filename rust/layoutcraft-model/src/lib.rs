@@ -385,8 +385,9 @@ pub struct Shape {
     /// size and offset (HPE Aruba SFP labels are subscripts). NOT serialized: the golden model JSON stays as it was.
     #[serde(default, skip_serializing)]
     pub text_script: u8,
-    /// The text block's background (`TextBkgnd` as `#rrggbb`, not transparent): Visio fills the whole text block with it, over the shape's own
-    /// artwork and its members. NOT serialized: the golden model JSON stays as it was.
+    /// The text block's background (`TextBkgnd` as `#rrggbb`, not transparent): over a group's members Visio fills the whole text block with
+    /// it; on a line (a shape with no members) only the area of the text, which hides the line behind the label (#107). NOT serialized: the
+    /// golden model JSON stays as it was.
     #[serde(default, skip_serializing)]
     pub text_bkgnd: Option<String>,
     /// The first `front_parts` entries of `parts` are a group's OWN geometry that Visio draws IN FRONT of the members' parts that follow
@@ -748,6 +749,10 @@ pub struct Connector {
     /// the shape tree). NOT serialized: the golden models keep the connector counter in `z`; the renderer reads this one.
     #[serde(default, skip_serializing)]
     pub order_z: Option<f64>,
+    /// The label's background (`TextBkgnd` as `#rrggbb`, not transparent): Visio fills the area of the text with it, which hides the line
+    /// behind the label (#107). NOT serialized: the golden model JSON stays as it was.
+    #[serde(default, skip_serializing)]
+    pub text_bkgnd: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub visio: Option<Value>,
     #[serde(flatten)]

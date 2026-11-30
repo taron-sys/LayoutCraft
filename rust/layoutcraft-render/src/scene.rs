@@ -224,6 +224,8 @@ pub struct SceneConnector {
     pub end_line_end: Option<(u32, u32)>,
     pub label: String,
     pub label_point: Point,
+    /// Fill under the label's text (`TextBkgnd`), which hides the line behind it (#107).
+    pub label_background: Option<String>,
     pub z: f64,
     /// The connector's Visio id: the SVG group gets `data-cid` so a host can move it with a live preview.
     pub visio_id: Option<String>,
@@ -271,6 +273,8 @@ pub struct SceneText {
     pub script: Option<ScriptShift>,
     /// Fill of the whole text block (`TextBkgnd`), drawn under the text and over the artwork.
     pub background: Option<String>,
+    /// The background fills only the area of the text, not the whole block: a line's label (#107).
+    pub background_fits_text: bool,
 }
 
 #[derive(Debug, Clone)]
@@ -415,12 +419,17 @@ pub fn scene_from_document_with_options(
             if let Some(colour) = shape.layer_color.as_deref() {
                 apply_layer_color(&mut item, colour);
             }
-            // The text background only changes the picture where the block lies over a member's artwork (a white block on the white page
-            // changes nothing): keep it for those labels.
+            // A group's text background only changes the picture where the block lies over a member's artwork (a white block on the white
+            // page changes nothing): keep it for those labels. A shape with no members that has one is a line (the import gives no other
+            // shape one): its label's background covers the text, and with it the line behind the label (#107).
             if let Some(text) = item.text.as_mut() {
-                let covers = background_members.iter().any(|(x, y, w, h)| text.x < x + w && text.x + text.w > *x && text.y < y + h && text.y + text.h > *y);
-                if !covers {
-                    text.background = None;
+                if background_members.is_empty() {
+                    text.background_fits_text = true;
+                } else {
+                    let covers = background_members.iter().any(|(x, y, w, h)| text.x < x + w && text.x + text.w > *x && text.y < y + h && text.y + text.h > *y);
+                    if !covers {
+                        text.background = None;
+                    }
                 }
             }
             ordered.push((z, z_index, SceneItem::Shape(Box::new(item))));
@@ -907,6 +916,7 @@ fn scene_shape(
             fit_line: sub.fit_line,
             script: None,
             background: None,
+            background_fits_text: false,
         })
         .collect();
     // A group's label and a child that draws the very same text (a DefaultLabel group: its placeholder text became the
@@ -1123,6 +1133,7 @@ fn scene_connector(
         end_line_end: connector.end_line_end.map(|end| (end.kind, end.size)),
         label: connector.label.clone(),
         label_point,
+        label_background: connector.text_bkgnd.clone(),
         z: connector.z.unwrap_or(0.0),
         visio_id: connector.visio_id.clone().or_else(|| connector.id.clone()),
         hops: connector
@@ -1615,6 +1626,7 @@ fn text_scene_with_paragraphs(shape: &Shape, paragraphs: Vec<SceneParagraph>) ->
         outside: block_outside(shape, x + w / 2.0, y + h / 2.0),
         fit_line: shape.text_fits_line,
         background: shape.text_bkgnd.clone(),
+        background_fits_text: false,
         script: crate::text::script_shift(
             shape.text_script,
             shape.font_family.as_deref().unwrap_or(""),

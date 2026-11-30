@@ -260,6 +260,13 @@ model; ordinary single-run labels still use only `label`/style fields.
   cached value
 - plain text nodes become runs; CRLF/U+2028 split paragraphs
 
+Text background (`TextBkgnd`): the cell holds `#rrggbb` or a number, where 0 is none and n + 1 is colour index n (2 is white);
+`TextBkgndTrans` of 100 % hides it. It is kept for a group's label, which Visio draws over the members with the whole text block
+filled (measured on the HPE Aruba SFP modules), and for a line's or a connector's label, where Visio 2021 fills only the area of
+the text, so the line is hidden behind the label and shows on both sides of it (#107, the reporter's Visio picture of a 5 in line
+with a centred label). A plain 2-D shape gets none: a white block on its own fill changes nothing, and how far a coloured one
+reaches there was not measured. Where the label of a line sits vertically is a separate gap (#109).
+
 Rich text is retained when present (multiple runs/paragraphs, fields, bullets).
 On save, an unchanged label keeps the source runs; editing the plain label
 collapses that shape to one run. Fresh/rebuilt shapes write the stored runs,
