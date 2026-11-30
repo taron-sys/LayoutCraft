@@ -18,6 +18,7 @@ mod connpoints;
 mod filepage;
 mod gallery;
 mod styles;
+mod titlebar;
 mod help;
 mod mcpinfo;
 mod print;
@@ -1082,7 +1083,7 @@ fn v_align_button(ui: &mut egui::Ui, place: &str, name: &str, enabled: bool, sel
     .inner
 }
 
-/// What the top row says: the drawing's file name (or that it is new), whether it has unsaved changes, and the product.
+/// What the window's title bar says: the drawing's file name (or that it is new), whether it has unsaved changes, and the product.
 fn window_title(path: Option<&Path>, open: bool, changed: bool) -> String {
     if !open {
         return "LayoutCraft".to_string();
@@ -2496,6 +2497,10 @@ mod app_frame_tests {
         width: f32,
         /// What the last frame drew.
         drawn: Vec<egui::epaint::ClippedShape>,
+        /// The last title the app gave the window.
+        title: Option<String>,
+        /// The commands to the window since the test last took them.
+        commands: Vec<egui::ViewportCommand>,
     }
 
     impl Driver {
@@ -2512,7 +2517,7 @@ label"), 0.0, 0.0, 0.0, 0.0, 0).unwrap();
             }
             app.baseline = app.engine.document().cloned();
             app.build_page(&ctx, true);
-            let mut driver = Driver { ctx, app, frame: eframe::Frame::_new_kittest(), time: 0.0, modifiers: Modifiers::NONE, width: 1400.0, drawn: Vec::new() };
+            let mut driver = Driver { ctx, app, frame: eframe::Frame::_new_kittest(), time: 0.0, modifiers: Modifiers::NONE, width: 1400.0, drawn: Vec::new(), title: None, commands: Vec::new() };
             driver.frames(3);
             (driver, ids)
         }
@@ -2530,6 +2535,13 @@ label"), 0.0, 0.0, 0.0, 0.0, 0).unwrap();
             let (app, frame) = (&mut self.app, &mut self.frame);
             let output = self.ctx.run_ui(raw, |ui| app.ui(ui, frame));
             self.drawn = output.shapes.clone();
+            let commands = output.viewport_output.get(&egui::ViewportId::ROOT).map_or(&[][..], |viewport| &viewport.commands[..]);
+            for command in commands {
+                if let egui::ViewportCommand::Title(title) = command {
+                    self.title = Some(title.clone());
+                }
+            }
+            self.commands.extend(commands.iter().cloned());
             // nothing paints here: the texture changes of the frame are not applied, so the output must not be dropped
             std::mem::forget(output);
         }
@@ -3741,7 +3753,7 @@ label"), 0.0, 0.0, 0.0, 0.0, 0).unwrap();
     }
 
     #[test]
-    fn the_chosen_tab_is_underlined_and_the_top_row_names_the_drawing() {
+    fn the_chosen_tab_is_underlined_and_the_window_title_names_the_drawing() {
         let (mut driver, ids) = Driver::new();
         let underlined = |driver: &Driver, tab: &str| {
             let name = driver.texts(tab)[0];
@@ -3757,21 +3769,72 @@ label"), 0.0, 0.0, 0.0, 0.0, 0).unwrap();
         driver.click(tab.center(), Modifiers::NONE);
         driver.frames(3);
         assert!(underlined(&driver, "Design") && !underlined(&driver, "Home"));
-        let title = |driver: &Driver| {
-            let all: Vec<(String, egui::Rect)> = driver.drawn.iter().filter_map(|clipped| match &clipped.shape {
-                egui::Shape::Text(shown) if shown.galley.text().ends_with("LayoutCraft") => Some((shown.galley.text().to_string(), shown.galley.rect.translate(shown.pos.to_vec2()))),
+        // the drawing's name is the window's title; with the app's own title bar it is also drawn once, in the top row above the tabs,
+        // and with the system's title bar not at all (issue #104)
+        let title = |driver: &Driver| driver.title.clone().expect("the app gave the window a title");
+        let drawn = |driver: &Driver| -> Vec<egui::Rect> {
+            driver.drawn.iter().filter_map(|clipped| match &clipped.shape {
+                egui::Shape::Text(shown) if shown.galley.text().ends_with("LayoutCraft") => Some(shown.galley.rect.translate(shown.pos.to_vec2())),
                 _ => None,
-            }).collect();
-            assert_eq!(all.len(), 1, "{all:?}");
-            all[0].clone()
+            }).collect()
         };
-        let (saved, at) = title(&driver);
-        assert!(at.bottom() <= tab.top() && (at.center().x - driver.width / 2.0).abs() < 2.0, "{at:?}");
-        assert!(!saved.contains("unsaved"), "{saved}");
+        let check_drawn = |driver: &Driver| {
+            let names = drawn(driver);
+            if crate::titlebar::own_title_bar() {
+                assert!(names.len() == 1 && names[0].bottom() <= tab.top(), "{names:?}");
+            } else {
+                assert!(names.is_empty(), "{names:?}");
+            }
+        };
+        let saved = title(&driver);
+        assert!(saved.ends_with("LayoutCraft") && saved.len() > "LayoutCraft".len() && !saved.contains("unsaved"), "{saved}");
+        check_drawn(&driver);
         driver.app.selected = Some(ids[0].clone());
         driver.key(Key::Delete, Modifiers::NONE);
         driver.frames(3);
-        assert!(title(&driver).0.contains("unsaved"), "{}", title(&driver).0);
+        assert!(title(&driver).contains("unsaved"), "{}", title(&driver));
+        check_drawn(&driver);
+    }
+
+    #[test]
+    fn the_own_title_bar_has_the_window_buttons_after_the_quick_access_buttons() {
+        if !crate::titlebar::own_title_bar() {
+            return;
+        }
+        let (mut driver, _) = Driver::new();
+        let tab = driver.texts("Home")[0];
+        let title = driver.drawn.iter().find_map(|clipped| match &clipped.shape {
+            egui::Shape::Text(shown) if shown.galley.text().ends_with(" - LayoutCraft") => Some(shown.galley.rect.translate(shown.pos.to_vec2())),
+            _ => None,
+        }).expect("the top row names the drawing");
+        assert!(title.bottom() <= tab.top(), "{title:?}");
+        // in the title's row, from the window's right end: close, maximise, minimise
+        for (slot, wanted) in [(0.0, egui::ViewportCommand::Close), (1.0, egui::ViewportCommand::Maximized(true)), (2.0, egui::ViewportCommand::Minimized(true))] {
+            driver.commands.clear();
+            driver.click(pos2(driver.width - 23.0 - slot * 46.0, title.center().y), Modifiers::NONE);
+            assert!(driver.commands.contains(&wanted), "{wanted:?}: {:?}", driver.commands);
+        }
+        driver.commands.clear();
+        // a press on the free part of the row next to the name moves the window
+        let free = pos2(title.right() + 40.0, title.center().y);
+        driver.run(vec![Event::PointerMoved(free), Event::PointerButton { pos: free, button: egui::PointerButton::Primary, pressed: true, modifiers: Modifiers::NONE }]);
+        driver.run(vec![Event::PointerMoved(free + vec2(30.0, 0.0))]);
+        let moved = std::mem::take(&mut driver.commands);
+        driver.run(vec![Event::PointerButton { pos: free + vec2(30.0, 0.0), button: egui::PointerButton::Primary, pressed: false, modifiers: Modifiers::NONE }]);
+        assert!(moved.contains(&egui::ViewportCommand::StartDrag), "{moved:?}");
+        // a right-click there opens the window menu (on Windows the system's, which a test cannot see)
+        #[cfg(not(windows))]
+        {
+            driver.time += 1.0;
+            driver.run(vec![Event::PointerMoved(free), Event::PointerButton { pos: free, button: egui::PointerButton::Secondary, pressed: true, modifiers: Modifiers::NONE }]);
+            driver.run(vec![Event::PointerButton { pos: free, button: egui::PointerButton::Secondary, pressed: false, modifiers: Modifiers::NONE }]);
+            driver.frames(2);
+            assert!(!driver.texts("Minimize").is_empty() && !driver.texts("Maximize").is_empty(), "no window menu");
+            driver.commands.clear();
+            let close = driver.texts("Close")[0];
+            driver.click(close.center(), Modifiers::NONE);
+            assert!(driver.commands.contains(&egui::ViewportCommand::Close), "{:?}", driver.commands);
+        }
     }
 
     #[test]
@@ -5140,7 +5203,12 @@ fn main() -> eframe::Result {
     let initial = std::env::args().nth(1);
     let options = eframe::NativeOptions {
         viewport: {
-            let viewport = egui::ViewportBuilder::default().with_inner_size([1280.0, 860.0]).with_min_inner_size([720.0, 480.0]).with_title("LayoutCraft");
+            let viewport = egui::ViewportBuilder::default().with_inner_size([1280.0, 860.0]).with_min_inner_size([720.0, 480.0]).with_title("LayoutCraft")
+                // on Wayland the desktop shows the icon of the desktop entry whose name is the app id (the window icon is X11 and
+                // Windows only); `tools/packaging/linux/layoutcraft.desktop`
+                .with_app_id("layoutcraft")
+                // the app draws its own title bar, with save / undo / redo in it (`titlebar.rs`)
+                .with_decorations(!titlebar::own_title_bar());
             match window_icon() {
                 Some(icon) => viewport.with_icon(icon),
                 None => viewport,
@@ -5811,6 +5879,8 @@ struct LayoutCraftApp {
     inspector_open: bool,
     /// The full-screen view is on.
     full_screen: bool,
+    /// The title last given to the window (the drawing's name), so that it is sent again only when it changes.
+    shown_title: String,
     /// The Shape Data window, while it is open.
     data_pane: Option<DataPane>,
     /// The Hyperlink window, while it is open.
@@ -6014,6 +6084,7 @@ impl LayoutCraftApp {
             layers_open: false,
             inspector_open: false,
             full_screen: false,
+            shown_title: "LayoutCraft".to_string(),
             data_pane: None,
             link_draft: None,
             theme_all_pages: false,
@@ -8007,18 +8078,33 @@ impl LayoutCraftApp {
             self.ribbon_collapsed = !self.ribbon_collapsed;
             self.ribbon_peek = false;
         }
-        // the top row: save, undo and redo (the quick access toolbar of the web ribbon), and in its middle the drawing's name
-        let row = ui.horizontal(|ui| {
+        // the top row: save, undo and redo (the quick access toolbar of the web ribbon). With the app's own title bar the row is the
+        // title bar too: the app icon before the buttons, the drawing's name in the middle and the window buttons at the end
+        let own = titlebar::own_title_bar();
+        ui.horizontal(|ui| {
+            if own {
+                titlebar::app_icon(ui, ui.spacing().interact_size.y + 4.0);
+            }
             let compact = std::mem::replace(&mut self.ribbon_compact, true);
             for id in ["save", "undo", "redo"] {
                 self.ribbon_button(ui, &ctx, id, action);
             }
             self.ribbon_compact = compact;
+            if own {
+                // up to the window's top and right border (over the panel's margin), so that the corner is the close button
+                let window = ctx.content_rect();
+                let row = ui.min_rect();
+                let top = window.top();
+                let buttons = egui::Rect::from_min_max(egui::pos2(window.right() - 3.0 * 46.0, top), egui::pos2(window.right(), row.bottom()));
+                ui.scope_builder(egui::UiBuilder::new().max_rect(buttons).layout(egui::Layout::right_to_left(egui::Align::Min)), |ui| {
+                    titlebar::window_buttons(ui, buttons.height());
+                });
+                let free = egui::Rect::from_min_max(egui::pos2(row.right() + 8.0, top), egui::pos2(buttons.left(), row.bottom()));
+                if free.width() > 0.0 {
+                    titlebar::drag_area(ui, free, &self.shown_title);
+                }
+            }
         });
-        let buttons = row.response.rect;
-        let name = window_title(self.loaded_path.as_deref(), self.engine.export().is_some(), self.dirty);
-        let space = egui::Rect::from_center_size(egui::pos2(ui.max_rect().center().x, buttons.center().y), egui::vec2((width - 2.0 * (buttons.width() + 24.0)).max(80.0), buttons.height()));
-        ui.put(space, egui::Label::new(name).truncate());
         let mut search_field = None;
         ui.horizontal(|ui| {
             ui.spacing_mut().item_spacing.x = 12.0;
@@ -10506,9 +10592,12 @@ impl eframe::App for LayoutCraftApp {
         }
     }
 
-    fn ui(&mut self, ui: &mut egui::Ui, _frame: &mut eframe::Frame) {
+    fn ui(&mut self, ui: &mut egui::Ui, window_frame: &mut eframe::Frame) {
         let _frame_timer = Timer::new("frame", 16.0);
         let ctx = ui.ctx().clone();
+        if titlebar::own_title_bar() {
+            titlebar::attach(window_frame, &ctx);
+        }
         self.apply_raster(&ctx);
         self.settle_raster(&ctx);
         self.shift_down = ctx.input(|input| input.modifiers.shift);
@@ -10521,6 +10610,11 @@ impl eframe::App for LayoutCraftApp {
             self.cycle_shape(backwards);
         }
         self.paint_format(&ctx);
+        let title = window_title(self.loaded_path.as_deref(), self.engine.export().is_some(), self.dirty);
+        if title != self.shown_title {
+            ctx.send_viewport_cmd(egui::ViewportCommand::Title(title.clone()));
+            self.shown_title = title;
+        }
 
         let dropped = ctx.input(|input| {
             input
@@ -12403,6 +12497,9 @@ impl eframe::App for LayoutCraftApp {
         }
 
         self.run_action(&ctx, field_commit, action);
+        if titlebar::own_title_bar() {
+            titlebar::resize_edges(&ctx);
+        }
     }
 }
 

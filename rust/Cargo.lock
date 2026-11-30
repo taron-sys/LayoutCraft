@@ -1905,6 +1905,7 @@ dependencies = [
  "layoutcraft-model",
  "layoutcraft-render",
  "layoutcraft-vsdx",
+ "raw-window-handle",
  "resvg",
  "rfd",
  "serde",
