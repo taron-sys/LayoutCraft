@@ -215,6 +215,45 @@ fn stored_connector_glue_becomes_connections_and_formulas() {
     }
 }
 
+/// A stencil whose master shape is stored as a tree of streams: the shape's own stream holds its record and points to one
+/// stream for its transform and one for its geometry list, which points to a stream per row.
+fn stencil_with_a_tree_shape() -> Vec<u8> {
+    let mut document = Document { bytes: vec![0; 0x40] };
+    document.bytes[..20].copy_from_slice(b"Visio (TM) Drawing\r\n");
+    document.bytes[0x1a] = 11;
+    let mut transform = cells(&[4.0, 5.0, 2.0, 1.0, 1.0, 0.5, 0.0]);
+    transform.extend([0, 0, 0]);
+    let transform = document.stream(0x9b, 0, &transform, false);
+    let mut rows = vec![document.stream(0x89, 0, &[0, 0, 0], false)];
+    for (at, (x, y)) in [(0.0, 0.0), (2.0, 0.0), (2.0, 1.0)].iter().enumerate() {
+        rows.push(document.stream(if at == 0 { 0x8a } else { 0x8b }, 0, &cells(&[*x, *y]), false));
+    }
+    let geometry = document.list(0x6c, &rows);
+    // the shape's record, whose first word says where the pointers follow
+    let mut data = vec![0xffu8; 54];
+    data[..4].copy_from_slice(&58u32.to_le_bytes());
+    data[10..14].copy_from_slice(&0u32.to_le_bytes());
+    for word in [0u32, 2, 0] {
+        data.extend(word.to_le_bytes());
+    }
+    data.extend([transform, geometry].concat());
+    let shape = document.stream(0x48, 0x50, &data, false);
+    let master = document.list(0x1e, &[shape]);
+    let stencils = document.list(0x1d, &[master]);
+    let trailer = document.list(0x14, &[stencils]);
+    document.bytes[0x24..0x24 + 18].copy_from_slice(&trailer);
+    compound(document.bytes)
+}
+
+#[test]
+fn a_master_shape_stored_as_a_tree_of_streams_keeps_its_size_and_outline() {
+    let (package, _) = converted(&stencil_with_a_tree_shape());
+    let master = package.text("visio/masters/master1.xml").unwrap();
+    for expected in ["<Shape ID=", "N='Width' V='2'", "T='MoveTo'", "T='LineTo'"] {
+        assert!(master.contains(expected), "no {expected} in {master}");
+    }
+}
+
 #[test]
 fn an_unreadable_binary_version_is_refused_by_name() {
     let error = legacy::convert(&binary(5)).unwrap_err().to_string();

@@ -21,6 +21,12 @@ elliptical arcs, ellipses, splines, polylines, NURBS, infinite lines), connectio
 character and paragraph runs and text block settings, shape data, colour table, fonts and pictures (bitmaps and metafiles). From XML
 drawings also the formulas, the connections and the other sections the file holds.
 
+A shape is usually a run of records inside its page's or master's stream. Many stencils instead store it as a tree: the
+shape's pointer stream starts with the shape record and points to one stream per further record or per list (geometry,
+characters, sub-shapes), and each list points to one stream per row. Both layouts are read. Found 2026-11-30 on third-party
+sample stencils whose masters Visio (read through automation) shows with one shape each and the reader showed empty; with
+the tree read, the master's size and its metafile picture agree with what Visio reports.
+
 ## What is not
 
 * Binary: **formulas** (only literal strings, curve point lists and connector glue are read), so edited shapes scale plainly;

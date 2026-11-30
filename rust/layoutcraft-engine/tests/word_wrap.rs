@@ -59,3 +59,20 @@ fn a_word_wider_than_the_box_still_breaks_and_keeps_every_letter() {
     assert_eq!(split.concat(), word);
     assert_eq!(split, plain);
 }
+
+#[test]
+fn a_line_may_break_after_a_hyphen_or_a_slash_without_gaining_a_space() {
+    for (words, whole, first) in [("User-defined routes", "User-defined", "User-"), ("Read/write access", "Read/write", "Read/")] {
+        // fonts differ between builds: narrow the box until the hyphenated word no longer fits on the first line
+        let (wide, narrow) = (0..40)
+            .map(|step| 2.0 - 0.04 * f64::from(step))
+            .map(|wide| (wide, lines(words, wide, None)))
+            .find(|(_, drawn)| !drawn[0].starts_with(whole))
+            .expect("a box too narrow for the word");
+        assert_eq!(narrow[0], first, "{wide} in: {narrow:?}");
+        assert_eq!(narrow.concat().replace(' ', ""), words.replace(' ', ""), "every letter kept");
+        // formatting changing right after the break mark changes nothing
+        assert_eq!(lines(words, wide, Some(first.len())), narrow);
+    }
+    assert_eq!(lines("User-defined routes", 4.0, None), ["User-defined routes"], "no space where nothing breaks");
+}

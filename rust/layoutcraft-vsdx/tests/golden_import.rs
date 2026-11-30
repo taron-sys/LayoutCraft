@@ -190,7 +190,7 @@ fn group_members_flatten_to_world_shapes() {
             }
         }
     }
-    assert_eq!(page.shapes.len(), 3);
+    assert_eq!(page.shapes.len(), 5); // three members and the captions of both groups
 }
 
 #[test]
@@ -321,7 +321,7 @@ fn rotated_group_members_compose_world_transforms() {
     let expected = Document::open(golden.join("models/test-corpus-groups-rotated.json")).unwrap();
     let page = &imported.pages[0];
     let expected_page = &expected.pages[0];
-    assert_eq!(page.shapes.len(), 3);
+    assert_eq!(page.shapes.len(), 5);
     for expected_shape in &expected_page.shapes {
         let id = expected_shape.visio_id.as_deref().unwrap();
         let shape = page
@@ -393,7 +393,7 @@ fn pictures_import_media_and_image_cells() {
             assert_eq!(shape.label, expected_shape.label, "{id}: label");
             if expected_shape.image.is_none() {
                 assert_eq!(
-                    shape.shape_type, "custom",
+                    shape.shape_type, expected_shape.shape_type,
                     "{}/{}: non-image type",
                     page.name, id
                 );

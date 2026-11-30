@@ -31,6 +31,9 @@ VSDX files use deflate and work.
 `visio/pages/pages.xml`, page relationships, and a sorted
 `visio/pages/pageN.xml` fallback.
 
+A page is called by its `Name`, the name its tab shows; `NameU` is used only when there is no `Name`. Checked 2026-11-29
+against the page names Visio reports through automation for every drawing of the test set where the two differ.
+
 ## Master and style resolution
 
 `VisioFile` (in `js/visio.js`) holds:
@@ -117,10 +120,16 @@ a shape moved wholly into a container joins it, and a member moved so that it no
 
 ## Geometry
 
+A line shape (one with begin and end points) may have a zero width, or a negative width or height when it runs left or
+down; Visio draws it (measured 2026-11-30 through automation on stencil masters of third-party samples: a box 0 x 5.2
+and boxes of negative height, each with geometry). It is drawn with the same points and a positive box.
+Where its straight lines leave the box (a cable bracket on a box of zero width), `Rounding` rounds the line's own corners.
+
 A shape or group with **no Geometry section** (none of its own and none from a master) paints no fill and no line, whatever
 its cells say; its text and its member shapes still draw, and a picture is its own content. Measured 2026-11-27 in Visio
 16.0 through automation: rectangles whose section was deleted, and a group, drawn for the purpose, exported to PNG with no
-pixel of their fill colours.
+pixel of their fill colours. A group without geometry still shows its own text unless its `DisplayMode` is 0 (behind its members for 1,
+in front for 2 or no cell), measured the same way with 0, 1 and 2.
 
 `partsOf` builds the drawable representation:
 
@@ -187,6 +196,9 @@ If a reference cannot be resolved, the cached `V` is used.
 A full formula engine is deliberately not part of the importer: the cached `V`
 values that Visio stores with each cell are used instead.
 
+Lines may also break after a hyphen or a slash inside a word (measured 2026-11-28 in Visio 16.0 through automation:
+narrow rectangles drawn for the purpose, exported to PNG).
+
 ## Theme and quick styles
 
 Theme loading parses `visio/theme/theme1.xml` and related theme parts, including:
@@ -240,7 +252,9 @@ model; ordinary single-run labels still use only `label`/style fields.
 
 - `<cp IX>` selects a Character row (font size/name, bold/italic/underline,
   colour)
-- `<pp IX>` starts a paragraph using that Paragraph row (alignment, bullet,
+- `<pp IX>` at the start of a paragraph (the start of the text, or after a line break) chooses its Paragraph row; in
+  the middle of a line it has no effect, and the paragraphs after keep the row of the last one that began with one
+  (measured 2026-11-29 in Visio through automation, rectangles drawn for the purpose). The row gives (alignment, bullet,
   bullet string, indent)
 - `<fld IX>` becomes a field run with its `Field` row formula, format and
   cached value

@@ -134,7 +134,7 @@ these are row counts, not a count of every Visio button.
 | Save As | unverified | save | present | present | | P1 |
 | Export | unverified | exportBtn | present | present | | P2 |
 | Copy as picture | unverified | copyImgBtn | partial | present | Desktop: the whole page; not a selection | P3 |
-| Print | S1 (Ctrl+P is a web shortcut) | print | missing | present | Browser prints through the page | P1 |
+| Print | S1 (Ctrl+P is a web shortcut) | print; desktop: File > Print | present | present | Browser prints through the page | P1 |
 | Info / document properties | unverified | docPropsBtn | present | present | | P2 |
 | Options (Customize Ribbon, Advanced) | S16, S11 | - | missing | missing | | P2 |
 | Close / recent files | unverified | - | partial | missing | Desktop: recent drawings on the File page; no Close | P2 |
@@ -161,7 +161,7 @@ these are row counts, not a count of every Visio button.
 | Font: Bold / Italic / Underline | S1 | p:bold | present | present | Desktop: buttons and Ctrl+B / I / U | P1 |
 | Font: strikethrough, caps, sub/superscript, font colour | S1 for caps and sub/superscript; others unverified | p:strike | partial | partial | Desktop: strikethrough, all capitals and text colour for the whole text; superscript, subscript and small capitals too | P2 |
 | Paragraph: align left / centre / right / justify | S1 | p:alignL | present | present | Desktop: the whole text of the selected shapes | P1 |
-| Paragraph: vertical align top / middle / bottom | S1 | Desktop: three buttons in the Paragraph group, under the horizontal alignment | missing | present (desktop) | | P2 |
+| Paragraph: vertical align top / middle / bottom | S1 | Desktop: three buttons in the Paragraph group, under the horizontal alignment | present | partial | | P2 |
 | Paragraph: indent, line spacing | unverified | p:indLeft, p:lineSp | present | present | Desktop: fixed choices of left indent and line spacing, whole text | P3 |
 | Tools: Pointer Tool (Ctrl+1) | S5, S1 | - (default tool) | present | partial | Desktop: the Select button in Home > Tools, and Ctrl+1 | P1 |
 | Tools: Text (Ctrl+2) | S9, S1 | insertTextBox | present | present | | P1 |
@@ -175,6 +175,7 @@ these are row counts, not a count of every Visio button.
 | Shape Styles: quick style gallery | S9 | p:fillColor (menu) | missing | partial | | P1 |
 | Shape Styles: Fill (colour, no fill, more colours) | S9 | p:fillColor | present | present | Desktop: swatches, none and More colours (a typed code or a picker) on the ribbon, and the inspector's Style panel | P0 |
 | Shape Styles: Line (colour, weight, dashes, arrows) | S9 | p:lineColor | present | present | Desktop: colour swatches and the Line ends menu (arrowheads and sizes) on the ribbon; weight and dash pattern in the inspector | P0 |
+| Connector line ends chosen before drawing (new connectors take them) | unverified | - | missing | missing | Today ends can only be changed on connectors already drawn; a new one gets the default | P1 |
 | Shape Styles: Effects (shadow, reflection, glow, soft edges, bevel, 3-D rotation) | S9 | p:shadow | partial | partial | Shadow, glow, soft edges and reflection on / off (one preset each; no settings) | P2 |
 | Arrange: Align Left / Center / Right / Top / Middle / Bottom | S13 | arrL arrCx arrRt arrT arrM arrB | present | present | Aligns to the first selected; Visio aligns to the primary shape (S13) | P0 |
 | Arrange: Auto Align | S13 | - | missing | missing | Straightens connector lines | P3 |

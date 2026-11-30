@@ -1,0 +1,68 @@
+//! Line shapes whose box is zero wide or has a negative height are drawn (docs/04). Drawings made here.
+use layoutcraft_engine::Engine;
+use layoutcraft_vsdx::{writer::write_package_edit, Package};
+
+/// A page with one line shape from (1, 2) to (`end_x`, `end_y`), written the way Visio writes such shapes.
+fn line_to(end_x: f64, end_y: f64) -> Engine {
+    let mut blank = Engine::new();
+    blank.new_blank(4.0, 4.0, false, "Page-1").unwrap();
+    let package = Package::from_bytes(blank.export().unwrap()).unwrap();
+    let part = package.pages().unwrap()[0].part.clone();
+    let (w, h) = (end_x - 1.0, end_y - 2.0);
+    let cells: String = [("PinX", 1.0 + w / 2.0), ("PinY", 2.0 + h / 2.0), ("Width", w), ("Height", h), ("LocPinX", w / 2.0), ("LocPinY", h / 2.0), ("BeginX", 1.0), ("BeginY", 2.0), ("EndX", end_x), ("EndY", end_y)]
+        .iter()
+        .map(|(name, value)| format!("<Cell N='{name}' V='{value}'/>"))
+        .collect();
+    let page = format!(
+        "<?xml version='1.0' encoding='utf-8'?><PageContents xmlns='http://schemas.microsoft.com/office/visio/2012/main'><Shapes><Shape ID='1' Type='Shape'>{cells}<Section N='Geometry' IX='0'><Row T='MoveTo' IX='1'><Cell N='X' V='0'/><Cell N='Y' V='0'/></Row><Row T='LineTo' IX='2'><Cell N='X' V='{w}'/><Cell N='Y' V='{h}'/></Row></Section></Shape></Shapes></PageContents>"
+    );
+    let bytes = write_package_edit(&package, [(part, page.into_bytes())].into(), &[]).unwrap();
+    let mut engine = Engine::new();
+    engine.open(bytes).unwrap();
+    engine
+}
+
+#[test]
+fn a_line_that_runs_down_or_straight_up_is_drawn_where_it_runs() {
+    for (end_x, end_y) in [(3.0, 0.5), (1.0, 3.5), (1.0, 0.5)] {
+        let engine = line_to(end_x, end_y);
+        let shapes = &engine.document().unwrap().pages[0].shapes;
+        assert_eq!(shapes.len(), 1, "to ({end_x}, {end_y})");
+        let line = &shapes[0];
+        // the box spans both ends: 96 pixels to the inch, y counted from the top of the 4 inch page
+        let near = |a: f64, b: f64| (a - b).abs() < 0.01;
+        assert!(near(line.x, 96.0) && near(line.y, (4.0 - f64::max(2.0, end_y)) * 96.0), "to ({end_x}, {end_y}): at {}, {}", line.x, line.y);
+        // a box of zero width is kept at a few pixels so that it can be picked
+        let wide = (end_x - 1.0) * 96.0;
+        assert!((near(line.w, wide) || (wide == 0.0 && line.w < 4.0)) && near(line.h, (end_y - 2.0f64).abs() * 96.0), "to ({end_x}, {end_y}): {} x {}", line.w, line.h);
+        assert!(!line.parts.is_empty(), "to ({end_x}, {end_y}): no outline");
+    }
+}
+
+#[test]
+fn a_rounded_bracket_on_a_box_of_zero_width_is_not_cut_away() {
+    let mut blank = Engine::new();
+    blank.new_blank(4.0, 4.0, false, "Page-1").unwrap();
+    let package = Package::from_bytes(blank.export().unwrap()).unwrap();
+    let part = package.pages().unwrap()[0].part.clone();
+    let cells: String = [("PinX", 1.0), ("PinY", 2.0), ("Width", 0.0), ("Height", 2.0), ("LocPinX", 0.0), ("LocPinY", 1.0), ("BeginX", 1.0), ("BeginY", 1.0), ("EndX", 1.0), ("EndY", 3.0), ("Rounding", 0.25)]
+        .iter()
+        .map(|(name, value)| format!("<Cell N='{name}' V='{value}'/>"))
+        .collect();
+    // out to the right, up, and back
+    let rows: String = [(0.0, 0.0), (1.0, 0.0), (1.0, 2.0), (0.0, 2.0)]
+        .iter()
+        .enumerate()
+        .map(|(at, (x, y))| format!("<Row T='{}' IX='{}'><Cell N='X' V='{x}'/><Cell N='Y' V='{y}'/></Row>", if at == 0 { "MoveTo" } else { "LineTo" }, at + 1))
+        .collect();
+    let page = format!(
+        "<?xml version='1.0' encoding='utf-8'?><PageContents xmlns='http://schemas.microsoft.com/office/visio/2012/main'><Shapes><Shape ID='1' Type='Shape'>{cells}<Section N='Geometry' IX='0'><Cell N='NoFill' V='1'/>{rows}</Section></Shape></Shapes></PageContents>"
+    );
+    let bytes = write_package_edit(&package, [(part, page.into_bytes())].into(), &[]).unwrap();
+    let mut engine = Engine::new();
+    engine.open(bytes).unwrap();
+    let svg = engine.svg(0, false).unwrap().unwrap();
+    assert!(!svg.contains("clip-path=\"url(#round"), "{svg}");
+    // and the corners are curves
+    assert!(svg.contains('C') && svg.split("<path d=\"").skip(1).any(|path| path.split('"').next().unwrap().contains('C')), "{svg}");
+}
