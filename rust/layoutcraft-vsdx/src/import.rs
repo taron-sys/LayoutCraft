@@ -1022,7 +1022,9 @@ fn flatten_node(
         let mut drew_body = false;
         let display_mode = cell_num(node, "DisplayMode");
         let has_geometry = w_in > 0.0 && h_in > 0.0 && node.sections.iter().any(|section| section.name == "Geometry");
-        let plain_body = node.master_id.is_none() && has_geometry && display_mode != Some(0.0);
+        // its own text shows by the same rule, with geometry or without (measured in Visio, docs/04)
+        let has_text = effective_text(node).or_else(|| node.text.clone()).is_some_and(|text| !text.trim().is_empty());
+        let plain_body = node.master_id.is_none() && (has_geometry || has_text) && display_mode != Some(0.0);
         let body_behind = node.master_id.is_some() || display_mode == Some(1.0);
         if (node.master_id.is_some() && has_geometry) || (plain_body && body_behind) {
             if let Some(shape) = own_group_body(node, &parent, page_height, stack, *z, styles, theme, container, self_mirrored, self_angle) {

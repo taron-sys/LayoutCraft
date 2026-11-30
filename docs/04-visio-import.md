@@ -123,7 +123,8 @@ a shape moved wholly into a container joins it, and a member moved so that it no
 A shape or group with **no Geometry section** (none of its own and none from a master) paints no fill and no line, whatever
 its cells say; its text and its member shapes still draw, and a picture is its own content. Measured 2026-11-27 in Visio
 16.0 through automation: rectangles whose section was deleted, and a group, drawn for the purpose, exported to PNG with no
-pixel of their fill colours.
+pixel of their fill colours. A group without geometry still shows its own text unless its `DisplayMode` is 0 (behind its members for 1,
+in front for 2 or no cell), measured the same way with 0, 1 and 2.
 
 `partsOf` builds the drawable representation:
 
