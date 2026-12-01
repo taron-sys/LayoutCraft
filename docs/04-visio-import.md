@@ -125,6 +125,10 @@ down; Visio draws it (measured 2026-11-30 through automation on stencil masters 
 and boxes of negative height, each with geometry). It is drawn with the same points and a positive box.
 Where its straight lines leave the box (a cable bracket on a box of zero width), `Rounding` rounds the line's own corners.
 
+A container is drawn member by member. An instance that writes no members of its own (a stencil's preview, a master
+just dropped) is drawn from the master's members instead, as Visio shows it (checked 2026-12-01 on two third-party
+sample containers).
+
 A shape or group with **no Geometry section** (none of its own and none from a master) paints no fill and no line, whatever
 its cells say; its text and its member shapes still draw, and a picture is its own content. Measured 2026-11-27 in Visio
 16.0 through automation: rectangles whose section was deleted, and a group, drawn for the purpose, exported to PNG with no

@@ -508,7 +508,7 @@ fn collect_groups(resolved: &[ResolvedShape], shapes: &[Shape], page_height: f64
     ) {
         for node in nodes {
             let is_group = node.shape_type.as_deref() == Some("Group");
-            let flattened = is_group && (node.master_id.is_none() || is_container_group(node) || made_beside_a_guide(node));
+            let flattened = is_group && is_drawn_from_members(node);
             if !flattened {
                 continue;
             }
@@ -1074,7 +1074,7 @@ fn flatten_node(
     };
     let (self_angle, self_mirrored) = transform_turn_and_mirror(&self_transform);
     let is_group = node.shape_type.as_deref() == Some("Group");
-    let recurse_group = is_group && (node.master_id.is_none() || is_container_group(node) || made_beside_a_guide(node));
+    let recurse_group = is_group && is_drawn_from_members(node);
     if recurse_group {
         // A master-backed container (a UML fragment) paints its own outline under its children. A plain page group that owns
         // geometry is drawn too (Visio, probed in step 219 with make-displaymode.mjs), by its `DisplayMode` cell: 0 = its own geometry
@@ -1354,6 +1354,12 @@ fn is_container_background(node: &ResolvedShape, container: &ResolvedShape) -> b
 /// so there is no master body to composite and its members are drawn.
 fn made_beside_a_guide(node: &ResolvedShape) -> bool {
     node.master_explicit && node.master_children.is_empty() && node.children.iter().any(|child| child.shape_type.as_deref() == Some("Guide"))
+}
+
+/// Whether a group is drawn member by member (a plain group, a container, a group made beside a guide) instead of from
+/// its master's body. A container whose instance writes no members, as in a stencil's own preview, has only the master's.
+fn is_drawn_from_members(node: &ResolvedShape) -> bool {
+    node.master_id.is_none() || (is_container_group(node) && !node.children.is_empty()) || made_beside_a_guide(node)
 }
 
 fn is_container_group(node: &ResolvedShape) -> bool {
