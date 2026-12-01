@@ -34,14 +34,18 @@ Same compression and mostly the same record types as version 6, laid out differe
 checked against Visio's own page export and the shape and master counts it reports):
 
 * a pointer is 16 bytes: type and format (16 bits each), address, offset, length; a pointer stream starts with a header whose
-  length depends on its type, and the pointers end at the first empty one;
+  length depends on its type and which ends with the number of places; places may be empty;
 * a record has a 12-byte header: type, id (all ones for none), two bytes, level, length; nothing follows its data;
 * shape properties, geometry, characters, paragraphs, connection points and the shape order are records that hold others: they
   end with `type, offset` pairs, their number and the start of the pairs;
 * a shape record gives parent, master, master shape and the three styles as 16-bit numbers; colours are numbers in the file's
   colour table.
 
-Not read in version 5: shape data, master names, and some text block settings of floor plan dimension shapes.
+Names are one table (stream type `0x32`): their number, then for each a 16-bit use count and the text, padded to four
+bytes, a free place taking four; page and master name lists give 16-bit `name, element` pairs. Checked 2026-12-01: the
+names of the 17 masters of a sample stencil are those Visio reports.
+
+Not read in version 5: shape data and some text block settings of floor plan dimension shapes.
 
 ## What is not
 
@@ -76,6 +80,13 @@ third-party reader was opened or copied during the work.** The positions used we
 * measured on 2,044 instance shapes: the row list of an instance's geometry section names exactly the rows that have records (5,297
   sections), and rows only the master has are never listed. The reader therefore marks those rows deleted in sections that begin with
   a start row.
+
+Two rules of versions 6 and 11, checked 2026-12-01 on a map sample against the page Visio draws:
+
+* a shape's geometry sections are numbered by the order its shape record lists their record ids in (a 4-byte list header
+  length, a 4-byte list length, then the list after the header), not by the order the records arrive; an instance takes
+  values from the master's section of the same number;
+* a polyline or NURBS row whose point list reference is `0xFFFFFFFE` takes the points from the master's row.
 
 Not verified against Visio itself (AGENTS.md rule 26): no COM probe was run. Instance geometry sections are paired with the master's by
 position; where the files' section ids differ from the master's, position agreed with the row types in about 97 % of rows.
@@ -121,13 +132,13 @@ them damaged fuzzer files), one damaged compound file, one fuzzer file that is n
 
 ## File version 5: measured on the samples (2026-12-01)
 
-414 files of version 5 under `examples/` (third-party, private): 411 open; refused are one damaged fuzzer file, one file of
-version 4 and one stencil without masters. 38 of them are stencils with 514 masters, 7 of which draw nothing yet; 6 of the
-373 drawings and templates open without shapes. Compared with Visio (its page export and the counts it reports) on a few
-drawings of our choosing: embedded pictures, outlines, positions, stacking order, fills and plain text agree (30 drawings
-picked at random: same page size and layout; parts of a few embedded metafiles are drawn differently); hatched fills
-and the texts of dimension shapes on a floor plan do not yet. The layout was worked out from the sample files; no source
-file of a third-party reader was opened.
+414 files of version 5 under `examples/` (third-party, private): 412 open; refused are one damaged fuzzer file, one file
+of version 4 and any stencil without masters. 39 of them are stencils with 671 masters (the number Visio reports for each),
+5 of the 671 masters previewed draw nothing; 6 of the 373 drawings and templates open without shapes. Compared with
+Visio (its page export and the counts it reports) on drawings of our choosing: embedded pictures, outlines, positions,
+stacking order, fills and plain text agree (30 drawings picked at random: same page size and layout; parts of a few
+embedded metafiles are drawn differently); hatched fills and the texts of dimension shapes on a floor plan do not yet.
+The layout was worked out from the sample files; no source file of a third-party reader was opened.
 
 ## Tests
 

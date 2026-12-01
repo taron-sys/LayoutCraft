@@ -305,7 +305,7 @@ pub fn import_document_with(
         }
         new_page_caches.push(keep_cache.then(|| std::sync::Arc::new(PageCache { key: cache_key, nodes: node_caches })));
         let page_connects = package.connects(&page.part)?;
-        let sites = glued_sites(package, page_index, &page_connects);
+        let sites = glued_sites(package, catalog, page_index, &page_connects);
         let mut connectors = convert_connectors(
             &resolved,
             page_height,
@@ -508,7 +508,7 @@ fn collect_groups(resolved: &[ResolvedShape], shapes: &[Shape], page_height: f64
     ) {
         for node in nodes {
             let is_group = node.shape_type.as_deref() == Some("Group");
-            let flattened = is_group && (node.master_id.is_none() || is_container_group(node) || made_beside_a_guide(node));
+            let flattened = is_group && is_drawn_from_members(node);
             if !flattened {
                 continue;
             }
@@ -920,6 +920,18 @@ fn is_line_shape(node: &ResolvedShape) -> bool {
         && node.sections.iter().any(|section| section.name == "Geometry")
 }
 
+/// A group with begin and end points that runs down: its box may have a negative height, its members placed
+/// accordingly. A negative width, or master members of negative size, are not handled: such a group is left out rather
+/// than drawn wrong.
+fn is_line_group(node: &ResolvedShape) -> bool {
+    node.cells.contains_key("BeginX")
+        && node.shape_type.as_deref() == Some("Group")
+        && cell_num(node, "Width").is_some_and(|width| width >= 0.0)
+        && node.master_children.iter().all(|child| {
+            ["Width", "Height"].iter().all(|name| child.cells.get(*name).and_then(|cell| cell.value.as_deref()).and_then(|value| value.parse::<f64>().ok()).is_none_or(|size| size >= 0.0))
+        })
+}
+
 /// A line shape of zero width that has a height.
 fn is_upright_line(node: &ResolvedShape) -> bool {
     is_line_shape(node) && cell_num(node, "Width") == Some(0.0) && cell_num(node, "Height").is_some_and(|height| height != 0.0)
@@ -931,12 +943,15 @@ fn is_upright_line(node: &ResolvedShape) -> bool {
 fn positive_line_boxes(nodes: &mut [ResolvedShape]) {
     for node in nodes {
         positive_line_boxes(&mut node.children);
-        if !is_line_shape(node) || is_connector(node) {
+        if !(is_line_shape(node) || is_line_group(node)) || is_connector(node) {
             continue;
         }
         for (size_name, axis) in [("Width", 0), ("Height", 1)] {
             let Some(size) = cell_num(node, size_name).filter(|size| *size < 0.0) else { continue };
             set_number(&mut node.cells, size_name, -size);
+            if node.shape_type.as_deref() == Some("Group") {
+                move_members(node, axis, size);
+            }
             for name in [["LocPinX", "TxtPinX"], ["LocPinY", "TxtPinY"]][axis] {
                 if let Some(value) = cell_num(node, name) {
                     set_number(&mut node.cells, name, value - size);
@@ -960,6 +975,34 @@ fn positive_line_boxes(nodes: &mut [ResolvedShape]) {
                         set_number(&mut row.cells, name, moved);
                     }
                 }
+            }
+        }
+    }
+}
+
+/// The members of a group whose box was negative along `axis` (`size`, the old value) keep their places: their pins, and
+/// begin and end points, move with the group's local origin. Members the master supplies are measured in the master's
+/// box; their stored values are used, as their formulas speak of the negative size.
+fn move_members(node: &mut ResolvedShape, axis: usize, size: f64) {
+    let names = [["PinX", "BeginX", "EndX"], ["PinY", "BeginY", "EndY"]][axis];
+    for child in &mut node.children {
+        for name in names {
+            if let Some(value) = cell_num(child, name) {
+                set_number(&mut child.cells, name, value - size);
+            }
+        }
+    }
+    let master_size = if axis == 0 { &mut node.master_width } else { &mut node.master_height };
+    let Some(master) = master_size.filter(|master| *master < 0.0) else { return };
+    *master_size = Some(-master);
+    let top = node.master_top_id.clone();
+    for child in &mut node.master_children {
+        for cell in child.cells.values_mut() {
+            cell.formula = None;
+        }
+        if child.parent == top {
+            if let Some(value) = child.cells.get(names[0]).and_then(|cell| cell.value.as_deref()).and_then(|value| value.parse::<f64>().ok()) {
+                set_number(&mut child.cells, names[0], value - master);
             }
         }
     }
@@ -1059,6 +1102,11 @@ fn flatten_node(
     container: Option<&ResolvedShape>,
     include_inherited: bool,
 ) {
+    // A shape written `Del='1'` (with the ID -1) is one the instance took out of its master: it is not drawn, with
+    // whatever it holds (docs/04).
+    if node.id == crate::shapes::DELETED_MEMBER {
+        return;
+    }
     // Ruler guides are page furniture (see `collect_guides`), not shapes.
     if node.shape_type.as_deref() == Some("Guide") {
         return;
@@ -1074,7 +1122,7 @@ fn flatten_node(
     };
     let (self_angle, self_mirrored) = transform_turn_and_mirror(&self_transform);
     let is_group = node.shape_type.as_deref() == Some("Group");
-    let recurse_group = is_group && (node.master_id.is_none() || is_container_group(node) || made_beside_a_guide(node));
+    let recurse_group = is_group && is_drawn_from_members(node);
     if recurse_group {
         // A master-backed container (a UML fragment) paints its own outline under its children. A plain page group that owns
         // geometry is drawn too (Visio, probed in step 219 with make-displaymode.mjs), by its `DisplayMode` cell: 0 = its own geometry
@@ -1102,10 +1150,6 @@ fn flatten_node(
             container
         };
         for child in &node.children {
-            // A member written `Del='1'` (with the ID -1) is one the instance took out of its master.
-            if made_beside_a_guide(node) && child.id == "4294967295" {
-                continue;
-            }
             // The body drawn above already holds the master's own sub-shapes; only members that
             // are not part of the master (real container contents) are flattened on top.
             if drew_body && child.master_shape_id.is_some() && !has_foreign(child) {
@@ -1354,6 +1398,12 @@ fn is_container_background(node: &ResolvedShape, container: &ResolvedShape) -> b
 /// so there is no master body to composite and its members are drawn.
 fn made_beside_a_guide(node: &ResolvedShape) -> bool {
     node.master_explicit && node.master_children.is_empty() && node.children.iter().any(|child| child.shape_type.as_deref() == Some("Guide"))
+}
+
+/// Whether a group is drawn member by member (a plain group, a container, a group made beside a guide) instead of from
+/// its master's body. A container whose instance writes no members, as in a stencil's own preview, has only the master's.
+fn is_drawn_from_members(node: &ResolvedShape) -> bool {
+    node.master_id.is_none() || (is_container_group(node) && !node.children.is_empty()) || made_beside_a_guide(node)
 }
 
 fn is_container_group(node: &ResolvedShape) -> bool {
@@ -2897,7 +2947,7 @@ struct ConnectorEnds {
 
 /// The page positions (inches, y up) of the connection points connectors are glued to, from the editor's geometry
 /// (`GroupEditor::connection_points`). Empty when nothing is glued to a numbered connection point.
-fn glued_sites(package: &Package, page_index: usize, connects: &[crate::Connect]) -> BTreeMap<(String, usize), (f64, f64)> {
+fn glued_sites(package: &Package, catalog: &crate::MasterCatalog, page_index: usize, connects: &[crate::Connect]) -> BTreeMap<(String, usize), (f64, f64)> {
     let mut wanted: BTreeMap<String, Vec<usize>> = BTreeMap::new();
     for connect in connects {
         if let Some(n) = connect.to_cell.strip_prefix("Connections.X").and_then(|n| n.parse::<usize>().ok()) {
@@ -2908,7 +2958,9 @@ fn glued_sites(package: &Package, page_index: usize, connects: &[crate::Connect]
     if wanted.is_empty() {
         return out;
     }
-    let Ok(editor) = crate::groupedit::GroupEditor::open(package, page_index) else { return out };
+    // with the masters already loaded: loading them again for every page with glue was a large part of opening a
+    // drawing of many such pages
+    let Ok(editor) = crate::groupedit::GroupEditor::open_with_catalog(package, page_index, catalog) else { return out };
     for (sheet, ns) in wanted {
         let points = editor.connection_points(&sheet);
         for n in ns {

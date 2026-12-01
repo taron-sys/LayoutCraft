@@ -184,6 +184,7 @@ impl Walker<'_> {
             let blob = data.get(shift..).unwrap_or_default();
             match pointer.kind {
                 COLORS => self.builder.colors(blob),
+                NAME_LIST if self.version == 5 => self.builder.name_table_5(blob),
                 NAME => self.builder.name(index, blob),
                 NAME_INDEX => self.builder.name_index(scope, blob),
                 FONT_FACE => self.builder.font(index, blob),
@@ -208,7 +209,8 @@ impl Walker<'_> {
         Ok(())
     }
 
-    /// Version 5: the pointers follow a header whose length depends on what the stream is, up to the first empty one.
+    /// Version 5: the pointers follow a header whose length depends on what the stream is and which ends with their number;
+    /// some of the places are empty.
     fn pointers_5(&self, data: &[u8], shift: usize, kind: u32) -> Vec<(u32, Pointer)> {
         // Offsets as seen in compressed streams, which start with four bytes of their own.
         let start: usize = match kind {
@@ -220,13 +222,10 @@ impl Walker<'_> {
             _ => return Vec::new(),
         };
         let start = (start + shift).saturating_sub(4);
-        (0..data.len().saturating_sub(start) / Pointer::SIZE_5)
-            .map_while(|i| {
-                let pointer = Pointer::read_5(data, start + i * Pointer::SIZE_5)?;
-                let inside = pointer.offset.checked_add(pointer.length).is_some_and(|end| end <= self.document.len());
-                (pointer.kind != 0 && inside).then_some((i as u32, pointer))
-            })
-            .filter(|(_, pointer)| pointer.length > 0)
+        let count = start.checked_sub(2).and_then(|at| records::Reader::at(data, at).u16()).unwrap_or(0) as usize;
+        (0..count.min(data.len().saturating_sub(start) / Pointer::SIZE_5))
+            .filter_map(|i| Some((i as u32, Pointer::read_5(data, start + i * Pointer::SIZE_5)?)))
+            .filter(|(_, pointer)| pointer.kind != 0 && pointer.length > 0 && pointer.offset.checked_add(pointer.length).is_some_and(|end| end <= self.document.len()))
             .collect()
     }
 

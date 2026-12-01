@@ -66,3 +66,30 @@ fn a_rounded_bracket_on_a_box_of_zero_width_is_not_cut_away() {
     // and the corners are curves
     assert!(svg.contains('C') && svg.split("<path d=\"").skip(1).any(|path| path.split('"').next().unwrap().contains('C')), "{svg}");
 }
+
+#[test]
+fn a_line_group_that_runs_down_keeps_its_members_in_place() {
+    let mut blank = Engine::new();
+    blank.new_blank(4.0, 4.0, false, "Page-1").unwrap();
+    let package = Package::from_bytes(blank.export().unwrap()).unwrap();
+    let part = package.pages().unwrap()[0].part.clone();
+    let cells = |pairs: &[(&str, f64)]| -> String { pairs.iter().map(|(name, value)| format!("<Cell N='{name}' V='{value}'/>")).collect() };
+    // from (1, 3) down to (3, 1); the member is a small square around the middle of the run
+    let group = cells(&[("PinX", 2.0), ("PinY", 2.0), ("Width", 2.0), ("Height", -2.0), ("LocPinX", 1.0), ("LocPinY", -1.0), ("BeginX", 1.0), ("BeginY", 3.0), ("EndX", 3.0), ("EndY", 1.0)]);
+    let member = cells(&[("PinX", 1.0), ("PinY", -1.0), ("Width", 0.5), ("Height", 0.5), ("LocPinX", 0.25), ("LocPinY", 0.25)]);
+    let rows: String = [(0.0, 0.0), (0.5, 0.0), (0.5, 0.5), (0.0, 0.5), (0.0, 0.0)]
+        .iter()
+        .enumerate()
+        .map(|(at, (x, y))| format!("<Row T='{}' IX='{}'><Cell N='X' V='{x}'/><Cell N='Y' V='{y}'/></Row>", if at == 0 { "MoveTo" } else { "LineTo" }, at + 1))
+        .collect();
+    let page = format!(
+        "<?xml version='1.0' encoding='utf-8'?><PageContents xmlns='http://schemas.microsoft.com/office/visio/2012/main'><Shapes><Shape ID='1' Type='Group'>{group}<Shapes><Shape ID='2' Type='Shape'>{member}<Section N='Geometry' IX='0'>{rows}</Section></Shape></Shapes></Shape></Shapes></PageContents>"
+    );
+    let bytes = write_package_edit(&package, [(part, page.into_bytes())].into(), &[]).unwrap();
+    let mut engine = Engine::new();
+    engine.open(bytes).unwrap();
+    let shapes = &engine.document().unwrap().pages[0].shapes;
+    let square = shapes.iter().find(|shape| shape.visio_id.as_deref() == Some("2")).unwrap_or_else(|| panic!("no member among {:?}", shapes.len()));
+    // 96 pixels to the inch: its middle is the middle of the run, (2, 2) on a page 4 inches high
+    assert!((square.x + square.w / 2.0 - 192.0).abs() < 0.01 && (square.y + square.h / 2.0 - 192.0).abs() < 0.01, "{} {} {} {}", square.x, square.y, square.w, square.h);
+}

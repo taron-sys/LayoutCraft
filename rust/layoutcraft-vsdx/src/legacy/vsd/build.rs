@@ -88,6 +88,9 @@ struct Field {
     format: Option<u16>,
 }
 
+/// A point list reference that means "the master's": the row has no points of its own.
+const FROM_MASTER: u32 = 0xffff_fffe;
+
 /// A curve row whose points are in a shape data record that may come later.
 struct PendingCurve {
     geometry: usize,
@@ -104,6 +107,10 @@ struct Raw {
     children: BTreeMap<u32, u32>,
     child_order: Vec<u32>,
     geometry_order: Vec<Vec<u32>>,
+    /// The record ids of those sections, and the order the shape's record lists them in: a section's number in the
+    /// drawing, by which it takes values from the master's section, is its place in that list.
+    geometry_ids: Vec<u32>,
+    section_order: Vec<u32>,
     text: Option<Vec<u8>>,
     characters: Vec<(u32, u32)>,
     paragraphs: Vec<(u32, u32)>,
@@ -235,7 +242,28 @@ impl Builder {
         }
     }
 
-    /// Which name belongs to which page or master: `count`, then `name, universal name, element, 1 byte`.
+    /// The names of a version 5 drawing, known by their place in this table: after their number, for each a 16-bit use
+    /// count and the text, padded to four bytes; an entry whose count is zero is a free place of four bytes.
+    pub fn name_table_5(&mut self, blob: &[u8]) {
+        let mut at = 4usize;
+        for index in 0..100_000u32 {
+            let Some(uses) = Reader::at(blob, at).u16() else { break };
+            if blob.len() < at + 4 {
+                break;
+            }
+            if uses == 0 {
+                at += 4;
+                continue;
+            }
+            let text = &blob[at + 2..];
+            let Some(length) = text.iter().position(|&byte| byte == 0) else { break };
+            self.names.insert(index, windows_1252(&text[..length]));
+            at += (2 + length + 1).next_multiple_of(4);
+        }
+    }
+
+    /// Which name belongs to which page or master: `count`, then `name, universal name, element, 1 byte`; in version 5
+    /// `count`, then 16-bit `name, element` pairs.
     pub fn name_index(&mut self, scope: Scope, blob: &[u8]) {
         let into = match scope {
             Scope::Pages => &mut self.page_names,
@@ -243,6 +271,14 @@ impl Builder {
             _ => return,
         };
         let mut r = Reader::at(blob, 0);
+        if self.version == 5 {
+            let count = r.u16().unwrap_or(0);
+            for _ in 0..count {
+                let (Some(name), Some(element)) = (r.u16(), r.u16()) else { return };
+                into.insert(element as u32, name as u32);
+            }
+            return;
+        }
         let count = r.u32().unwrap_or(0);
         for _ in 0..count.min(100_000) {
             let (Some(name), Some(_), Some(element), Some(_)) = (r.u32(), r.u32(), r.u32(), r.u8()) else { return };
@@ -468,6 +504,9 @@ impl Builder {
                     self.shapes += 1;
                     let mut raw = if self.version == 5 { shape_header_5(body) } else { shape_header(body) };
                     raw.shape.id = id;
+                    if self.version != 5 {
+                        raw.section_order = list_ids(tail);
+                    }
                     raw.shape.kind = match record {
                         GROUP => "Group",
                         GUIDE => "Guide",
@@ -547,6 +586,7 @@ impl Builder {
             GEOMETRY_LIST if raw.geometry_order.len() < MAX_GEOMETRIES => {
                 let index = raw.geometry_order.len() as u32;
                 raw.geometry_order.push(list_ids(tail));
+                raw.geometry_ids.push(id);
                 sheet.section("Geometry", Some(index));
             }
             TRANSFORM => {
@@ -1228,9 +1268,34 @@ fn text_pieces(raw: &mut Raw, version: u8, drawing: &mut Drawing) -> Option<Vec<
     Some(pieces)
 }
 
+/// Number the geometry sections, so far numbered as their records arrived (`ids`), by their places in the shape's list.
+/// A shape whose list does not name every one of them keeps the arrival order.
+fn number_sections(sheet: &mut Sheet, ids: &[u32], order: &[u32]) {
+    let places: Vec<usize> = ids.iter().filter_map(|id| order.iter().position(|listed| listed == id)).collect();
+    if places.len() != ids.len() {
+        return;
+    }
+    let mut ranked = places.clone();
+    ranked.sort_unstable();
+    for section in sheet.sections.iter_mut().filter(|section| section.name == "Geometry") {
+        let place = section.index.and_then(|index| places.get(index as usize));
+        if let Some(rank) = place.and_then(|place| ranked.iter().position(|other| other == place)) {
+            section.index = Some(rank as u32);
+        }
+    }
+    sheet.sections.sort_by_key(|section| if section.name == "Geometry" { section.index } else { None });
+}
+
 fn finish_shape(raw: &mut Raw, version: u8, drawing: &mut Drawing) {
     // Curves first: their rows are addressed by position.
+    let has_master = raw.shape.master.is_some() || raw.shape.master_shape.is_some();
+    // Rows that take their points from the master keep their kind and say nothing about the points.
+    let mut inherited = Vec::new();
     for pending in std::mem::take(&mut raw.pending) {
+        if pending.data == FROM_MASTER && has_master {
+            inherited.push((pending.geometry as u32, pending.row));
+            continue;
+        }
         let formula = raw.shape_data.get(&pending.data).and_then(|data| shape_data_formula(data));
         let section = raw.shape.sheet.sections.iter_mut().find(|s| s.name == "Geometry" && s.index == Some(pending.geometry as u32));
         let row = section.and_then(|s| s.rows.get_mut(pending.row));
@@ -1246,7 +1311,11 @@ fn finish_shape(raw: &mut Raw, version: u8, drawing: &mut Drawing) {
         if section.name != "Geometry" {
             continue;
         }
-        for row in &mut section.rows {
+        let index = section.index;
+        for (at, row) in section.rows.iter_mut().enumerate() {
+            if inherited.iter().any(|&(geometry, row)| Some(geometry) == index && row == at) {
+                continue;
+            }
             let curve = match row.kind.as_deref() {
                 Some("NURBSTo") => !row.cells.iter().any(|c| c.name == "E"),
                 Some("PolylineTo") => !row.cells.iter().any(|c| c.name == "A"),
@@ -1262,6 +1331,7 @@ fn finish_shape(raw: &mut Raw, version: u8, drawing: &mut Drawing) {
             in_order(&mut section.rows, order, |row| row.index.unwrap_or(0));
         }
     }
+    number_sections(&mut raw.shape.sheet, &raw.geometry_ids, &raw.section_order);
     raw.shape.text = text_pieces(raw, version, drawing);
 }
 

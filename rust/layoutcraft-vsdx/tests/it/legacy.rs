@@ -215,6 +215,43 @@ fn stored_connector_glue_becomes_connections_and_formulas() {
     }
 }
 
+#[test]
+fn a_curve_that_takes_its_points_from_the_master_stays_a_curve() {
+    // one more section on the page's shape: a polyline row whose point list reference says "the master's"
+    let mut row = cells(&[2.0, 1.0]);
+    row.extend([0xe9, 0x8b, 0x02, 0, 0, 0xfe, 0xff, 0xff, 0xff, 0, 0]);
+    let mut list = 0u32.to_le_bytes().to_vec();
+    list.extend(4u32.to_le_bytes());
+    list.extend(2u32.to_le_bytes());
+    let section = [record(0x6c, 3, &list, 0), record(0xc1, 2, &row, 0)].concat();
+    let (package, notes) = converted(&binary_with(11, &section));
+    let page = package.text("visio/pages/page1.xml").unwrap();
+    assert!(page.contains("T='PolylineTo'"), "{page}");
+    assert!(!notes.iter().any(|note| note.contains("straight line")), "{notes:?}");
+}
+
+#[test]
+fn outline_sections_are_numbered_in_the_order_the_shape_lists_them() {
+    // a shape record that lists its two geometry list records (ids 7 and 8) the other way round
+    let mut data = vec![0xffu8; 54];
+    for (at, word) in [(0, 46u32), (4, 8), (10, 0)] {
+        data[at..at + 4].copy_from_slice(&word.to_le_bytes());
+    }
+    data.extend([8u32, 7].iter().flat_map(|id| id.to_le_bytes()));
+    let section = |id: u32, x: f64| {
+        let mut list = 0u32.to_le_bytes().to_vec();
+        list.extend(4u32.to_le_bytes());
+        list.extend(1u32.to_le_bytes());
+        [record(0x6c, id, &list, 0), record(0x8a, 1, &cells(&[x, 0.0]), 0)].concat()
+    };
+    let more = [record(0x48, 2, &data, 0), section(7, 0.25), section(8, 0.75)].concat();
+    let (package, _) = converted(&binary_with(11, &more));
+    let page = package.text("visio/pages/page1.xml").unwrap();
+    let shape = &page[page.find("Shape ID='2'").unwrap()..];
+    let (first, second) = (shape.find("V='0.75'").unwrap(), shape.find("V='0.25'").unwrap());
+    assert!(first < second && shape[..first].contains("IX='0'"), "{shape}");
+}
+
 /// A stencil whose master shape is stored as a tree of streams: the shape's own stream holds its record and points to one
 /// stream for its transform and one for its geometry list, which points to a stream per row.
 fn stencil_with_a_tree_shape() -> Vec<u8> {
@@ -283,6 +320,14 @@ fn a_tree_shape_whose_record_list_is_not_marked_as_pointers_keeps_its_size() {
     assert!(master.contains("N='Width' V='2'") && master.contains("N='PinY' V='5'"), "{master}");
 }
 
+/// A version 5 pointer stream: a header of `start` bytes that ends with the number of 16-byte places, then the places.
+fn pointers_5(start: usize, places: &[Vec<u8>]) -> Vec<u8> {
+    let mut data = vec![0u8; start];
+    data[start - 2..].copy_from_slice(&(places.len() as u16).to_le_bytes());
+    data.extend(places.concat());
+    data
+}
+
 /// A version 5 drawing: 16-byte pointers, record headers of 12 bytes and records that hold others behind a directory.
 fn binary_5() -> Vec<u8> {
     fn record_5(kind: u16, id: u16, data: &[u8]) -> Vec<u8> {
@@ -325,11 +370,10 @@ fn binary_5() -> Vec<u8> {
     let order = holder(0x65, &[(0x83, [2u16.to_le_bytes(), 0x48u16.to_le_bytes()].concat()), (0x83, [1u16.to_le_bytes(), 0x48u16.to_le_bytes()].concat())]);
     let page = [record_5(0x46, 0, &[0xff; 32]), page_properties, order, shape_5(1, 2.0), shape_5(2, 6.0)].concat();
     let page = short(&document.stream(0x15, 0xd0, &page, true));
-    let mut pages = vec![0u8; 0x10];
-    pages.extend(page);
+    let pages = pointers_5(0x10, &[page]);
     let pages = short(&document.stream(0x27, 0x50, &pages, true));
-    let mut trailer = vec![0u8; 0x88];
-    trailer.extend(pages);
+    // an empty place between the pointers
+    let trailer = pointers_5(0x88, &[vec![0; 16], pages]);
     let trailer = short(&document.stream(0x14, 0x50, &trailer, true));
     document.bytes[0x24..0x24 + 16].copy_from_slice(&trailer);
     compound(document.bytes)
@@ -345,6 +389,38 @@ fn a_version_5_drawing_keeps_its_page_shapes_outlines_and_stacking_order() {
     assert!(page.find("<Shape ID='2'").unwrap() < page.find("<Shape ID='1'").unwrap(), "{page}");
     let document = import_document(&package).unwrap();
     assert_eq!(document.pages[0].shapes.len(), 2);
+}
+
+#[test]
+fn a_version_5_master_is_called_by_its_name() {
+    let mut document = Document { bytes: vec![0; 0x40] };
+    document.bytes[..20].copy_from_slice(b"Visio (TM) Drawing\r\n");
+    document.bytes[0x1a] = 5;
+    let short = |pointer: Vec<u8>| [&pointer[0..2], &pointer[16..18], &pointer[4..8], &pointer[8..16]].concat();
+    // three places: a name, a free place, the name the master uses
+    // a compressed stream starts with four bytes that are not part of the content
+    let mut names: Vec<u8> = [[0u8; 4], 3u32.to_le_bytes()].concat();
+    names.extend(b"\x01\x00Page-1\x00\x00\x00\x00");
+    names.extend([0, 0, b'F', b'W']);
+    names.extend(b"\x01\x00Router\x00\x00\x00\x00");
+    let names = short(document.stream(0x32, 0x40, &names, true));
+    // one pair: name number 2 belongs to element 0
+    let pairs: Vec<u8> = [0u16, 0, 1, 2, 0].iter().flat_map(|word| word.to_le_bytes()).collect();
+    let pairs = short(document.stream(0xc9, 0x40, &pairs, true));
+    let mut header = vec![0xffu8; 32];
+    header[2..4].copy_from_slice(&0u16.to_le_bytes());
+    let shape: Vec<u8> = [&0x48u16.to_le_bytes()[..], &1u16.to_le_bytes(), &[0, 0x54, 0, 0], &32u32.to_le_bytes(), &header].concat();
+    let shape = short(document.stream(0x48, 0xd0, &shape, true));
+    let master = pointers_5(0x3c, &[shape]);
+    let master = short(document.stream(0x1e, 0x50, &master, true));
+    let stencils = pointers_5(0x24, &[master, pairs]);
+    let stencils = short(document.stream(0x1d, 0x50, &stencils, true));
+    let trailer = pointers_5(0x88, &[stencils, vec![0; 16], names]);
+    let trailer = short(document.stream(0x14, 0x50, &trailer, true));
+    document.bytes[0x24..0x24 + 16].copy_from_slice(&trailer);
+    let (package, _) = converted(&compound(document.bytes));
+    let masters = package.text("visio/masters/masters.xml").unwrap();
+    assert!(masters.contains("Router"), "{masters}");
 }
 
 #[test]

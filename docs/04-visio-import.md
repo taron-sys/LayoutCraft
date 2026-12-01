@@ -124,6 +124,17 @@ A line shape (one with begin and end points) may have a zero width, or a negativ
 down; Visio draws it (measured 2026-11-30 through automation on stencil masters of third-party samples: a box 0 x 5.2
 and boxes of negative height, each with geometry). It is drawn with the same points and a positive box.
 Where its straight lines leave the box (a cable bracket on a box of zero width), `Rounding` rounds the line's own corners.
+A group with begin and end points and a negative height (a connector-like group that runs down) is drawn too, with its
+members where they were (checked 2026-12-01 on third-party samples). One with a negative width, or whose master
+holds members of negative size, is still left out.
+
+A container is drawn member by member. An instance that writes no members of its own (a stencil's preview, a master
+just dropped) is drawn from the master's members instead, as Visio shows it (checked 2026-12-01 on two third-party
+sample containers).
+
+A shape written `Del='1'` (its ID is 4294967295), on the page or in a group, was deleted from the instance: neither it
+nor the master shape it names is drawn, with what that holds. Checked 2026-11-30 against Visio's export of a test drawing
+with such members.
 
 A shape or group with **no Geometry section** (none of its own and none from a master) paints no fill and no line, whatever
 its cells say; its text and its member shapes still draw, and a picture is its own content. Measured 2026-11-27 in Visio

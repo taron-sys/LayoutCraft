@@ -142,7 +142,12 @@ pub fn body_parts(
     let large = instance_w * DPI * instance_h * DPI > 60000.0;
     let mut parts = Vec::new();
     let mut texts = Vec::new();
+    let taken_out = deleted_master_shapes(node);
     for child in &node.master_children {
+        // What the instance deleted is not drawn, nor is anything the master holds inside it.
+        if is_taken_out(node, &child.id, &taken_out) {
+            continue;
+        }
         let parts_before = parts.len();
         // Visio leaves shapes with NonPrinting set out of its image export (the CHART bar graph's
         // dotted unit-bar guide).
@@ -1472,6 +1477,32 @@ fn part_source(
         page_shape_id: page_child.map(|page| page.id.clone()),
         role: role.to_string(),
     })
+}
+
+/// The master shapes this instance deleted, at any depth.
+fn deleted_master_shapes(node: &ResolvedShape) -> Vec<&str> {
+    let mut found = Vec::new();
+    let mut pending: Vec<&ResolvedShape> = node.children.iter().collect();
+    while let Some(child) = pending.pop() {
+        if child.id == crate::shapes::DELETED_MEMBER {
+            found.extend(child.master_shape_id.as_deref());
+        }
+        pending.extend(child.children.iter());
+    }
+    found
+}
+
+/// Whether the master shape `id`, or one that holds it, is among the deleted ones.
+fn is_taken_out(node: &ResolvedShape, id: &str, taken_out: &[&str]) -> bool {
+    let mut current = Some(id.to_string());
+    for _ in 0..32 {
+        let Some(id) = current else { return false };
+        if taken_out.contains(&id.as_str()) {
+            return true;
+        }
+        current = node.master_children.iter().find(|child| child.id == id).and_then(|child| child.parent.clone());
+    }
+    false
 }
 
 fn page_child_for<'a>(node: &'a ResolvedShape, master_shape_id: &str) -> Option<&'a ResolvedShape> {
