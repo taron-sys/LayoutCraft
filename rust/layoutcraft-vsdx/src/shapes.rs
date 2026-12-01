@@ -124,6 +124,9 @@ pub struct MasterCatalog {
     pub masters: BTreeMap<String, Master>,
 }
 
+/// The ID a shape carries once an instance has deleted it from its master (it is written `Del='1'`).
+pub(crate) const DELETED_MEMBER: &str = "4294967295";
+
 #[derive(Debug, Clone, Default, PartialEq)]
 pub struct ResolvedShape {
     pub id: String,

@@ -129,6 +129,10 @@ A container is drawn member by member. An instance that writes no members of its
 just dropped) is drawn from the master's members instead, as Visio shows it (checked 2026-12-01 on two third-party
 sample containers).
 
+A shape written `Del='1'` (its ID is 4294967295), on the page or in a group, was deleted from the instance: neither it
+nor the master shape it names is drawn, with what that holds. Checked 2026-11-30 against Visio's export of a test drawing
+with such members.
+
 A shape or group with **no Geometry section** (none of its own and none from a master) paints no fill and no line, whatever
 its cells say; its text and its member shapes still draw, and a picture is its own content. Measured 2026-11-27 in Visio
 16.0 through automation: rectangles whose section was deleted, and a group, drawn for the purpose, exported to PNG with no

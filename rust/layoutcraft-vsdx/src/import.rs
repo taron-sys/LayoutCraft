@@ -1059,6 +1059,11 @@ fn flatten_node(
     container: Option<&ResolvedShape>,
     include_inherited: bool,
 ) {
+    // A shape written `Del='1'` (with the ID -1) is one the instance took out of its master: it is not drawn, with
+    // whatever it holds (docs/04).
+    if node.id == crate::shapes::DELETED_MEMBER {
+        return;
+    }
     // Ruler guides are page furniture (see `collect_guides`), not shapes.
     if node.shape_type.as_deref() == Some("Guide") {
         return;
@@ -1102,10 +1107,6 @@ fn flatten_node(
             container
         };
         for child in &node.children {
-            // A member written `Del='1'` (with the ID -1) is one the instance took out of its master.
-            if made_beside_a_guide(node) && child.id == "4294967295" {
-                continue;
-            }
             // The body drawn above already holds the master's own sub-shapes; only members that
             // are not part of the master (real container contents) are flattened on top.
             if drew_body && child.master_shape_id.is_some() && !has_foreign(child) {
