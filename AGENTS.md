@@ -109,6 +109,11 @@ Conventions:
 - Page coordinates are inches with y up; the scene is pixels at 96 per inch with y down. Shape rotation in the model is degrees, clockwise.
 - The Cargo workspace is built offline on the maintainers' machines (`cargo ... --offline`); a new dependency MUST be vendored or already in
   the registry cache before it is used.
+- Keep `rust/target` small. Every full test build adds to `target/debug` (it reached 243 GB over a few days of slices). Check its size
+  (`du -sh rust/target/debug`, slow on Windows: start it in the background) after each full run of the checks, and run
+  `cargo clean --profile dev` from `rust/` when it is over 30 GB, and always before handing the work to another machine or session.
+  The next full build then takes about half an hour. `CARGO_PROFILE_TEST_DEBUG=0` for local test runs keeps the output smaller and
+  compiles faster. Never commit or copy `rust/target`.
 - `cargo xtask notices` lists the crates of the Windows build (`LC_TARGET`, default `x86_64-pc-windows-gnu`) and runs `cargo +stable-x86_64-pc-windows-gnu`, the
   maintainers' Windows setup, unless `CARGO_TOOLCHAIN` says otherwise: set `CARGO_TOOLCHAIN=` (empty) to use the default toolchain, as CI does.
 - Notes for each larger change go into `docs/` (the numbered files); keep the existing numbering.
