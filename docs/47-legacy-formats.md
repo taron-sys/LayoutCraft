@@ -81,6 +81,13 @@ third-party reader was opened or copied during the work.** The positions used we
   sections), and rows only the master has are never listed. The reader therefore marks those rows deleted in sections that begin with
   a start row.
 
+Two rules of versions 6 and 11, checked 2026-12-01 on a map sample against the page Visio draws:
+
+* a shape's geometry sections are numbered by the order its shape record lists their record ids in (a 4-byte list header
+  length, a 4-byte list length, then the list after the header), not by the order the records arrive; an instance takes
+  values from the master's section of the same number;
+* a polyline or NURBS row whose point list reference is `0xFFFFFFFE` takes the points from the master's row.
+
 Not verified against Visio itself (AGENTS.md rule 26): no COM probe was run. Instance geometry sections are paired with the master's by
 position; where the files' section ids differ from the master's, position agreed with the row types in about 97 % of rows.
 

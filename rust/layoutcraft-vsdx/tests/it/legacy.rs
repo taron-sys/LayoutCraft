@@ -215,6 +215,43 @@ fn stored_connector_glue_becomes_connections_and_formulas() {
     }
 }
 
+#[test]
+fn a_curve_that_takes_its_points_from_the_master_stays_a_curve() {
+    // one more section on the page's shape: a polyline row whose point list reference says "the master's"
+    let mut row = cells(&[2.0, 1.0]);
+    row.extend([0xe9, 0x8b, 0x02, 0, 0, 0xfe, 0xff, 0xff, 0xff, 0, 0]);
+    let mut list = 0u32.to_le_bytes().to_vec();
+    list.extend(4u32.to_le_bytes());
+    list.extend(2u32.to_le_bytes());
+    let section = [record(0x6c, 3, &list, 0), record(0xc1, 2, &row, 0)].concat();
+    let (package, notes) = converted(&binary_with(11, &section));
+    let page = package.text("visio/pages/page1.xml").unwrap();
+    assert!(page.contains("T='PolylineTo'"), "{page}");
+    assert!(!notes.iter().any(|note| note.contains("straight line")), "{notes:?}");
+}
+
+#[test]
+fn outline_sections_are_numbered_in_the_order_the_shape_lists_them() {
+    // a shape record that lists its two geometry list records (ids 7 and 8) the other way round
+    let mut data = vec![0xffu8; 54];
+    for (at, word) in [(0, 46u32), (4, 8), (10, 0)] {
+        data[at..at + 4].copy_from_slice(&word.to_le_bytes());
+    }
+    data.extend([8u32, 7].iter().flat_map(|id| id.to_le_bytes()));
+    let section = |id: u32, x: f64| {
+        let mut list = 0u32.to_le_bytes().to_vec();
+        list.extend(4u32.to_le_bytes());
+        list.extend(1u32.to_le_bytes());
+        [record(0x6c, id, &list, 0), record(0x8a, 1, &cells(&[x, 0.0]), 0)].concat()
+    };
+    let more = [record(0x48, 2, &data, 0), section(7, 0.25), section(8, 0.75)].concat();
+    let (package, _) = converted(&binary_with(11, &more));
+    let page = package.text("visio/pages/page1.xml").unwrap();
+    let shape = &page[page.find("Shape ID='2'").unwrap()..];
+    let (first, second) = (shape.find("V='0.75'").unwrap(), shape.find("V='0.25'").unwrap());
+    assert!(first < second && shape[..first].contains("IX='0'"), "{shape}");
+}
+
 /// A stencil whose master shape is stored as a tree of streams: the shape's own stream holds its record and points to one
 /// stream for its transform and one for its geometry list, which points to a stream per row.
 fn stencil_with_a_tree_shape() -> Vec<u8> {
