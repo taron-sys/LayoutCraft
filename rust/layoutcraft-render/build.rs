@@ -14,8 +14,9 @@ fn main() {
     if metrics.is_file() && std::env::var("LAYOUTCRAFT_PUBLIC_BUILD").as_deref() != Ok("1") {
         println!("cargo:rustc-cfg=private_font_metrics");
     }
-    // the LayoutCraft folder: its modification time changes when `test` appears or disappears (a missing path would rebuild every time)
-    println!("cargo:rerun-if-changed=../..");
+    // Only the corpus itself: watching the folder above would include rust/target, and every build would count as a change.
+    // While the corpus is absent the script runs on every build, so that adding it is noticed.
+    println!("cargo:rerun-if-changed=../../test/corpus");
     if manifest.join("../../test/corpus").is_dir() {
         println!("cargo:rustc-cfg=private_fixtures");
     }

@@ -12,6 +12,8 @@
 
 ## How the tests cope
 - Each crate with fixture tests (`layoutcraft-vsdx`, `-render`, `-engine`, `-model`, `-mcp`) has a `build.rs` that sets `cfg(private_fixtures)` when `../../test/corpus` exists. Integration test files that read fixtures start with `#![cfg(private_fixtures)]`, embedded tests that read fixtures carry `#[cfg(private_fixtures)]`.
+  The build scripts watch `test/corpus` only (not the folder above it, which holds the build output): while the corpus is
+  present, unchanged crates are not rebuilt; while it is absent the scripts run on every build, so adding it is noticed.
 - A public clone has no `test/`: `cargo test --workspace` runs only the tests that need no fixture and is green. With the private corpus in place everything runs as before (the gate, conformance, the oracles).
 - Run the public check with `test/` and `examples/` moved away.
 - `layoutcraft-engine/tests/incremental_import.rs` walks `test/` and `examples/` with their subfolders. A normal run edits 45 of
