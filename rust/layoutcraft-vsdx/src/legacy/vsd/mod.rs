@@ -1,4 +1,4 @@
-//! The binary drawing format (versions 6 and 11): the tree of streams inside the `VisioDocument` stream.
+//! The binary drawing format (versions 5, 6 and 11): the tree of streams inside the `VisioDocument` stream.
 //!
 //! Microsoft publishes no specification of it. The layout used here was checked byte by byte against sample files, against the same
 //! drawings saved as XML, and by comparing rendered pages; `docs/47-legacy-formats.md` records what is known and what is not.
@@ -69,6 +69,17 @@ impl Pointer {
     }
 
     const SIZE: usize = 18;
+    /// Version 5: `type, format, address, offset, length`, the first two as 16-bit numbers.
+    const SIZE_5: usize = 16;
+
+    fn read_5(data: &[u8], at: usize) -> Option<Pointer> {
+        let mut r = records::Reader::at(data, at);
+        let kind = r.u16()? as u32;
+        let format = r.u16()?;
+        r.skip(4);
+        let offset = r.u32()? as usize;
+        Some(Pointer { kind, offset, length: r.u32()? as usize, format })
+    }
 
     /// `type, address, offset, length, format`.
     fn read(data: &[u8], at: usize) -> Option<Pointer> {
@@ -118,6 +129,7 @@ fn expand(data: &[u8], limit: usize) -> Option<Vec<u8>> {
 
 struct Walker<'a> {
     document: &'a [u8],
+    version: u8,
     expanded: usize,
     streams: usize,
     seen: HashSet<usize>,
@@ -184,7 +196,7 @@ impl Walker<'_> {
             if !self.seen.insert(pointer.offset) {
                 return Ok(());
             }
-            let mut children = self.pointers(data, shift);
+            let mut children = self.pointers(data, shift, pointer.kind);
             if pointer.kind == TRAILER {
                 // The colour table, the fonts and the names are needed while the pages are read.
                 children.sort_by_key(|(_, child)| !matches!(child.kind, COLORS | FONT_LIST_OLD | FONT_LIST | NAME_LIST));
@@ -196,6 +208,28 @@ impl Walker<'_> {
         Ok(())
     }
 
+    /// Version 5: the pointers follow a header whose length depends on what the stream is, up to the first empty one.
+    fn pointers_5(&self, data: &[u8], shift: usize, kind: u32) -> Vec<(u32, Pointer)> {
+        // Offsets as seen in compressed streams, which start with four bytes of their own.
+        let start: usize = match kind {
+            TRAILER => 0x88,
+            STENCILS => 0x24,
+            PAGES => 0x10,
+            MASTER => 0x3c,
+            kind if SHAPE_KINDS.contains(&kind) => 0x24,
+            _ => return Vec::new(),
+        };
+        let start = (start + shift).saturating_sub(4);
+        (0..data.len().saturating_sub(start) / Pointer::SIZE_5)
+            .map_while(|i| {
+                let pointer = Pointer::read_5(data, start + i * Pointer::SIZE_5)?;
+                let inside = pointer.offset.checked_add(pointer.length).is_some_and(|end| end <= self.document.len());
+                (pointer.kind != 0 && inside).then_some((i as u32, pointer))
+            })
+            .filter(|(_, pointer)| pointer.length > 0)
+            .collect()
+    }
+
     /// A shape stored as a tree of streams instead of a run of records (seen in stencils): the stream holds the shape's
     /// record and points to one stream for each further record or list of records.
     fn shape_tree(&mut self, pointer: Pointer, data: &[u8], index: u32, scope: Scope, depth: usize) -> Result<()> {
@@ -204,7 +238,7 @@ impl Walker<'_> {
         }
         let shift = if pointer.compressed() { 4 } else { 0 };
         let Some(shape) = self.builder.open_shape(scope, pointer.kind, index, data.get(shift..).unwrap_or_default()) else { return Ok(()) };
-        for (index, child) in self.pointers(data, shift) {
+        for (index, child) in self.pointers(data, shift, pointer.kind) {
             self.shape_part(child, index, scope, shape, depth + 1)?;
         }
         Ok(())
@@ -219,13 +253,13 @@ impl Walker<'_> {
         let shift = if pointer.compressed() { 4 } else { 0 };
         if pointer.holds_chunks() {
             self.builder.shape_chunks(scope, shape, index, &data);
-        } else if pointer.holds_pointers() || SHAPE_LISTS.contains(&pointer.kind) {
+        } else if pointer.holds_pointers() || (self.version > 5 && SHAPE_LISTS.contains(&pointer.kind)) {
             // The list's own record comes first (a geometry list starts a section); its order is that of the pointers.
             if !self.seen.insert(pointer.offset) {
                 return Ok(());
             }
             self.builder.shape_record(scope, shape, pointer.kind, index, &[]);
-            for (index, child) in self.pointers(&data, shift) {
+            for (index, child) in self.pointers(&data, shift, pointer.kind) {
                 self.shape_part(child, index, scope, shape, depth + 1)?;
             }
         } else {
@@ -236,7 +270,10 @@ impl Walker<'_> {
 
     /// The pointers of a pointer stream with their index, in the order the file wants them read: at the offset the stream starts with,
     /// `order count, pointer count, 4 bytes, the pointers, the order`.
-    fn pointers(&mut self, data: &[u8], shift: usize) -> Vec<(u32, Pointer)> {
+    fn pointers(&mut self, data: &[u8], shift: usize, kind: u32) -> Vec<(u32, Pointer)> {
+        if self.version == 5 {
+            return self.pointers_5(data, shift, kind);
+        }
         let at = records::Reader::at(data, shift).u32().and_then(|offset| (offset as usize).checked_add(shift)?.checked_sub(4));
         let Some(at) = at else { return Vec::new() };
         let mut r = records::Reader::at(data, at);
@@ -274,14 +311,15 @@ pub(super) fn read(bytes: &[u8]) -> Result<Drawing> {
         return Err(Error("the VisioDocument stream has no drawing header".to_string()));
     }
     let version = *document.get(HEADER_VERSION).ok_or_else(|| Error("the drawing header is cut short".to_string()))?;
-    if !matches!(version, 6 | 11) {
+    if !matches!(version, 5 | 6 | 11) {
         return Err(Error(format!(
-            "this binary drawing has file version {version} ({}); only versions 6 (Visio 2000-2002) and 11 (Visio 2003-2010) can be read",
-            if version < 6 { "Visio 5 or older" } else { "unknown" }
+            "this binary drawing has file version {version} ({}); only versions 5 (Visio 5), 6 (Visio 2000-2002) and 11 (Visio 2003-2010) can be read",
+            if version < 5 { "Visio 4 or older" } else { "unknown" }
         )));
     }
-    let trailer = Pointer::read(&document, HEADER_TRAILER_POINTER).ok_or_else(|| Error("the drawing header is cut short".to_string()))?;
-    let mut walker = Walker { document: &document, expanded: 0, streams: 0, seen: HashSet::new(), builder: Builder::new(version) };
+    let read_pointer = if version == 5 { Pointer::read_5 } else { Pointer::read };
+    let trailer = read_pointer(&document, HEADER_TRAILER_POINTER).ok_or_else(|| Error("the drawing header is cut short".to_string()))?;
+    let mut walker = Walker { document: &document, version, expanded: 0, streams: 0, seen: HashSet::new(), builder: Builder::new(version) };
     walker.visit(Pointer { kind: TRAILER, ..trailer }, 0, Scope::Document, 0)?;
     let mut builder = walker.builder;
     if cfb::stream(bytes, "_VBA_PROJECT").is_ok() || cfb::stream(bytes, "dir").is_ok() {
@@ -290,7 +328,12 @@ pub(super) fn read(bytes: &[u8]) -> Result<Drawing> {
     // Always true of this format, as far as it is read here.
     builder.drawing.note("formulas are not read: shapes keep their saved form, resizing scales them plainly, and behaviour that formulas gave them is gone");
     builder.drawing.note("connectors are glued only where the connector itself stores the link: a link that comes from its master is not restored");
-    Ok(builder.finish())
+    let drawing = builder.finish();
+    // what this version holds that is not understood would otherwise end as "nothing could be read" without saying why
+    if version == 5 && drawing.pages.is_empty() && drawing.masters.is_empty() {
+        return Err(Error("no pages or shapes could be read from this binary drawing of file version 5 (Visio 5)".to_string()));
+    }
+    Ok(drawing)
 }
 
 #[cfg(test)]

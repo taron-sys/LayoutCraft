@@ -13,6 +13,11 @@ const MAX_CONTAINERS: usize = 4_000;
 
 // Record types.
 const FOREIGN_DATA: u32 = 0x0c;
+/// Version 5: records that hold other records, found through a directory at their end.
+const PROPERTIES_5: u32 = 0x68;
+const SCRATCH_5: u32 = 0x6d;
+const CONNECTIONS_5: u32 = 0x71;
+const FONT_5: u32 = 0x19;
 const OLE_LIST: u32 = 0x0d;
 const TEXT: u32 = 0x0e;
 const PAGE: u32 = 0x15;
@@ -161,17 +166,22 @@ fn hex(r: u8, g: u8, b: u8) -> String {
     format!("#{r:02x}{g:02x}{b:02x}")
 }
 
+/// Whether a number can be a cell's value; anything larger is bytes of something else.
+fn plausible(value: f64) -> bool {
+    value.abs() < 1e12
+}
+
 /// Cells that follow one another as unit and value pairs.
 fn cells(sheet: &mut Sheet, r: &mut Reader, names: &[&str]) {
     for name in names {
-        let Some((_, value)) = r.cell() else { return };
+        let Some((_, value)) = r.cell().filter(|(_, value)| plausible(*value)) else { return };
         sheet.number(name, value);
     }
 }
 
 fn row_cells(row: &mut Row, r: &mut Reader, names: &[&str]) {
     for name in names {
-        let Some((_, value)) = r.cell() else { return };
+        let Some((_, value)) = r.cell().filter(|(_, value)| plausible(*value)) else { return };
         row.number(name, value);
     }
 }
@@ -212,8 +222,10 @@ impl Builder {
     }
 
     pub fn colors(&mut self, blob: &[u8]) {
-        let count = blob.get(2).copied().unwrap_or(0) as usize;
-        let mut r = Reader::at(blob, 4);
+        // version 5 keeps the count and the first colour one byte further on
+        let (count_at, from) = if self.version == 5 { (3, 5) } else { (2, 4) };
+        let count = blob.get(count_at).copied().unwrap_or(0) as usize;
+        let mut r = Reader::at(blob, from);
         self.palette = (0..count).filter_map(|_| r.bytes::<4>()).collect();
     }
 
@@ -300,7 +312,81 @@ impl Builder {
         self.chunks(scope, Target::Shape(shape), index, data);
     }
 
+    /// Version 5: `type, id (all ones for none), 2 bytes, level, length`, the data, the next record.
+    fn chunks_5(&mut self, scope: Scope, mut target: Target, index: u32, data: &[u8]) {
+        const HEADER: usize = 12;
+        let mut at = 0usize;
+        loop {
+            while data.get(at) == Some(&0) {
+                at += 1;
+            }
+            let mut r = Reader::at(data, at);
+            let header = (|| Some((r.u16()?, r.u16()?, r.u32()?, r.u32()?)))();
+            let Some((record, id, _, length)) = header else { break };
+            let start = at + HEADER;
+            let end = start.saturating_add(length as usize);
+            let Some(body) = data.get(start..end) else {
+                self.drawing.note("a damaged record ended a part of the drawing early");
+                break;
+            };
+            let id = if id == u16::MAX { index } else { id as u32 };
+            self.record(scope, &mut target, record as u32, id, body, &[]);
+            at = end;
+        }
+        if let Target::Shape(shape) = target {
+            self.last = (scope, shape);
+        }
+    }
+
+    /// The records a version 5 container holds: its last four bytes are their number and where the list of
+    /// `type, offset` pairs starts; the list ends right before them.
+    fn container_5(&mut self, scope: Scope, target: &mut Target, record: u32, id: u32, body: &[u8]) {
+        let Some(end) = body.len().checked_sub(4) else { return };
+        let count = Reader::at(body, end).u16().unwrap_or(0) as usize;
+        let Some(directory) = end.checked_sub(4 * count) else { return };
+        let mut entries: Vec<(usize, u32)> = (0..count)
+            .filter_map(|i| {
+                let mut r = Reader::at(body, directory + 4 * i);
+                let kind = r.u16()? as u32;
+                let offset = r.u16()? as usize;
+                // shape data of this version is laid out differently and is not read
+                let known = !matches!(kind, PROPERTIES_5 | SCRATCH_5 | CONNECTIONS_5 | GEOMETRY_LIST | CHARACTER_LIST | PARAGRAPH_LIST | PROPERTY | SHAPE_DATA);
+                (offset < directory && known).then_some((offset, kind))
+            })
+            .collect();
+        entries.sort_unstable();
+        if record == GEOMETRY_LIST {
+            self.record_one(scope, target, record, id, &[], &[]);
+        }
+        let mut row = 0;
+        for (at, &(offset, kind)) in entries.iter().enumerate() {
+            let next = entries.get(at + 1).map_or(directory, |&(offset, _)| offset);
+            let mut part = body.get(offset..next).unwrap_or_default();
+            // A record that starts with cells can have in front of it the zero or length bytes that close what comes
+            // before; a cell starts with its unit byte, which is never that small. The others start with flags or numbers.
+            if !matches!(kind, FILL | GEOMETRY | CHARACTER | PARAGRAPH | SHAPE_ID | FOREIGN_DATA) {
+                let skip = part.iter().take(4).take_while(|&&byte| byte < 0x20).count();
+                part = &part[skip..];
+            } else if matches!(kind, FILL | CHARACTER | PARAGRAPH) && body.get(..offset).is_some_and(|before| before.ends_with(&[0xfe])) {
+                // after a record that ends in a formula, this one starts with the two zero bytes that close the formulas
+                part = part.strip_prefix(&[0, 0]).unwrap_or(part);
+            }
+            let ident = if record == GEOMETRY_LIST && kind != GEOMETRY {
+                row += 1;
+                row
+            } else if matches!(record, CONNECTIONS_5 | CHARACTER_LIST | PARAGRAPH_LIST | SHAPE_LIST) {
+                at as u32
+            } else {
+                id
+            };
+            self.record_one(scope, target, kind, ident, part, &[]);
+        }
+    }
+
     fn chunks(&mut self, scope: Scope, mut target: Target, index: u32, data: &[u8]) {
+        if self.version == 5 {
+            return self.chunks_5(scope, target, index, data);
+        }
         const HEADER: usize = 19;
         let mut at = 0usize;
         loop {
@@ -339,6 +425,19 @@ impl Builder {
     }
 
     fn record(&mut self, scope: Scope, target: &mut Target, record: u32, id: u32, body: &[u8], tail: &[u8]) {
+        if self.version == 5 {
+            match record {
+                PROPERTIES_5 | SCRATCH_5 | CONNECTIONS_5 | GEOMETRY_LIST | CHARACTER_LIST | PARAGRAPH_LIST | SHAPE_LIST => return self.container_5(scope, target, record, id, body),
+                FONT_5 => return self.old_font(id, body),
+                // shape data of this version is laid out differently and is not read
+                PROPERTY | SHAPE_DATA => return,
+                _ => {}
+            }
+        }
+        self.record_one(scope, target, record, id, body, tail);
+    }
+
+    fn record_one(&mut self, scope: Scope, target: &mut Target, record: u32, id: u32, body: &[u8], tail: &[u8]) {
         let list = match scope {
             Scope::Page(key) => Some((&mut self.pages, key)),
             Scope::Master(key) => Some((&mut self.masters, key)),
@@ -367,7 +466,7 @@ impl Builder {
                         return;
                     }
                     self.shapes += 1;
-                    let mut raw = shape_header(body);
+                    let mut raw = if self.version == 5 { shape_header_5(body) } else { shape_header(body) };
                     raw.shape.id = id;
                     raw.shape.kind = match record {
                         GROUP => "Group",
@@ -427,6 +526,15 @@ impl Builder {
         let mut r = Reader::at(body, 0);
         let sheet = &mut raw.shape.sheet;
         match record {
+            // version 5 lists the shapes in their stacking order, each with a 16-bit id
+            SHAPE_ID if version == 5 => {
+                if let Some(child) = r.u16() {
+                    if raw.child_order.len() < MAX_ROWS {
+                        raw.children.insert(id, child as u32);
+                        raw.child_order.push(id);
+                    }
+                }
+            }
             SHAPE_ID => {
                 if let Some(child) = r.u32() {
                     raw.children.insert(id, child);
@@ -465,14 +573,17 @@ impl Builder {
                     sheet.number("VerticalAlign", align as f64);
                 }
                 // The background is stored as colour index plus one, 0 meaning none; version 11 stores the colour itself next to it.
-                if let (Some(index), Some(rgba)) = (r.u8(), r.bytes::<4>()) {
+                let background = if version == 5 { r.u8().map(|index| (index, [0; 4])) } else { r.u8().zip(r.bytes::<4>()) };
+                if let Some((index, rgba)) = background {
                     if index != 0 && index != 0xff {
                         let (color, transparency) = self.color(index - 1, rgba);
                         sheet.set("TextBkgnd", color);
                         sheet.number("TextBkgndTrans", transparency);
                     }
                 }
-                cells(sheet, &mut r, &["DefaultTabStop"]);
+                if version != 5 {
+                    cells(sheet, &mut r, &["DefaultTabStop"]);
+                }
             }
             GEOMETRY => {
                 if let (Some(flags), Some(section)) = (r.u8(), sheet.sections.iter_mut().rev().find(|s| s.name == "Geometry")) {
@@ -485,14 +596,15 @@ impl Builder {
             MOVE_TO | LINE_TO | ARC_TO | INFINITE_LINE | ELLIPSE | ELLIPTICAL_ARC | SPLINE_START | SPLINE_KNOT | POLYLINE_TO | NURBS_TO => geometry_row(raw, record, id, body),
             CONNECTION_POINT => {
                 let mut row = Row { index: Some(id), ..Row::default() };
-                row_cells(&mut row, &mut r, &["X", "Y", "DirX", "DirY"]);
+                let names: &[&str] = if version == 5 { &["X", "Y"] } else { &["X", "Y", "DirX", "DirY"] };
+                row_cells(&mut row, &mut r, names);
                 let section = sheet.section("Connection", None);
                 if section.rows.len() < MAX_ROWS {
                     section.rows.push(row);
                 }
             }
             CHARACTER => self.character(raw, id, body),
-            PARAGRAPH => paragraph(raw, id, body),
+            PARAGRAPH => paragraph(raw, id, body, version),
             TEXT => raw.text = Some(body.get(8..).unwrap_or_default().to_vec()),
             NAME => {
                 raw.names.insert(id, zero_terminated(body, version));
@@ -543,9 +655,19 @@ impl Builder {
         }
     }
 
+    /// Version 5 stores a colour as its number in the colour table.
+    fn read_any_color(&self, r: &mut Reader) -> Option<(u8, String, f64)> {
+        if self.version == 5 {
+            let index = r.u8()?;
+            let (color, _) = self.color(index, [0; 4]);
+            return Some((index, color, 0.0));
+        }
+        self.read_color(r)
+    }
+
     fn line(&self, sheet: &mut Sheet, r: &mut Reader) {
         cells(sheet, r, &["LineWeight"]);
-        let Some((_, color, transparency)) = self.read_color(r) else { return };
+        let Some((_, color, transparency)) = self.read_any_color(r) else { return };
         sheet.set("LineColor", color);
         sheet.number("LineColorTrans", transparency);
         let Some(pattern) = r.u8() else { return };
@@ -560,14 +682,14 @@ impl Builder {
 
     fn fill(&self, sheet: &mut Sheet, r: &mut Reader) {
         for (color_cell, transparency_cell) in [("FillForegnd", "FillForegndTrans"), ("FillBkgnd", "FillBkgndTrans")] {
-            let Some((_, color, transparency)) = self.read_color(r) else { return };
+            let Some((_, color, transparency)) = self.read_any_color(r) else { return };
             sheet.set(color_cell, color);
             sheet.number(transparency_cell, transparency);
         }
         let Some(pattern) = r.u8() else { return };
         sheet.number("FillPattern", pattern as f64);
         for (color_cell, transparency_cell) in [("ShdwForegnd", "ShdwForegndTrans"), ("ShdwBkgnd", "ShdwBkgndTrans")] {
-            let Some((_, color, transparency)) = self.read_color(r) else { return };
+            let Some((_, color, transparency)) = self.read_any_color(r) else { return };
             sheet.set(color_cell, color);
             sheet.number(transparency_cell, transparency);
         }
@@ -583,7 +705,8 @@ impl Builder {
 
     fn character(&mut self, raw: &mut Raw, id: u32, body: &[u8]) {
         let mut r = Reader::at(body, 0);
-        let Some(count) = r.u32() else { return };
+        let count = if self.version == 5 { r.u16().map(u32::from) } else { r.u32() };
+        let Some(count) = count else { return };
         let section = raw.shape.sheet.section("Character", None);
         let index = section.rows.len();
         if index >= MAX_ROWS {
@@ -595,7 +718,7 @@ impl Builder {
                 row.set("Font", name.clone());
             }
         }
-        if let Some((_, color, transparency)) = self.read_color(&mut r) {
+        if let Some((_, color, transparency)) = self.read_any_color(&mut r) {
             row.set("Color", color);
             row.number("ColorTrans", transparency);
         }
@@ -720,6 +843,25 @@ fn shape_header(body: &[u8]) -> Raw {
     }
 }
 
+/// The fixed fields of a version 5 shape record, 16-bit numbers: the group it sits in at 2, master and master shape at 4
+/// and 6, the fill, line and text styles from 10.
+fn shape_header_5(body: &[u8]) -> Raw {
+    let word = |at: usize| Reader::at(body, at).u16();
+    let reference = |value: Option<u16>| value.filter(|&v| v != u16::MAX).map(u32::from);
+    Raw {
+        parent: word(2).unwrap_or(0) as u32,
+        shape: Shape {
+            master: reference(word(4)),
+            master_shape: reference(word(6)),
+            fill_style: reference(word(10)),
+            line_style: reference(word(12)),
+            text_style: reference(word(14)),
+            ..Shape::default()
+        },
+        ..Raw::default()
+    }
+}
+
 fn geometry_row(raw: &mut Raw, record: u32, id: u32, body: &[u8]) {
     let Some(geometry) = raw.geometry_order.len().checked_sub(1) else { return };
     let section = raw.shape.sheet.section("Geometry", Some(geometry as u32));
@@ -776,9 +918,10 @@ fn geometry_row(raw: &mut Raw, record: u32, id: u32, body: &[u8]) {
     section.rows.push(row);
 }
 
-fn paragraph(raw: &mut Raw, id: u32, body: &[u8]) {
+fn paragraph(raw: &mut Raw, id: u32, body: &[u8], version: u8) {
     let mut r = Reader::at(body, 0);
-    let Some(count) = r.u32() else { return };
+    let count = if version == 5 { r.u16().map(u32::from) } else { r.u32() };
+    let Some(count) = count else { return };
     let section = raw.shape.sheet.section("Paragraph", None);
     let index = section.rows.len();
     if index >= MAX_ROWS {
