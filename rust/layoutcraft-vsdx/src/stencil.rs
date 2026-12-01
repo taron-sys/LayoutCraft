@@ -99,28 +99,27 @@ fn style_references(text: &str) -> BTreeSet<String> {
 /// The text with every style sheet id reference replaced by `map(id)`.
 fn rewrite_style_references(text: &str, map: &mut dyn FnMut(&str) -> String) -> String {
     let mut out = String::with_capacity(text.len());
-    let mut at = 0;
-    'scan: while at < text.len() {
-        for name in STYLE_ATTRS {
-            for quote in ['\'', '"'] {
-                let pattern = format!("{name}={quote}");
-                if text[at..].starts_with(&pattern) {
-                    let digits_start = at + pattern.len();
-                    let digits_len = text[digits_start..].chars().take_while(|c| c.is_ascii_digit()).count();
-                    if digits_len > 0 && text[digits_start + digits_len..].starts_with(quote) {
-                        let id = &text[digits_start..digits_start + digits_len];
-                        out.push_str(&pattern);
-                        out.push_str(&map(id));
-                        at = digits_start + digits_len;
-                        continue 'scan;
-                    }
-                }
-            }
+    // up to where `text` has been copied, and from where the next reference is looked for
+    let (mut copied, mut at) = (0, 0);
+    // Only the places that name a style are looked at: a master of thousands of shapes is megabytes of text, and
+    // testing every position of it took longer than a stencil's whole preview may take.
+    while let Some(found) = text[at..].find("Style=") {
+        let equals = at + found + "Style".len();
+        at = equals + 1;
+        if !STYLE_ATTRS.iter().any(|name| text[..equals].ends_with(name)) {
+            continue;
         }
-        let ch = text[at..].chars().next().unwrap_or(' ');
-        out.push(ch);
-        at += ch.len_utf8();
+        let Some(quote) = text[at..].chars().next().filter(|c| matches!(c, '\'' | '"')) else { continue };
+        let digits_start = at + 1;
+        let digits_len = text[digits_start..].chars().take_while(|c| c.is_ascii_digit()).count();
+        if digits_len > 0 && text[digits_start + digits_len..].starts_with(quote) {
+            at = digits_start + digits_len;
+            out.push_str(&text[copied..digits_start]);
+            out.push_str(&map(&text[digits_start..at]));
+            copied = at;
+        }
     }
+    out.push_str(&text[copied..]);
     out
 }
 
@@ -595,4 +594,16 @@ pub fn scratch_drawing_with_master(stencil: &Package, master_id: &str) -> Result
     let (bytes, new_id) = import_master(&fresh, stencil, master_id)?;
     let with_master = Package::from_reader(std::io::Cursor::new(bytes))?;
     crate::writer::add_master_instance(&with_master, 0, &new_id, 4.25, 5.5)
+}
+
+#[cfg(test)]
+mod style_reference_tests {
+    use super::rewrite_style_references;
+
+    #[test]
+    fn only_quoted_style_numbers_are_replaced_and_the_rest_is_kept() {
+        let text = "<Shape LineStyle='3' FillStyle=\"12\" TextStyle='x' OtherStyle='4' Name='é LineStyle=7' TextStyle='5'/>LineStyle='";
+        let replaced = rewrite_style_references(text, &mut |id| format!("{id}0"));
+        assert_eq!(replaced, text.replace("'3'", "'30'").replace("\"12\"", "\"120\"").replace("'5'", "'50'"));
+    }
 }

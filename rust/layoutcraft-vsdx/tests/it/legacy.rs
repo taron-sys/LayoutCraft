@@ -255,6 +255,120 @@ fn a_master_shape_stored_as_a_tree_of_streams_keeps_its_size_and_outline() {
 }
 
 #[test]
+fn a_tree_shape_whose_record_list_is_not_marked_as_pointers_keeps_its_size() {
+    let mut document = Document { bytes: vec![0; 0x40] };
+    document.bytes[..20].copy_from_slice(b"Visio (TM) Drawing\r\n");
+    document.bytes[0x1a] = 11;
+    let mut transform = cells(&[4.0, 5.0, 2.0, 1.0, 1.0, 0.5, 0.0]);
+    transform.extend([0, 0, 0]);
+    let transform = document.stream(0x9b, 0, &transform, false);
+    // the list of the shape's own records, laid out like a pointer stream but with format 0
+    let mut list: Vec<u8> = [8u32, 0, 1, 0].iter().flat_map(|word| word.to_le_bytes()).collect();
+    list.extend(transform);
+    let list = document.stream(0x68, 0, &list, false);
+    let mut data = vec![0xffu8; 54];
+    data[..4].copy_from_slice(&58u32.to_le_bytes());
+    data[10..14].copy_from_slice(&0u32.to_le_bytes());
+    for word in [0u32, 1, 0] {
+        data.extend(word.to_le_bytes());
+    }
+    data.extend(list);
+    let shape = document.stream(0x4e, 0x50, &data, false);
+    let master = document.list(0x1e, &[shape]);
+    let stencils = document.list(0x1d, &[master]);
+    let trailer = document.list(0x14, &[stencils]);
+    document.bytes[0x24..0x24 + 18].copy_from_slice(&trailer);
+    let (package, _) = converted(&compound(document.bytes));
+    let master = package.text("visio/masters/master1.xml").unwrap();
+    assert!(master.contains("N='Width' V='2'") && master.contains("N='PinY' V='5'"), "{master}");
+}
+
+/// A version 5 drawing: 16-byte pointers, record headers of 12 bytes and records that hold others behind a directory.
+fn binary_5() -> Vec<u8> {
+    fn record_5(kind: u16, id: u16, data: &[u8]) -> Vec<u8> {
+        [&kind.to_le_bytes()[..], &id.to_le_bytes(), &[0, 0x54, 0, 0], &(data.len() as u32).to_le_bytes(), data].concat()
+    }
+    /// A record holding `parts`: four bytes, the parts, `type, offset` pairs, their number and where the pairs start.
+    fn holder(kind: u16, parts: &[(u16, Vec<u8>)]) -> Vec<u8> {
+        let mut data = vec![0u8; 4];
+        let mut directory = Vec::new();
+        for (part, bytes) in parts {
+            directory.extend([part.to_le_bytes(), (data.len() as u16).to_le_bytes()].concat());
+            data.extend(bytes);
+        }
+        let at = data.len() as u16;
+        data.extend(directory);
+        data.extend([(parts.len() as u16).to_le_bytes(), at.to_le_bytes()].concat());
+        record_5(kind, u16::MAX, &data)
+    }
+    /// The 18-byte pointer `stream` answers, in the 16 bytes of version 5.
+    fn short(pointer: &[u8]) -> Vec<u8> {
+        [&pointer[0..2], &pointer[16..18], &pointer[4..8], &pointer[8..16]].concat()
+    }
+    /// A shape: no parent, no master, no styles; its box and a triangle.
+    fn shape_5(id: u16, pin_x: f64) -> Vec<u8> {
+        let mut header = vec![0xffu8; 32];
+        header[2..4].copy_from_slice(&0u16.to_le_bytes());
+        let mut transform = cells(&[pin_x, 5.0, 2.0, 1.0, 1.0, 0.5, 0.0]);
+        transform.extend([0, 0]);
+        let mut rows = vec![(0x89, vec![0, 1, 0])];
+        for (at, (x, y)) in [(0.0, 0.0), (2.0, 0.0), (2.0, 1.0)].iter().enumerate() {
+            rows.push((if at == 0 { 0x8a } else { 0x8b }, cells(&[*x, *y])));
+        }
+        [record_5(0x48, id, &header), holder(0x68, &[(0x9b, transform)]), holder(0x6c, &rows)].concat()
+    }
+    let mut document = Document { bytes: vec![0; 0x40] };
+    document.bytes[..20].copy_from_slice(b"Visio (TM) Drawing\r\n");
+    document.bytes[0x1a] = 5;
+    let page_properties = holder(0x68, &[(0x92, cells(&[8.5, 11.0, 0.125, -0.125, 1.0, 1.0]))]);
+    // the list names the shapes from the back to the front: 2 before 1
+    let order = holder(0x65, &[(0x83, [2u16.to_le_bytes(), 0x48u16.to_le_bytes()].concat()), (0x83, [1u16.to_le_bytes(), 0x48u16.to_le_bytes()].concat())]);
+    let page = [record_5(0x46, 0, &[0xff; 32]), page_properties, order, shape_5(1, 2.0), shape_5(2, 6.0)].concat();
+    let page = short(&document.stream(0x15, 0xd0, &page, true));
+    let mut pages = vec![0u8; 0x10];
+    pages.extend(page);
+    let pages = short(&document.stream(0x27, 0x50, &pages, true));
+    let mut trailer = vec![0u8; 0x88];
+    trailer.extend(pages);
+    let trailer = short(&document.stream(0x14, 0x50, &trailer, true));
+    document.bytes[0x24..0x24 + 16].copy_from_slice(&trailer);
+    compound(document.bytes)
+}
+
+#[test]
+fn a_version_5_drawing_keeps_its_page_shapes_outlines_and_stacking_order() {
+    let (package, _) = converted(&binary_5());
+    let page = package.text("visio/pages/page1.xml").unwrap();
+    for expected in ["N='PinX' V='6'", "N='Width' V='2'", "T='MoveTo'", "T='LineTo'"] {
+        assert!(page.contains(expected), "no {expected} in {page}");
+    }
+    assert!(page.find("<Shape ID='2'").unwrap() < page.find("<Shape ID='1'").unwrap(), "{page}");
+    let document = import_document(&package).unwrap();
+    assert_eq!(document.pages[0].shapes.len(), 2);
+}
+
+#[test]
+fn damaged_version_5_drawings_never_panic() {
+    let original = binary_5();
+    let mut rng = Rng::new(seed() ^ 0x5e5);
+    let mut sweep = Sweep::new("legacy version 5");
+    for n in 0..1000 * scale() {
+        let mut bytes = original.clone();
+        for _ in 0..1 + rng.below(3) {
+            mutate_bytes(&mut rng, &mut bytes);
+        }
+        sweep.run(&format!("#{n}"), bytes, |bytes| {
+            if let Ok(converted) = legacy::convert(bytes) {
+                if let Ok(package) = Package::from_bytes(&converted.vsdx) {
+                    let _ = import_document(&package);
+                }
+            }
+        });
+    }
+    sweep.finish();
+}
+
+#[test]
 fn an_unreadable_binary_version_is_refused_by_name() {
     let error = legacy::convert(&binary(5)).unwrap_err().to_string();
     assert!(error.contains("version 5"), "{error}");

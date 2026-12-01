@@ -7,7 +7,8 @@ other drawing, so rendering, editing, undo, export and saving need no second cod
 |---|---|---|
 | Binary, file version 11 (Visio 2003-2010) | `.vsd` `.vss` `.vst` | read |
 | Binary, file version 6 (Visio 2000-2002) | `.vsd` `.vss` `.vst` | read |
-| Binary, file version 5 and older | `.vsd` `.vss` `.vst` | refused with a message that names the version |
+| Binary, file version 5 (Visio 5) | `.vsd` `.vss` `.vst` | read: pages, shapes, outlines, pictures, line, fill and text formatting; see below |
+| Binary, file version 4 and older | `.vsd` `.vss` `.vst` | refused with a message that names the version |
 | Visio 2003 XML | `.vdx` `.vsx` `.vtx` | read |
 
 The format is recognised by content, not by name. `Engine::open` and `Engine::stencil_open` convert, so the desktop app and the MCP
@@ -26,6 +27,21 @@ shape's pointer stream starts with the shape record and points to one stream per
 characters, sub-shapes), and each list points to one stream per row. Both layouts are read. Found 2026-11-30 on third-party
 sample stencils whose masters Visio (read through automation) shows with one shape each and the reader showed empty; with
 the tree read, the master's size and its metafile picture agree with what Visio reports.
+
+## Version 5
+
+Same compression and mostly the same record types as version 6, laid out differently (worked out 2026-12-01 from sample files,
+checked against Visio's own page export and the shape and master counts it reports):
+
+* a pointer is 16 bytes: type and format (16 bits each), address, offset, length; a pointer stream starts with a header whose
+  length depends on its type, and the pointers end at the first empty one;
+* a record has a 12-byte header: type, id (all ones for none), two bytes, level, length; nothing follows its data;
+* shape properties, geometry, characters, paragraphs, connection points and the shape order are records that hold others: they
+  end with `type, offset` pairs, their number and the start of the pairs;
+* a shape record gives parent, master, master shape and the three styles as 16-bit numbers; colours are numbers in the file's
+  colour table.
+
+Not read in version 5: shape data, master names, and some text block settings of floor plan dimension shapes.
 
 ## What is not
 
@@ -103,27 +119,15 @@ The row and cell numbers are those of the published automation interface (`visSe
 240 files with an old extension under `examples/Documents/`: 233 converted and imported. The 7 others: five of file version 5 (two of
 them damaged fuzzer files), one damaged compound file, one fuzzer file that is neither format.
 
-## File version 5: what is known (not read)
+## File version 5: measured on the samples (2026-12-01)
 
-Looked at on 2026-11-26 to decide whether a reader is practical. 414 samples under `examples/` are version 5 (one more is version
-4). Measured on all 414:
-
-* The container is the same compound file and `VisioDocument` stream, and the compression is the same.
-* The root pointer at `0x24` is 16 bytes: type u16, format u16, address u32, offset u32, length u32. It lies inside the stream in
-  all 414. Pointer lists hold these 16-byte pointers after their count (u16), and the stream types seen are those of version 6.
-* A record has a 12-byte header: type u16, id u16, level u8, 1 byte, list u16, data length u32. With zero padding skipped, all
-  11,561 record streams reached (53,594 records) read to their end. 777 of 5,028 pointer lists gave no pointers with the rule used
-  here; whether they are empty or laid out differently is not known.
-* In the one page stream looked at by hand, the page size is stored as in version 6 (a unit byte and an f64).
-
-What differs: the record types that carry a shape's transform, geometry, line, fill, text block and characters in versions 6 and 11
-(`0x92`, `0x9b`, `0x9d`, `0x89`-`0x8b`, `0x85`, `0x86`, `0x94`) do not occur in any record stream reached in the 414 files. Those properties are stored
-another way, apparently inside other records, and that layer has **not** been decoded. Reading version 5 therefore needs its own
-record reader, not an adjustment of the existing one, and version 5 files are still refused by name.
-
-399 of the samples have a `.vsdx` copy that could serve as a comparison. Their `docProps/app.xml` names no application (only
-`AppVersion` 16), so what made them is not known; it must be established before they are used as evidence (AGENTS.md rule 14). No
-source file of a third-party reader was opened.
+414 files of version 5 under `examples/` (third-party, private): 411 open; refused are one damaged fuzzer file, one file of
+version 4 and one stencil without masters. 38 of them are stencils with 514 masters, 7 of which draw nothing yet; 6 of the
+373 drawings and templates open without shapes. Compared with Visio (its page export and the counts it reports) on a few
+drawings of our choosing: embedded pictures, outlines, positions, stacking order, fills and plain text agree (30 drawings
+picked at random: same page size and layout; parts of a few embedded metafiles are drawn differently); hatched fills
+and the texts of dimension shapes on a floor plan do not yet. The layout was worked out from the sample files; no source
+file of a third-party reader was opened.
 
 ## Tests
 

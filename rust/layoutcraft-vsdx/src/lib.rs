@@ -761,7 +761,8 @@ fn normalize_part_name(name: &str) -> Result<()> {
 }
 
 fn resolve_target(part: &str, target: &str) -> Result<String> {
-    let base = parent_part(part);
+    // a target that starts with a slash is a path from the package root, any other one is relative to the part's folder
+    let base = if target.starts_with('/') { Default::default() } else { parent_part(part) };
     let target = target.trim_start_matches('/');
     if target.contains('\\') {
         return Err(Error(format!("unsafe relationship target: {target}")));
@@ -792,6 +793,15 @@ fn resolve_target(part: &str, target: &str) -> Result<String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_relationship_target_with_a_leading_slash_starts_at_the_package_root() {
+        let part = "visio/masters/masters.xml";
+        for target in ["master1.xml", "/visio/masters/master1.xml", "../masters/master1.xml"] {
+            assert_eq!(resolve_target(part, target).unwrap(), "visio/masters/master1.xml", "{target}");
+        }
+        assert!(resolve_target(part, "/../outside.xml").is_err());
+    }
 
     #[test]
     fn rejects_traversal_names() {
