@@ -305,7 +305,7 @@ pub fn import_document_with(
         }
         new_page_caches.push(keep_cache.then(|| std::sync::Arc::new(PageCache { key: cache_key, nodes: node_caches })));
         let page_connects = package.connects(&page.part)?;
-        let sites = glued_sites(package, page_index, &page_connects);
+        let sites = glued_sites(package, catalog, page_index, &page_connects);
         let mut connectors = convert_connectors(
             &resolved,
             page_height,
@@ -2904,7 +2904,7 @@ struct ConnectorEnds {
 
 /// The page positions (inches, y up) of the connection points connectors are glued to, from the editor's geometry
 /// (`GroupEditor::connection_points`). Empty when nothing is glued to a numbered connection point.
-fn glued_sites(package: &Package, page_index: usize, connects: &[crate::Connect]) -> BTreeMap<(String, usize), (f64, f64)> {
+fn glued_sites(package: &Package, catalog: &crate::MasterCatalog, page_index: usize, connects: &[crate::Connect]) -> BTreeMap<(String, usize), (f64, f64)> {
     let mut wanted: BTreeMap<String, Vec<usize>> = BTreeMap::new();
     for connect in connects {
         if let Some(n) = connect.to_cell.strip_prefix("Connections.X").and_then(|n| n.parse::<usize>().ok()) {
@@ -2915,7 +2915,9 @@ fn glued_sites(package: &Package, page_index: usize, connects: &[crate::Connect]
     if wanted.is_empty() {
         return out;
     }
-    let Ok(editor) = crate::groupedit::GroupEditor::open(package, page_index) else { return out };
+    // with the masters already loaded: loading them again for every page with glue was a large part of opening a
+    // drawing of many such pages
+    let Ok(editor) = crate::groupedit::GroupEditor::open_with_catalog(package, page_index, catalog) else { return out };
     for (sheet, ns) in wanted {
         let points = editor.connection_points(&sheet);
         for n in ns {
