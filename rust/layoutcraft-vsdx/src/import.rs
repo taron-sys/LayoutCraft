@@ -920,6 +920,18 @@ fn is_line_shape(node: &ResolvedShape) -> bool {
         && node.sections.iter().any(|section| section.name == "Geometry")
 }
 
+/// A group with begin and end points that runs down: its box may have a negative height, its members placed
+/// accordingly. A negative width, or master members of negative size, are not handled: such a group is left out rather
+/// than drawn wrong.
+fn is_line_group(node: &ResolvedShape) -> bool {
+    node.cells.contains_key("BeginX")
+        && node.shape_type.as_deref() == Some("Group")
+        && cell_num(node, "Width").is_some_and(|width| width >= 0.0)
+        && node.master_children.iter().all(|child| {
+            ["Width", "Height"].iter().all(|name| child.cells.get(*name).and_then(|cell| cell.value.as_deref()).and_then(|value| value.parse::<f64>().ok()).is_none_or(|size| size >= 0.0))
+        })
+}
+
 /// A line shape of zero width that has a height.
 fn is_upright_line(node: &ResolvedShape) -> bool {
     is_line_shape(node) && cell_num(node, "Width") == Some(0.0) && cell_num(node, "Height").is_some_and(|height| height != 0.0)
@@ -931,12 +943,15 @@ fn is_upright_line(node: &ResolvedShape) -> bool {
 fn positive_line_boxes(nodes: &mut [ResolvedShape]) {
     for node in nodes {
         positive_line_boxes(&mut node.children);
-        if !is_line_shape(node) || is_connector(node) {
+        if !(is_line_shape(node) || is_line_group(node)) || is_connector(node) {
             continue;
         }
         for (size_name, axis) in [("Width", 0), ("Height", 1)] {
             let Some(size) = cell_num(node, size_name).filter(|size| *size < 0.0) else { continue };
             set_number(&mut node.cells, size_name, -size);
+            if node.shape_type.as_deref() == Some("Group") {
+                move_members(node, axis, size);
+            }
             for name in [["LocPinX", "TxtPinX"], ["LocPinY", "TxtPinY"]][axis] {
                 if let Some(value) = cell_num(node, name) {
                     set_number(&mut node.cells, name, value - size);
@@ -960,6 +975,34 @@ fn positive_line_boxes(nodes: &mut [ResolvedShape]) {
                         set_number(&mut row.cells, name, moved);
                     }
                 }
+            }
+        }
+    }
+}
+
+/// The members of a group whose box was negative along `axis` (`size`, the old value) keep their places: their pins, and
+/// begin and end points, move with the group's local origin. Members the master supplies are measured in the master's
+/// box; their stored values are used, as their formulas speak of the negative size.
+fn move_members(node: &mut ResolvedShape, axis: usize, size: f64) {
+    let names = [["PinX", "BeginX", "EndX"], ["PinY", "BeginY", "EndY"]][axis];
+    for child in &mut node.children {
+        for name in names {
+            if let Some(value) = cell_num(child, name) {
+                set_number(&mut child.cells, name, value - size);
+            }
+        }
+    }
+    let master_size = if axis == 0 { &mut node.master_width } else { &mut node.master_height };
+    let Some(master) = master_size.filter(|master| *master < 0.0) else { return };
+    *master_size = Some(-master);
+    let top = node.master_top_id.clone();
+    for child in &mut node.master_children {
+        for cell in child.cells.values_mut() {
+            cell.formula = None;
+        }
+        if child.parent == top {
+            if let Some(value) = child.cells.get(names[0]).and_then(|cell| cell.value.as_deref()).and_then(|value| value.parse::<f64>().ok()) {
+                set_number(&mut child.cells, names[0], value - master);
             }
         }
     }
