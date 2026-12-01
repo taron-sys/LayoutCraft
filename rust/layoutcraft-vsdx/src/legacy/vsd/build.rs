@@ -235,7 +235,28 @@ impl Builder {
         }
     }
 
-    /// Which name belongs to which page or master: `count`, then `name, universal name, element, 1 byte`.
+    /// The names of a version 5 drawing, known by their place in this table: after their number, for each a 16-bit use
+    /// count and the text, padded to four bytes; an entry whose count is zero is a free place of four bytes.
+    pub fn name_table_5(&mut self, blob: &[u8]) {
+        let mut at = 4usize;
+        for index in 0..100_000u32 {
+            let Some(uses) = Reader::at(blob, at).u16() else { break };
+            if blob.len() < at + 4 {
+                break;
+            }
+            if uses == 0 {
+                at += 4;
+                continue;
+            }
+            let text = &blob[at + 2..];
+            let Some(length) = text.iter().position(|&byte| byte == 0) else { break };
+            self.names.insert(index, windows_1252(&text[..length]));
+            at += (2 + length + 1).next_multiple_of(4);
+        }
+    }
+
+    /// Which name belongs to which page or master: `count`, then `name, universal name, element, 1 byte`; in version 5
+    /// `count`, then 16-bit `name, element` pairs.
     pub fn name_index(&mut self, scope: Scope, blob: &[u8]) {
         let into = match scope {
             Scope::Pages => &mut self.page_names,
@@ -243,6 +264,14 @@ impl Builder {
             _ => return,
         };
         let mut r = Reader::at(blob, 0);
+        if self.version == 5 {
+            let count = r.u16().unwrap_or(0);
+            for _ in 0..count {
+                let (Some(name), Some(element)) = (r.u16(), r.u16()) else { return };
+                into.insert(element as u32, name as u32);
+            }
+            return;
+        }
         let count = r.u32().unwrap_or(0);
         for _ in 0..count.min(100_000) {
             let (Some(name), Some(_), Some(element), Some(_)) = (r.u32(), r.u32(), r.u32(), r.u8()) else { return };
