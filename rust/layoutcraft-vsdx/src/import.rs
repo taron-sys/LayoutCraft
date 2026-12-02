@@ -1531,6 +1531,13 @@ fn is_drawn_from_members(node: &ResolvedShape) -> bool {
     node.master_id.is_none() || (is_container_group(node) && !node.children.is_empty()) || made_beside_a_guide(node)
 }
 
+/// A group that is the instance of one of its master's own sub-shapes and itself holds sub-shapes of that master (the component icon of the
+/// Component container: a group of three rectangles). It names a `MasterShape` but no master of its own, so it is drawn from the body of
+/// those sub-shapes, with the page's overrides, like a master group.
+fn is_member_group_of_a_master(node: &ResolvedShape) -> bool {
+    node.shape_type.as_deref() == Some("Group") && !node.master_explicit && node.master_shape_id.is_some() && !node.master_children.is_empty()
+}
+
 fn is_container_group(node: &ResolvedShape) -> bool {
     let categories = instance_user_value(node, "msvShapeCategories")
         .unwrap_or_default()
@@ -3668,7 +3675,7 @@ fn geometry_parts(
         .any(|section| section.name == "Geometry");
     let mut body_texts = Vec::new();
     let mut body_children: Vec<ShapePart> = Vec::new();
-    if node.master_explicit && !node.master_children.is_empty() {
+    if (node.master_explicit || is_member_group_of_a_master(node)) && !node.master_children.is_empty() {
         let (mut body, mut texts) = crate::masterbody::body_parts(node, w_in, h_in, theme, styles);
         // A flipped master group mirrors its whole body about the instance box (BLOCK3 Right arrow
         // is FlipX, Vertical bar turns -90 degrees with FlipY: the extrusion goes the other way).
