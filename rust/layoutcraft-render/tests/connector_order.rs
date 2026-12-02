@@ -7,7 +7,7 @@ use layoutcraft_vsdx::{import_document, Package};
 /// export has the lines stop at the device pictures. Shapes and connectors share one drawing order (`Connector.order_z`).
 #[test]
 fn connectors_listed_before_the_shapes_are_drawn_below_them() {
-    let source = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../examples/computer-network.vsdx");
+    let source = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../examples/drawings/network/computer-network.vsdx");
     let document = import_document(&Package::open(source).unwrap()).unwrap();
     let scene = scene_from_document(&document, 0).unwrap();
     let last_connector = scene.items.iter().rposition(|item| matches!(item, SceneItem::Connector(_))).expect("connectors");

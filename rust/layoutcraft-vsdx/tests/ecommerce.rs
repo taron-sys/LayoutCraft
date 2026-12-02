@@ -6,7 +6,7 @@ use layoutcraft_vsdx::{import_document, Package};
 fn ecommerce_connectors_use_the_connector_scheme_and_text_pins() {
     let root = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../..");
     let package = Package::open(
-        root.join("examples/E-Commerce.Shopping.Process.Flow.Diagram.Visio.1.1.vsdx"),
+        root.join("examples/drawings/process/E-Commerce.Shopping.Process.Flow.Diagram.Visio.1.1.vsdx"),
     )
     .unwrap();
     let document = import_document(&package).unwrap();

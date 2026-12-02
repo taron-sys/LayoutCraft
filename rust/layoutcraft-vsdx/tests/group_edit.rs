@@ -155,7 +155,7 @@ fn non_uniform_resize_of_an_obliquely_rotated_member_is_refused() {
 
 #[test]
 fn resizing_a_member_keeps_the_anchor_fixed_and_survives_reimport() {
-    let path = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../examples/patient-check-in.vsdx");
+    let path = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../examples/drawings/process/patient-check-in.vsdx");
     let package = Package::open(path).unwrap();
     for id in ["9", "10", "5"] {
         let editor = GroupEditor::open(&package, 0).unwrap();
@@ -214,7 +214,7 @@ fn deleting_a_shape_keeps_glued_connectors_in_place_and_drops_their_glue() {
 
 #[test]
 fn deleting_a_group_removes_its_members_too() {
-    let path = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../examples/patient-check-in.vsdx");
+    let path = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../examples/drawings/process/patient-check-in.vsdx");
     let package = Package::open(path).unwrap();
     let editor = GroupEditor::open(&package, 0).unwrap();
     let ids = editor.subtree_ids("9").unwrap();
@@ -266,7 +266,7 @@ fn rotating_to_an_angle_beyond_a_full_turn_is_normalised() {
 #[test]
 fn editing_text_keeps_the_paragraph_markers_and_survives_reimport() {
     use layoutcraft_vsdx::writer::{own_text, patch_page};
-    let path = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../examples/patient-check-in.vsdx");
+    let path = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../examples/drawings/process/patient-check-in.vsdx");
     let package = Package::open(path).unwrap();
     // The label of group 9 lives in one of its members.
     let editor = GroupEditor::open(&package, 0).unwrap();
@@ -568,7 +568,7 @@ fn style_edits_are_validated() {
 fn a_line_colour_makes_a_fill_only_shape_show_a_line_but_leaves_outlined_shapes_alone() {
     use layoutcraft_vsdx::groupedit::StyleEdit;
     use layoutcraft_vsdx::writer::patch_page_cells;
-    let path = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../examples/patient-check-in.vsdx");
+    let path = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../examples/drawings/process/patient-check-in.vsdx");
     let package = Package::open(path).unwrap();
     let stroke_of = |package: &Package, id: &str| {
         let doc = import_document(package).unwrap();
@@ -620,7 +620,7 @@ fn ids_after_a_group_master_instance_leave_room_for_its_implicit_sub_shapes() {
     // The Lucidchart masters are groups: Visio creates their sub-shapes itself and gives them the IDs
     // that follow the instance. A new shape that took such an ID showed up in Visio as a member of
     // the instance (found by opening a saved drawing in Visio: the connector had ContainingShape = 62).
-    let path = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../examples/patient-check-in.vsdx");
+    let path = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../examples/drawings/process/patient-check-in.vsdx");
     let package = Package::open(path).unwrap();
     let catalog = layoutcraft_vsdx::MasterCatalog::load(&package).unwrap();
     let children = catalog.masters["1"].shapes.len() as u64 - 1;
@@ -1158,7 +1158,7 @@ fn without_masters(package: &Package) -> Package {
 }
 
 fn dell_stencil() -> Package {
-    Package::open(PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../examples/Dell-Networking/Dell-Networking-AccessPlatforms.vssx")).unwrap()
+    Package::open(PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../examples/stencils/dell/Dell-Networking/Dell-Networking-AccessPlatforms.vssx")).unwrap()
 }
 
 /// Ids of a few stencil masters of a sensible size (not the page-sized description master).
@@ -1229,7 +1229,7 @@ fn stencil_masters_join_a_drawing_that_has_masters_without_disturbing_them() {
     use layoutcraft_vsdx::writer::add_master_instance;
     let stencil = dell_stencil();
     let picks = small_masters(&stencil, 2);
-    let target = Package::open(PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../examples/patient-check-in.vsdx")).unwrap();
+    let target = Package::open(PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../examples/drawings/process/patient-check-in.vsdx")).unwrap();
     let before = layoutcraft_vsdx::MasterCatalog::load(&target).unwrap();
     let (bytes, first) = import_master(&target, &stencil, &picks[0]).unwrap();
     let one = Package::from_reader(Cursor::new(bytes)).unwrap();
@@ -1279,7 +1279,7 @@ fn a_scratch_drawing_shows_one_stencil_master_for_its_thumbnail() {
 fn style_sheets_a_stencil_master_uses_come_along_so_the_drawing_has_every_sheet_it_refers_to() {
     use layoutcraft_vsdx::stencil::import_master;
     let stencil = dell_stencil();
-    let target = Package::open(PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../examples/patient-check-in.vsdx")).unwrap();
+    let target = Package::open(PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../examples/drawings/process/patient-check-in.vsdx")).unwrap();
     // The first small master uses sheets 6 and 7, which the Lucidchart drawing (sheets 0-4) does not have.
     let master = small_masters(&stencil, 1).remove(0);
     let (bytes, new_id) = import_master(&target, &stencil, &master).unwrap();
@@ -1328,7 +1328,7 @@ fn an_instance_of_a_one_d_master_gets_its_ends_or_visio_drops_it_on_load() {
         .expect("the stencil has 1-D masters")
         .id
         .clone();
-    let target = Package::open(PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../examples/patient-check-in.vsdx")).unwrap();
+    let target = Package::open(PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../examples/drawings/process/patient-check-in.vsdx")).unwrap();
     let (bytes, id) = import_master(&target, &stencil, &one_d).unwrap();
     let with_master = Package::from_reader(Cursor::new(bytes)).unwrap();
     let (bytes, shape) = add_master_instance(&with_master, 0, &id, 6.0, 2.0).unwrap();
@@ -1358,7 +1358,7 @@ fn a_page_relates_to_every_master_it_instantiates_or_visio_drops_the_instance_on
     use layoutcraft_vsdx::writer::add_master_instance;
     let stencil = dell_stencil();
     let master = small_masters(&stencil, 1).remove(0);
-    let target = Package::open(PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../examples/patient-check-in.vsdx")).unwrap();
+    let target = Package::open(PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../examples/drawings/process/patient-check-in.vsdx")).unwrap();
     let page_part = target.pages().unwrap()[0].part.clone();
     let (bytes, id) = import_master(&target, &stencil, &master).unwrap();
     let with_master = Package::from_reader(Cursor::new(bytes)).unwrap();
@@ -2329,7 +2329,7 @@ fn a_member_connector_copied_with_its_glued_members_is_glued_to_the_copies() {
 fn access_point_group() -> (Package, String) {
     use layoutcraft_vsdx::stencil::import_master;
     use layoutcraft_vsdx::writer::add_master_instance;
-    let stencil = Package::open(PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../examples/Basic home network.vstx")).unwrap();
+    let stencil = Package::open(PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../examples/templates/Basic home network.vstx")).unwrap();
     let list = layoutcraft_vsdx::stencil::master_list(&stencil).unwrap();
     let id = list.as_array().unwrap().iter().find(|m| m["name"] == "Wireless access point").unwrap()["id"].as_str().unwrap().to_string();
     let (bytes, new_master) = import_master(&blank_a4(), &stencil, &id).unwrap();
@@ -2597,7 +2597,7 @@ fn glow_soft_edges_reflection_and_bevel_are_written_in_inches_and_drawn() {
 fn rack_instance() -> (Package, String) {
     use layoutcraft_vsdx::stencil::import_master;
     use layoutcraft_vsdx::writer::add_master_instance;
-    let stencil = Package::open(PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../examples/Dell-Classic-Servers/Dell-PowerEdge-RackServers-Classic.vssx")).unwrap();
+    let stencil = Package::open(PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../examples/stencils/dell/Dell-Classic-Servers/Dell-PowerEdge-RackServers-Classic.vssx")).unwrap();
     let list = layoutcraft_vsdx::stencil::master_list(&stencil).unwrap();
     let id = list.as_array().unwrap().iter().find(|m| m["name"] == "1950 Front").unwrap()["id"].as_str().unwrap().to_string();
     let (bytes, new_master) = import_master(&blank_a4(), &stencil, &id).unwrap();
@@ -2848,7 +2848,7 @@ fn a_resized_group_master_draws_its_art_once_scaled_in_both_directions() {
 fn lan_instance(name: &str) -> (Package, String) {
     use layoutcraft_vsdx::stencil::import_master;
     use layoutcraft_vsdx::writer::add_master_instance;
-    let stencil = Package::open(PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../examples/Ethernet LAN diagram.vstx")).unwrap();
+    let stencil = Package::open(PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../examples/templates/Ethernet LAN diagram.vstx")).unwrap();
     let list = layoutcraft_vsdx::stencil::master_list(&stencil).unwrap();
     let id = list.as_array().unwrap().iter().find(|m| m["name"] == name).unwrap()["id"].as_str().unwrap().to_string();
     let (bytes, new_master) = import_master(&blank_a4(), &stencil, &id).unwrap();
@@ -3054,7 +3054,7 @@ fn flipping_an_already_flipped_shape_and_copying_a_member_of_a_flipped_group_kee
 
 #[test]
 fn a_glued_connector_end_goes_to_its_connection_point_when_the_cached_end_is_somewhere_else() {
-    let package = Package::open(PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../examples/computer-network.vsdx")).unwrap();
+    let package = Package::open(PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../examples/drawings/network/computer-network.vsdx")).unwrap();
     let height = page_height(&package);
     let document = import_document(&package).unwrap();
     let connector = document.pages[0].connectors.iter().find(|c| c.visio_id.as_deref() == Some("421")).expect("connector 421");
@@ -3618,7 +3618,7 @@ fn a_connector_can_be_added_between_members_of_a_turned_group() {
 #[test]
 fn a_data_row_only_the_master_has_is_removed_with_a_del_row_like_visio_does() {
     use layoutcraft_vsdx::writer::{data_sort_keys, DataEdit, ShapeCellPatch};
-    let package = Package::open(PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../examples/basic-network-diagram.vsdx")).unwrap();
+    let package = Package::open(PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../examples/drawings/network/basic-network-diagram.vsdx")).unwrap();
     let rows_of = |p: &Package| -> Vec<String> {
         import_document(p).unwrap().pages[0].shapes.iter().find(|s| s.visio_id.as_deref() == Some("27")).unwrap().data.iter().map(|r| r.name.clone()).collect()
     };

@@ -12,7 +12,7 @@ fn example(name: &str) -> PathBuf {
 
 #[test]
 fn floor_plan_uses_drawing_scale_and_space_fields() {
-    let package = Package::open(example("Simple.Rectangular.Room.Visio.Floor.Plan.vsdx")).unwrap();
+    let package = Package::open(example("drawings/building/Simple.Rectangular.Room.Visio.Floor.Plan.vsdx")).unwrap();
     let document = import_document(&package).unwrap();
     let page = &document.pages[0];
     assert!((page.scale - 1.0 / 48.0).abs() < 1e-6);
@@ -38,7 +38,7 @@ fn floor_plan_uses_drawing_scale_and_space_fields() {
 
 #[test]
 fn org_chart_pictures_use_master_relative_media() {
-    let package = Package::open(example("Visio.Org.Chart.Diagram.Sample.vsdx")).unwrap();
+    let package = Package::open(example("drawings/organization/Visio.Org.Chart.Diagram.Sample.vsdx")).unwrap();
     let document = import_document(&package).unwrap();
     assert_eq!(document.media.len(), 6);
     let images = document.pages[0]
@@ -59,7 +59,7 @@ fn network_stencils_hide_background_boxes_and_keep_style_gradient_fills() {
     // ImageNode/network stencils draw a full-box child from an
     // ImageNodeBackground style (LineColorTrans/FillForegndTrans = 100%).
     // It must stay invisible instead of outlining every device.
-    let package = Package::open(example("computer-network.vsdx")).unwrap();
+    let package = Package::open(example("drawings/network/computer-network.vsdx")).unwrap();
     let document = import_document(&package).unwrap();
     let icon = document.pages[0]
         .shapes
@@ -82,7 +82,7 @@ fn network_stencils_hide_background_boxes_and_keep_style_gradient_fills() {
 
     // The Ethernet bus takes its gradient colours from the FillStyle's
     // FillGradient section; the shape rows only carry stop positions.
-    let package = Package::open(example("Network Diagram_start.vsdx")).unwrap();
+    let package = Package::open(example("drawings/network/Network Diagram_start.vsdx")).unwrap();
     let document = import_document(&package).unwrap();
     let bus = document.pages[0]
         .shapes
@@ -106,7 +106,7 @@ fn network_stencils_hide_background_boxes_and_keep_style_gradient_fills() {
 
 #[test]
 fn electrical_stencils_keep_labels_upright_and_hide_variant_arms() {
-    let package = Package::open(example("Base Electrical.vstx")).unwrap();
+    let package = Package::open(example("templates/Base Electrical.vstx")).unwrap();
     let document = import_document(&package).unwrap();
     let page = &document.pages[0];
 
@@ -153,7 +153,7 @@ fn electrical_stencils_keep_labels_upright_and_hide_variant_arms() {
 
 #[test]
 fn relative_elliptical_arcs_keep_stencil_glyphs() {
-    let package = Package::open(example("Dev-Test-Deployment for PaaS.vsdx")).unwrap();
+    let package = Package::open(example("drawings/cloud/Dev-Test-Deployment for PaaS.vsdx")).unwrap();
     let document = import_document(&package).unwrap();
     let database = document.pages[0]
         .shapes
@@ -176,7 +176,7 @@ fn relative_elliptical_arcs_keep_stencil_glyphs() {
 
 #[test]
 fn uml_state_stencil_uses_theme_colours_rounded_frame_and_arrows() {
-    let package = Package::open(example("UML State - ATM.vsdx")).unwrap();
+    let package = Package::open(example("drawings/software/UML State - ATM.vsdx")).unwrap();
     let document = import_document(&package).unwrap();
     let page = &document.pages[0];
 
@@ -221,7 +221,7 @@ fn uml_state_stencil_uses_theme_colours_rounded_frame_and_arrows() {
 
 #[test]
 fn sdl_final_state_draws_line_details_above_the_fill() {
-    let package = Package::open(example("SDL Game Process.vsdx")).unwrap();
+    let package = Package::open(example("drawings/process/SDL Game Process.vsdx")).unwrap();
     let document = import_document(&package).unwrap();
     let final_state = document.pages[0]
         .shapes
@@ -240,7 +240,7 @@ fn sdl_final_state_draws_line_details_above_the_fill() {
 
 #[test]
 fn empty_template_pages_expose_page_dimensions() {
-    let package = Package::open(example("Schedule.vstx")).unwrap();
+    let package = Package::open(example("templates/Schedule.vstx")).unwrap();
     let pages = package.pages().unwrap();
     assert_eq!(pages.len(), 1);
     assert!(pages[0].width.is_some_and(|width| width > 10.0));
@@ -252,7 +252,7 @@ fn empty_template_pages_expose_page_dimensions() {
 
 #[test]
 fn background_pages_are_not_shown_as_drawing_pages() {
-    let package = Package::open(example("Network Diagram_start.vsdx")).unwrap();
+    let package = Package::open(example("drawings/network/Network Diagram_start.vsdx")).unwrap();
     let document = import_document(&package).unwrap();
     assert_eq!(document.pages.len(), 3);
     assert_eq!(document.pages[0].name, "Topology");
@@ -264,7 +264,7 @@ fn background_pages_are_not_shown_as_drawing_pages() {
 
 #[test]
 fn network_image_nodes_center_their_geometry_and_labels() {
-    let package = Package::open(example("computer-network.vsdx")).unwrap();
+    let package = Package::open(example("drawings/network/computer-network.vsdx")).unwrap();
     let document = import_document(&package).unwrap();
     let page = &document.pages[0];
     let icon = page
@@ -305,7 +305,7 @@ fn a_connector_whose_text_is_a_field_keeps_its_label() {
 /// line of the patient check-in drawing is the vertical line from the first box down to the first decision, not an elbow from the box's side.
 #[test]
 fn a_connector_with_a_stored_path_and_stale_ends_is_drawn_along_the_path() {
-    let package = Package::open(example("patient-check-in.vsdx")).unwrap();
+    let package = Package::open(example("drawings/process/patient-check-in.vsdx")).unwrap();
     let document = import_document(&package).unwrap();
     let connector = document.pages[0].connectors.iter().find(|c| c.visio_id.as_deref() == Some("11")).expect("the first line");
     let x = |end: &layoutcraft_model::Endpoint| end.point.as_ref().unwrap()["x"].as_f64().unwrap();

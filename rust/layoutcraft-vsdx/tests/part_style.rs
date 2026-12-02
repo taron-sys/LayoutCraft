@@ -6,7 +6,7 @@ use layoutcraft_model::{Document, Shape, ShapePart};
 use layoutcraft_vsdx::{import_document, part_style_patch, patch_page_cells, Package, PartStyle};
 
 fn source() -> PathBuf {
-    PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../examples/basic-network-diagram.vsdx")
+    PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../examples/drawings/network/basic-network-diagram.vsdx")
 }
 
 fn import(package: &Package) -> Document {

@@ -8,7 +8,7 @@ use layoutcraft_vsdx::{import_document, media_bytes, Package};
 
 fn open(name: &str) -> Package {
     let path = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
-        .join("../../examples/Supermicro")
+        .join("../../examples/stencils/supermicro/Supermicro")
         .join(name);
     Package::open(path).unwrap()
 }

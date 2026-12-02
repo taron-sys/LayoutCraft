@@ -171,7 +171,7 @@ fn patterns_oblique_shadows_and_bevels_render_in_svg() {
 fn ecommerce_connectors_and_multiline_labels_render() {
     let root = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../..");
     let package = layoutcraft_vsdx::Package::open(
-        root.join("examples/E-Commerce.Shopping.Process.Flow.Diagram.Visio.1.1.vsdx"),
+        root.join("examples/drawings/process/E-Commerce.Shopping.Process.Flow.Diagram.Visio.1.1.vsdx"),
     )
     .unwrap();
     let document = layoutcraft_vsdx::import_document(&package).unwrap();

@@ -32,7 +32,7 @@ fn near(actual: &str, expected: &str, tolerance: i32) -> bool {
 /// painted every shape red where Visio draws blue.
 #[test]
 fn page_level_theme_variation_is_used() {
-    let doc = import("BPMN cross-functional chart.vstx");
+    let doc = import("templates/BPMN cross-functional chart.vstx");
     // Swimlane header child: Visio FillForegnd #1b587b; Decision: #1b587b;
     // Decision line #144866.
     let decision = shape(&doc, "30");
@@ -51,7 +51,7 @@ fn page_level_theme_variation_is_used() {
 /// colour.
 #[test]
 fn themed_master_child_text_is_light_on_a_filled_header() {
-    let doc = import("Inventory management.vsdx");
+    let doc = import("drawings/process/Inventory management.vsdx");
     let entity = shape(&doc, "1");
     let title = entity
         .sub_texts
@@ -65,7 +65,7 @@ fn themed_master_child_text_is_light_on_a_filled_header() {
 /// UML list-band heuristic must not paint a header-coloured rectangle there.
 #[test]
 fn hidden_row_geometry_gets_no_list_band() {
-    let doc = import("Inventory management.vsdx");
+    let doc = import("drawings/process/Inventory management.vsdx");
     let row = shape(&doc, "6");
     assert!(
         row.parts.iter().all(|part| part.source.is_some()),
