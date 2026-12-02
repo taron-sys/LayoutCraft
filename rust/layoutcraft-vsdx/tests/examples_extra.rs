@@ -287,3 +287,16 @@ fn network_image_nodes_center_their_geometry_and_labels() {
     assert_eq!(label.fill.as_deref(), Some("none"));
     assert!(label.parts.is_empty());
 }
+
+/// A message connector whose text is a field takes the result stored in its own Field row for its label, and the label sits beside the line
+/// (not on it): Visio draws "Sequence: Message" above the arrow.
+#[test]
+fn a_connector_whose_text_is_a_field_keeps_its_label() {
+    let source = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../test/corpus/ucmnme-masters.vsdx");
+    let document = import_document(&Package::open(&source).unwrap()).unwrap();
+    let connector = &document.pages[2].connectors[0];
+    assert_eq!(connector.label, "Sequence: Message");
+    let point = connector.label_point.as_ref().expect("a place for the label");
+    let (from_y, label_y) = (connector.from.point.as_ref().unwrap()["y"].as_f64().unwrap(), point["y"].as_f64().unwrap());
+    assert!(label_y < from_y, "the label is above the line: {label_y} against {from_y}");
+}

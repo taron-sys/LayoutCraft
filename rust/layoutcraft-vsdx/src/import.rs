@@ -3245,9 +3245,10 @@ fn convert_connector(
         route: route.to_string(),
         waypoints,
         hops,
-        label: node
-            .text
+        // a message whose text is a field takes the result stored in the instance's Field row, as a shape does
+        label: effective_text(node)
             .as_deref()
+            .or(node.text.as_deref())
             .unwrap_or("")
             .trim_end_matches(['\r', '\n'])
             .to_string(),
@@ -3277,7 +3278,7 @@ fn convert_connector(
 }
 
 fn connector_label_point(node: &ResolvedShape, parent: &Transform, page_height: f64) -> Option<Value> {
-    if node.text.as_deref().unwrap_or("").trim().is_empty() {
+    if effective_text(node).as_deref().or(node.text.as_deref()).unwrap_or("").trim().is_empty() {
         return None;
     }
     let pin_x = cell_num(node, "PinX")?;
