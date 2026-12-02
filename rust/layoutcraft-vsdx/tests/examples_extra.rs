@@ -300,3 +300,15 @@ fn a_connector_whose_text_is_a_field_keeps_its_label() {
     let (from_y, label_y) = (connector.from.point.as_ref().unwrap()["y"].as_f64().unwrap(), point["y"].as_f64().unwrap());
     assert!(label_y < from_y, "the label is above the line: {label_y} against {from_y}");
 }
+
+/// A line a converter wrote (Lucidchart) stores its path and leaves BeginX/EndX at another place: Visio draws the stored path. The first
+/// line of the patient check-in drawing is the vertical line from the first box down to the first decision, not an elbow from the box's side.
+#[test]
+fn a_connector_with_a_stored_path_and_stale_ends_is_drawn_along_the_path() {
+    let package = Package::open(example("patient-check-in.vsdx")).unwrap();
+    let document = import_document(&package).unwrap();
+    let connector = document.pages[0].connectors.iter().find(|c| c.visio_id.as_deref() == Some("11")).expect("the first line");
+    let x = |end: &layoutcraft_model::Endpoint| end.point.as_ref().unwrap()["x"].as_f64().unwrap();
+    assert!((x(&connector.from) - x(&connector.to)).abs() < 1.0, "vertical: {} against {}", x(&connector.from), x(&connector.to));
+    assert_eq!(connector.route, "straight");
+}

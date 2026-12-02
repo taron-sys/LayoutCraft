@@ -3197,6 +3197,25 @@ fn connector_page_point(parent: &Transform, page_height: f64, x_in: f64, y_in: f
     (wx * DPI, (page_height - wy) * DPI)
 }
 
+
+/// The first and last point of a connector's own stored geometry, as page pixels. Visio draws that path; a converter that writes the
+/// path without recalculating the glue (a Lucidchart line) leaves BeginX/EndX at another place.
+fn stored_geometry_ends(node: &ResolvedShape, parent: &Transform, page_height: f64) -> Option<((f64, f64), (f64, f64))> {
+    let pin_x = cell_num(node, "PinX")?;
+    let pin_y = cell_num(node, "PinY")?;
+    let loc_x = cell_num(node, "LocPinX").unwrap_or(0.0);
+    let loc_y = cell_num(node, "LocPinY").unwrap_or(0.0);
+    let (w_in, h_in) = (cell_num(node, "Width").unwrap_or(0.0), cell_num(node, "Height").unwrap_or(0.0));
+    let section = node.sections.iter().find(|section| section.name == "Geometry")?;
+    let mut points = section.rows.iter().filter_map(|row| {
+        let (x, y) = (row_cell_num(row, "X")?, row_cell_num(row, "Y")?);
+        let (x, y) = if row.row_type.as_deref().unwrap_or("").starts_with("Rel") { (x * w_in, y * h_in) } else { (x, y) };
+        Some(connector_page_point(parent, page_height, pin_x - loc_x + x, pin_y - loc_y + y))
+    });
+    let first = points.next()?;
+    let last = points.last()?;
+    Some((first, last))
+}
 #[allow(clippy::too_many_arguments)]
 fn convert_connector(
     node: &ResolvedShape,
@@ -3210,11 +3229,31 @@ fn convert_connector(
 ) -> Connector {
     let begin_target = ends.and_then(|e| e.begin.as_deref());
     let end_target = ends.and_then(|e| e.end.as_deref());
-    let from = endpoint(node, parent, page_height, true, begin_target, ends.and_then(|e| e.begin_site), targets);
-    let to = endpoint(node, parent, page_height, false, end_target, ends.and_then(|e| e.end_site), targets);
+    let mut from = endpoint(node, parent, page_height, true, begin_target, ends.and_then(|e| e.begin_site), targets);
+    let mut to = endpoint(node, parent, page_height, false, end_target, ends.and_then(|e| e.end_site), targets);
     let (waypoints, hops) = connector_waypoints(node, parent, page_height);
     let route_style = cell_num(node, "ShapeRouteStyle").map(|v| v as u32);
-    let route = if matches!(route_style, Some(2 | 7 | 8)) {
+    // A path stored with no bend whose ends are clearly not at BeginX/EndX: Visio draws the stored path.
+    let mut stored_path = false;
+    // (a connector whose glue is recalculated to a connection point keeps that point: its geometry is as stale as its cached ends)
+    let recalculated = ends.is_some_and(|e| e.begin_site.is_some() || e.end_site.is_some());
+    if waypoints.is_empty() && !recalculated {
+        if let Some((first, last)) = stored_geometry_ends(node, parent, page_height) {
+            let away = |end: &Endpoint, at: (f64, f64)| {
+                end.point.as_ref().is_some_and(|p| (p["x"].as_f64().unwrap_or(at.0) - at.0).hypot(p["y"].as_f64().unwrap_or(at.1) - at.1) > 0.08 * DPI)
+            };
+            if away(&from, first) || away(&to, last) {
+                from.point = Some(json!({ "x": first.0, "y": first.1 }));
+                from.side = None;
+                from.local = None;
+                to.point = Some(json!({ "x": last.0, "y": last.1 }));
+                to.side = None;
+                to.local = None;
+                stored_path = true;
+            }
+        }
+    }
+    let route = if stored_path || matches!(route_style, Some(2 | 7 | 8)) {
         "straight"
     } else {
         "elbow"
