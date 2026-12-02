@@ -1447,7 +1447,15 @@ fn flatten_node(
 /// plain black here.
 fn themed_text_of(node: &ResolvedShape, theme: &Theme, has_fill: bool) -> Option<String> {
     if foreign_theme_index(node) {
-        return Some("#000000".to_string());
+        // A shape whose own ThemeIndex differs from its master's takes its colours from that theme part when the package carries it (a
+        // Linear connector of a stencil made for another theme: blue labels); one that keeps its master's theme stays black (the
+        // sequence messages of ucmnme-masters, Visio-checked).
+        let own = numeric_cell(find_chain(&node.cells, "ThemeIndex"));
+        let master = node.master_top_user.get("ThemeIndex").copied();
+        return own
+            .filter(|index| master != Some(*index))
+            .and_then(|index| theme.themed_text_of_part(index as u32, has_fill))
+            .or_else(|| Some("#000000".to_string()));
     }
     theme.themed_text(has_fill)
 }

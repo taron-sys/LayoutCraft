@@ -386,3 +386,21 @@ fn a_connector_keeps_a_thin_weight_and_a_dot_end() {
     let document = import_document(&Package::open(dot).unwrap()).unwrap();
     assert!(document.pages[4].connectors.iter().any(|connector| connector.begin_line_end.is_some_and(|end| end.kind == 42)));
 }
+
+/// The labels of a connector whose own theme differs from its stencil's are drawn in the colour of that theme (the interface connectors of
+/// Basic UML component are Linear, blue), while a message that keeps its master's theme stays black (ucmnme-masters: Visio-checked).
+#[test]
+fn a_connector_label_takes_the_colour_of_its_own_theme() {
+    let corpus = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../test/corpus");
+    let component = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../examples/drawings/software/Basic UML component.vsdx");
+    let masters = corpus.join("ucmnme-masters.vsdx");
+    if !component.exists() || !masters.exists() {
+        return;
+    }
+    let document = import_document(&Package::open(component).unwrap()).unwrap();
+    let labels: Vec<_> = document.pages[0].shapes.iter().filter(|shape| shape.label == "Customer look up").collect();
+    assert!(!labels.is_empty() && labels.iter().all(|shape| shape.text_color.as_deref() == Some("#1ba1e2")));
+    let document = import_document(&Package::open(masters).unwrap()).unwrap();
+    let colours: Vec<_> = document.pages[2].connectors.iter().filter_map(|connector| connector.label_style.as_ref().map(|style| style.color.clone())).collect();
+    assert!(colours.iter().all(|colour| colour == "#000000"), "{colours:?}");
+}
