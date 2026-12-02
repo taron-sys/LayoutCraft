@@ -1876,10 +1876,10 @@ impl Bounds {
                 let (mut box_x0, mut box_x1) = (shape.x - pad, shape.x + shape.w + pad);
                 let (mut box_y0, mut box_y1) = (shape.y - pad, shape.y + shape.h + pad);
                 if let (Some((x0, y0, x1, y1)), true) = (ink, shape.image.is_none() && shape.w > 0.0 && shape.h > 0.0) {
-                    if x1 - x0 < SLIVER_AXIS_RATIO * shape.w {
+                    if x1 - x0 <= SLIVER_AXIS_RATIO * shape.w {
                         (box_x0, box_x1) = (shape.x + x0, shape.x + x1);
                     }
-                    if y1 - y0 < SLIVER_AXIS_RATIO * shape.h {
+                    if y1 - y0 <= SLIVER_AXIS_RATIO * shape.h {
                         (box_y0, box_y1) = (shape.y + y0, shape.y + y1);
                     }
                 }
