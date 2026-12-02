@@ -389,7 +389,8 @@ fn diagram(engine: &Engine, page: &Value, size: &Value, page_index: usize) -> Re
         let own = own.unwrap_or_else(|| format!("endArrow={};startArrow={};", arrow_name(c.get("arrowEnd").and_then(Value::as_str)), arrow_name(c.get("arrowStart").and_then(Value::as_str))));
         let width = {
             let w = f(c, "strokeWidth");
-            if w == 0.0 || w.is_nan() { 1.0 } else { w }
+            // the import keeps a thin connector line thin (bstorm: a third of a pixel); the export has always written at least 1
+            if w == 0.0 || w.is_nan() { 1.0 } else { w.max(1.0) }
         };
         let st = format!("{own}html=1;strokeColor={};strokeWidth={};{}", colour(c.get("stroke")).unwrap_or("#000000"), num(width), if dashed(text(c, "strokeStyle"), false) { "dashed=1;" } else { "" });
         cells.push(format!(

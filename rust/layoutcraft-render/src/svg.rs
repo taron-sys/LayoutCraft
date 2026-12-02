@@ -2131,6 +2131,11 @@ fn push_padded(points: &mut Vec<(f64, f64)>, (x, y): (f64, f64), pad: f64) {
 /// Points that enclose what `draw_gallery_end` paints for these arguments (curve control points count, which can only
 /// make the box a little larger).
 fn gallery_end_extent(points: &mut Vec<(f64, f64)>, kind: u32, index: usize, tip: (f64, f64), dir: (f64, f64), weight_pt: f64, stroke_width: f64) {
+    if kind == 42 {
+        let radius = dot_diameter_px(index, weight_pt) / 2.0;
+        push_padded(points, (tip.0 - dir.0 * radius, tip.1 - dir.1 * radius), radius);
+        return;
+    }
     let Some(items) = arrow_items(kind) else { return };
     let size = arrow_size_px(index, weight_pt);
     let place = |x: f64, y: f64| (tip.0 + size * (x * dir.0 - y * dir.1), tip.1 + size * (x * dir.1 + y * dir.0));
@@ -2295,6 +2300,11 @@ fn arrow_items(kind: u32) -> Option<&'static [ArrowItem]> {
 /// One gallery line end (kind 1-41 or 43-45, size index `index`) with its tip at `tip`, pointing along the unit vector `dir`.
 #[allow(clippy::too_many_arguments)]
 fn draw_gallery_end(out: &mut String, kind: u32, index: usize, tip: (f64, f64), dir: (f64, f64), weight_pt: f64, stroke_width: f64, fill: &str) {
+    if kind == 42 {
+        let diameter = dot_diameter_px(index, weight_pt);
+        out.push_str(&format!(r#"<circle cx="{}" cy="{}" r="{}" fill="{}" stroke="none"/>"#, num(tip.0 - dir.0 * diameter / 2.0), num(tip.1 - dir.1 * diameter / 2.0), num(diameter / 2.0), fill));
+        return;
+    }
     let Some(items) = arrow_items(kind) else { return };
     let size_px = arrow_size_px(index, weight_pt);
     let angle = dir.1.atan2(dir.0).to_degrees();

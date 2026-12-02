@@ -54,3 +54,23 @@ fn an_elbow_connector_rounds_its_corners_by_its_radius() {
     assert!(!path(&sharp).contains('A') || path(&sharp) == path(&round), "no rounding without a radius");
     assert!(path(&round).contains("A12 12"), "{}", path(&round));
 }
+
+/// A connector end of the dot kind (42) is drawn as a filled circle, as a shape's line end already is; before, a connector drew nothing for it.
+#[test]
+fn a_connector_draws_the_dot_line_end() {
+    let draw = |kind: Option<u32>| {
+        let shape = |id: &str, x: f64, y: f64| serde_json::json!({
+            "id": id, "type": "rect", "x": x, "y": y, "w": 80, "h": 40,
+            "parts": [{ "d": "M0 0L80 0L80 40L0 40Z", "fill": "#ffffff", "stroke": "#000000", "strokeWidth": 1.0 }]
+        });
+        let connector = serde_json::json!({ "id": "c1", "from": { "point": { "x": 140, "y": 120 } }, "to": { "point": { "x": 300, "y": 200 } },
+            "route": "straight", "stroke": "#000000", "strokeWidth": 1.0 });
+        let mut document: Document = serde_json::from_value(serde_json::json!({
+            "pages": [{ "name": "p", "shapes": [shape("a", 100.0, 80.0), shape("b", 260.0, 200.0)], "connectors": [connector] }]
+        })).unwrap();
+        document.pages[0].connectors[0].begin_line_end = kind.map(|kind| layoutcraft_model::LineEnd { kind, size: 2 });
+        to_svg(&scene_from_document(&document, 0).unwrap())
+    };
+    assert!(!draw(None).contains("<circle"));
+    assert!(draw(Some(42)).contains("<circle"), "the dot end is a circle");
+}

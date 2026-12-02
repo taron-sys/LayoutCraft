@@ -3336,7 +3336,7 @@ fn convert_connector(
         label_point,
         group: None,
         stroke: Some(paint.stroke.clone()),
-        stroke_width: Some(paint.stroke_width.max(1.0)),
+        stroke_width: Some(paint.stroke_width.max(0.2)),
         stroke_style: Some(paint.dash.clone().unwrap_or_else(|| "solid".to_string())),
         arrow_start: Some(arrow_kind(begin_arrow)),
         arrow_end: Some(arrow_kind(end_arrow)),
@@ -3421,11 +3421,11 @@ fn arrow_value(
     0.0
 }
 
-/// The Visio line end of a connector end when its type is a gallery kind (1-35) other than the plain filled
+/// The Visio line end of a connector end when its type is a gallery kind (1-45) other than the plain filled
 /// triangle (4), which `arrow_kind` and the renderer's connector arrow already draw.
 fn gallery_line_end(kind: f64, size_cell: Option<&Cell>) -> Option<layoutcraft_model::LineEnd> {
     let kind = kind as i64;
-    if !(1..=35).contains(&kind) || kind == 4 {
+    if !(1..=45).contains(&kind) || kind == 4 {
         return None;
     }
     let size = size_cell.and_then(|cell| numeric_cell(Some(cell))).map_or(2, |value| value.max(0.0) as u32);

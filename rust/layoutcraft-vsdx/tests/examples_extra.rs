@@ -371,3 +371,18 @@ fn a_member_text_is_underlined_by_its_character_style() {
     assert!(underlined("CommandAndControl").iter().all(|flag| *flag) && !underlined("CommandAndControl").is_empty());
     assert!(underlined("Artifact").iter().all(|flag| !*flag) && !underlined("Artifact").is_empty(), "a stereotype line is not underlined");
 }
+
+/// A connector whose line is thinner than a pixel keeps that weight (bstorm's association line is a third of a pixel), and one whose end is
+/// the dot kind keeps it as a line end (dbidef1x relationships start with a dot): neither is rounded up to a plain one pixel arrow line.
+#[test]
+fn a_connector_keeps_a_thin_weight_and_a_dot_end() {
+    let corpus = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../test/corpus");
+    let (thin, dot) = (corpus.join("bstorm-masters.vsdx"), corpus.join("dbidef1x-masters.vsdx"));
+    if !thin.exists() || !dot.exists() {
+        return;
+    }
+    let document = import_document(&Package::open(thin).unwrap()).unwrap();
+    assert!(document.pages[4].connectors.iter().all(|connector| connector.stroke_width.is_some_and(|width| width < 1.0)));
+    let document = import_document(&Package::open(dot).unwrap()).unwrap();
+    assert!(document.pages[4].connectors.iter().any(|connector| connector.begin_line_end.is_some_and(|end| end.kind == 42)));
+}
