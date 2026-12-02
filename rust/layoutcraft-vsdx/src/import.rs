@@ -2207,7 +2207,8 @@ fn text_block(node: &ResolvedShape, styles: &DocumentStyles, w_px: f64, h_px: f6
 /// (`MIN(Width*2.5,TEXTWIDTH(TheText))`) can make the block narrower than the text, and Visio then wraps it (its saved `TxtHeight` is two lines).
 pub(crate) fn formula_fits_text_line(formula: &str) -> bool {
     let upper = formula.to_ascii_uppercase();
-    upper.contains("TEXTWIDTH(") && !upper.contains("MIN(")
+    // the width of the shape's own text: `TEXTWIDTH(Sheet.7!TheText,...)` measures another shape's text, as part of a sum
+    upper.contains("TEXTWIDTH(THETEXT") && !upper.contains("MIN(")
 }
 
 /// `TxtWidth` is `TEXTWIDTH(...)`, written on the shape or (a saved instance says only `Inh`) on its master shape.
@@ -4766,5 +4767,6 @@ mod fit_line_tests {
         assert!(formula_fits_text_line("MAX(TEXTWIDTH(TheText),Width)"));
         assert!(!formula_fits_text_line("GUARD(MIN(Width*2.5,TEXTWIDTH(TheText)))"), "a capped block wraps");
         assert!(!formula_fits_text_line("Width*1.5"));
+        assert!(!formula_fits_text_line("(Width-User.CalloutMargin*2)*IF(User.LabelPosition=1,1-TEXTWIDTH(Sheet.7!TheText,Sheet.7!TxtWidth)/Width,1)"), "the text of another shape");
     }
 }
