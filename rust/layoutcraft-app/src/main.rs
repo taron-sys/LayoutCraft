@@ -4737,6 +4737,24 @@ label"), 0.0, 0.0, 0.0, 0.0, 0).unwrap();
         assert!(made != ids[0] && size(&made) == size(&ids[0]), "a copy, as the arrow gives: {:?} {:?} {}", size(&made), size(&ids[0]), driver.app.status);
     }
 
+    /// The connect arrows of a shape turned sit around the turned outline, not around the frame it had before the turn.
+    #[test]
+    fn the_connect_arrows_of_a_turned_shape_surround_its_turned_outline() {
+        let (mut driver, ids) = Driver::new();
+        driver.app.shapes_open = false;
+        driver.frames(3);
+        let before = driver.app.arrow_scene_rect(&ids[0]).unwrap();
+        driver.app.engine.edit(0, 7, &ids[0], std::f64::consts::FRAC_PI_4, 0.0, 0.0, 0.0, 0).unwrap();
+        let ctx = driver.ctx.clone();
+        driver.app.build_page(&ctx, false);
+        driver.frames(2);
+        let after = driver.app.arrow_scene_rect(&ids[0]).unwrap();
+        // the box that holds a square turned by 45 degrees is wider by the diagonal, around the same middle
+        let diagonal = before.width() * std::f32::consts::SQRT_2;
+        assert!((after.width() - diagonal).abs() < 1.0 && (after.height() - diagonal).abs() < 1.0, "{before:?} {after:?}");
+        assert!((after.center() - before.center()).length() < 1.0);
+    }
+
     /// The window follows the page: its fields are those of the page that is shown, so Apply cannot give one page another's size.
     #[test]
     fn page_setup_left_open_takes_the_size_of_the_page_shown() {

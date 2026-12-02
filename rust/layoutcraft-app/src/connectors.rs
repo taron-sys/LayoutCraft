@@ -113,9 +113,21 @@ impl LayoutCraftApp {
         self.connect_arrows && self.tool == Tool::Select && !self.change_shape && !self.space_down && self.drag.is_none()
     }
 
+    /// The box the connect arrows of shape `id` are placed around, in scene px: the frame of a shape turned by a quarter turn or any
+    /// other angle is the box that holds the turned outline (the scene frame is the one before the turn), as Visio puts them.
+    pub(super) fn arrow_scene_rect(&self, id: &str) -> Option<egui::Rect> {
+        let shape = self.scene_shape(id)?;
+        let frame = Self::selection_scene_rect(shape);
+        if shape.rot.abs() < 1e-9 {
+            return Some(frame);
+        }
+        let (sin, cos) = (shape.rot.to_radians().sin().abs() as f32, shape.rot.to_radians().cos().abs() as f32);
+        Some(egui::Rect::from_center_size(frame.center(), egui::vec2(frame.width() * cos + frame.height() * sin, frame.width() * sin + frame.height() * cos)))
+    }
+
     /// The shape's rectangle on screen and whether its rotate handle is shown above it.
     fn arrow_frame(&self, id: &str, image_rect: egui::Rect) -> Option<(egui::Rect, bool)> {
-        let rect = self.scene_rect_to_screen(Self::selection_scene_rect(self.scene_shape(id)?), image_rect);
+        let rect = self.scene_rect_to_screen(self.arrow_scene_rect(id)?, image_rect);
         Some((rect, self.selected.as_deref() == Some(id)))
     }
 
@@ -132,7 +144,7 @@ impl LayoutCraftApp {
     /// A press on a connect arrow starts a connector from that side of its shape. `false`: no arrow there.
     pub(super) fn press_connect_arrow(&mut self, pointer: egui::Pos2, image_rect: egui::Rect) -> bool {
         let Some((id, direction)) = self.connect_arrow_at(pointer, image_rect) else { return false };
-        let Some(rect) = self.scene_shape(&id).map(Self::selection_scene_rect) else { return false };
+        let Some(rect) = self.arrow_scene_rect(&id) else { return false };
         // the connection point on that side when there is one near its middle, else the whole shape
         let step = screen_step(direction);
         let middle = rect.center() + egui::vec2(step.x * rect.width() / 2.0, step.y * rect.height() / 2.0);
