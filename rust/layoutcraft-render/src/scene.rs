@@ -2064,7 +2064,8 @@ impl Bounds {
             if shape.rot.abs() > 1e-6 {
                 let (scx, scy) = (shape.x + shape.w / 2.0, shape.y + shape.h / 2.0);
                 let angle = shape.rot * PI / 180.0;
-                for text in shape.text.iter().chain(shape.texts.iter()) {
+                // the shape's own text is also turned by its text angle (a label that stays upright on a turned shape)
+                for (text, extra) in shape.text.iter().map(|text| (text, shape.text_rot)).chain(shape.texts.iter().map(|text| (text, 0.0))) {
                     let (x0, y0, x1, y1) = crate::svg::text_ink_extent(text);
                     let (cx, cy) = ((x0 + x1) / 2.0, (y0 + y1) / 2.0);
                     if cx >= shape.x && cx <= shape.x + shape.w && cy >= shape.y && cy <= shape.y + shape.h {
@@ -2072,7 +2073,7 @@ impl Bounds {
                     }
                     let (dx, dy) = (cx - scx, cy - scy);
                     let (rx, ry) = (scx + dx * angle.cos() - dy * angle.sin(), scy + dx * angle.sin() + dy * angle.cos());
-                    let net = angle + text.rot;
+                    let net = angle + text.rot + extra;
                     let (w, h) = (x1 - x0, y1 - y0);
                     let hx = net.cos().abs() * w / 2.0 + net.sin().abs() * h / 2.0;
                     let hy = net.sin().abs() * w / 2.0 + net.cos().abs() * h / 2.0;
