@@ -111,6 +111,8 @@ pub struct MasterShape {
 pub struct Master {
     pub id: String,
     pub name: String,
+    /// The name Visio shows for the master (`Name`; `name` is the universal one, `NameU`): "Provided Interface" for the master named "Required Interface.43".
+    pub display_name: String,
     pub part: String,
     pub top: Option<String>,
     pub shapes: BTreeMap<String, MasterShape>,
@@ -226,6 +228,7 @@ impl MasterCatalog {
                 continue;
             }
             let mut master = load_master(package, id, node.attribute("NameU").unwrap_or(""), &part)?;
+            master.display_name = node.attribute("Name").or_else(|| node.attribute("NameU")).unwrap_or("").to_string();
             let sheet_cell = |name: &str| {
                 node.descendants()
                     .find(|n| n.is_element() && n.tag_name().name() == "PageSheet")
@@ -288,6 +291,7 @@ fn load_master(package: &Package, id: &str, name: &str, part: &str) -> Result<Ma
     Ok(Master {
         id: id.to_string(),
         name: name.to_string(),
+        display_name: name.to_string(),
         part: part.to_string(),
         top,
         shapes,

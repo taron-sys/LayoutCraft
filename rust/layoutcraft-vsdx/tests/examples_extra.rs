@@ -433,3 +433,17 @@ fn a_member_group_of_a_container_is_drawn_from_its_master_shapes() {
         assert!(shape.parts.len() >= 3, "the icon {icon} draws {} parts", shape.parts.len());
     }
 }
+
+/// A master has the name Visio shows (`Name`) next to its universal name (`NameU`): the document's shapes group lists "Provided Interface",
+/// not the internal "Required Interface.43" (Basic UML component).
+#[test]
+fn a_master_keeps_the_name_visio_shows() {
+    let path = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../examples/drawings/software/Basic UML component.vsdx");
+    if !path.exists() {
+        return;
+    }
+    let package = Package::open(path).unwrap();
+    let catalog = layoutcraft_vsdx::MasterCatalog::load(&package).unwrap();
+    let provided = catalog.masters.values().find(|master| master.name == "Required Interface.43").expect("the master");
+    assert_eq!(provided.display_name, "Provided Interface");
+}

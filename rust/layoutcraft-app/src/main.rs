@@ -6285,6 +6285,39 @@ impl LayoutCraftApp {
         self.status = "New drawing; Save as keeps it.".to_string();
     }
 
+    /// The open drawing's own shapes (its masters) as the first group of the stencil list, the way Visio lists the document's shapes beside
+    /// the stencils. `show` is true when a drawing was just opened: that group is then the one whose shapes are listed.
+    fn refresh_document_stencil(&mut self, show: bool) {
+        use layoutcraft_engine::DOCUMENT_STENCIL;
+        let list: Vec<serde_json::Value> = self.engine.masters_json().ok().and_then(|text| serde_json::from_str(&text).ok()).unwrap_or_default();
+        // the connector tool's master is not a shape to place
+        let masters: Vec<(String, String)> = list
+            .iter()
+            .filter(|master| master["name"].as_str() != Some("Dynamic connector"))
+            .map(|master| {
+                let id = match &master["id"] {
+                    serde_json::Value::String(text) => text.clone(),
+                    other => other.to_string(),
+                };
+                (id, master["name"].as_str().unwrap_or("").to_string())
+            })
+            .collect();
+        if show {
+            self.stencil_textures.retain(|(index, _), _| *index != DOCUMENT_STENCIL);
+        }
+        self.stencils.retain(|stencil| stencil.index != DOCUMENT_STENCIL);
+        if masters.is_empty() {
+            if self.open_stencil_shown == Some(DOCUMENT_STENCIL) {
+                self.open_stencil_shown = self.stencils.first().map(|stencil| stencil.index);
+            }
+            return;
+        }
+        self.stencils.insert(0, StencilEntry { index: DOCUMENT_STENCIL, name: "This document's shapes".to_string(), masters, path: None });
+        if show {
+            self.open_stencil_shown = Some(DOCUMENT_STENCIL);
+        }
+    }
+
     /// Another drawing is open: drop what panels and forms hold of the one before. Its page numbers, shape IDs and undo
     /// depth can all match the new one's.
     fn forget_drawing_state(&mut self) {
@@ -6305,6 +6338,7 @@ impl LayoutCraftApp {
         if self.style_pick.is_some() {
             self.style_pick = Some(styles::StylePick::default());
         }
+        self.refresh_document_stencil(true);
     }
 
     fn reload(&mut self, ctx: &egui::Context) {
@@ -11148,12 +11182,12 @@ impl eframe::App for LayoutCraftApp {
                         let (name, index, count) = (self.stencils[si].name.clone(), self.stencils[si].index, self.stencils[si].masters.len());
                         let shown = self.open_stencil_shown == Some(index);
                         let text = if shown { egui::RichText::new(name).strong() } else { egui::RichText::new(name) };
-                        let row = ui.selectable_label(shown, text).on_hover_text(format!("{count} shapes; right-click to close the stencil"));
+                        let row = ui.selectable_label(shown, text).on_hover_text(if index == layoutcraft_engine::DOCUMENT_STENCIL { format!("{count} shapes made from this drawing's own shapes") } else { format!("{count} shapes; right-click to close the stencil") });
                         if row.clicked() {
                             self.open_stencil_shown = stencil_clicked(self.open_stencil_shown, index);
                         }
                         row.context_menu(|ui| {
-                            if ui.button("Close this stencil").clicked() {
+                            if index != layoutcraft_engine::DOCUMENT_STENCIL && ui.button("Close this stencil").clicked() {
                                 close = Some(si);
                                 ui.close();
                             }
@@ -11550,6 +11584,7 @@ impl eframe::App for LayoutCraftApp {
                             Ok(id) => {
                                 self.finish_edit(&ctx, Ok(()), &format!("Placed \"{name}\""), Some(id));
                                 self.remember_master(index, &master);
+                                self.refresh_document_stencil(false);
                             }
                             Err(error) => self.status = format!("Could not place \"{name}\": {error}"),
                         }
@@ -11569,6 +11604,7 @@ impl eframe::App for LayoutCraftApp {
                                     Ok(id) => {
                                         self.finish_edit(&ctx, Ok(()), &format!("Placed \"{name}\""), Some(id));
                                         self.remember_master(index, &master);
+                                self.refresh_document_stencil(false);
                                     }
                                     Err(error) => self.status = format!("Could not place \"{name}\": {error}"),
                                 }

@@ -159,6 +159,31 @@ fn stencils_and_masters() {
 }
 
 #[test]
+fn the_documents_own_masters_are_a_stencil_of_their_own() {
+    use layoutcraft_engine::DOCUMENT_STENCIL;
+    let mut engine = Engine::new();
+    engine.new_blank(11.0, 8.5, false, "Page-1").unwrap();
+    // a drawing without masters has no group of its own shapes
+    assert_eq!(serde_json::from_str::<serde_json::Value>(&engine.masters_json().unwrap()).unwrap().as_array().unwrap().len(), 0);
+    let built: serde_json::Value = serde_json::from_str(&engine.stencil_builtin().unwrap()).unwrap();
+    let (index, master) = (built["index"].as_u64().unwrap() as usize, built["masters"][0]["id"].as_str().unwrap().to_string());
+    engine.stencil_drop(0, index, &master, 4.0, 4.0).unwrap();
+    let own = serde_json::from_str::<serde_json::Value>(&engine.masters_json().unwrap()).unwrap();
+    let own_master = own[0]["id"].as_str().unwrap().to_string();
+    // its thumbnail and its drop go through the same calls as the masters of an opened stencil
+    assert_eq!(engine.stencil_thumb(DOCUMENT_STENCIL, &own_master).unwrap(), engine.master_thumb(&own_master).unwrap());
+    let before = engine.undo_depth();
+    let shape = engine.stencil_drop(0, DOCUMENT_STENCIL, &own_master, 2.0, 2.0).unwrap();
+    assert_eq!(engine.undo_depth(), before + 1, "one undo step");
+    assert!(!shape.is_empty());
+    // the master was not copied a second time
+    assert_eq!(serde_json::from_str::<serde_json::Value>(&engine.masters_json().unwrap()).unwrap().as_array().unwrap().len(), own.as_array().unwrap().len());
+    assert!(engine.stencil_thumb(DOCUMENT_STENCIL, "no-such-master").is_err());
+    // closing the stencils never closes it
+    assert!(!engine.stencil_close(DOCUMENT_STENCIL));
+}
+
+#[test]
 fn read_only_info_is_json() {
     let mut engine = Engine::new();
     assert!(engine.page_names_json().is_err());
