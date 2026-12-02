@@ -4755,6 +4755,25 @@ label"), 0.0, 0.0, 0.0, 0.0, 0).unwrap();
         assert!((after.center() - before.center()).length() < 1.0);
     }
 
+    /// A shape that paints far outside its own frame can be clicked where it is seen (the Composite master of Basic UML component).
+    #[test]
+    fn a_shape_painted_far_outside_its_frame_is_picked_where_it_is_seen() {
+        let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../examples/drawings/software/Basic UML component.vsdx");
+        let Ok(bytes) = std::fs::read(path) else { return };
+        let (mut driver, _) = Driver::new();
+        driver.app.engine.open(bytes).unwrap();
+        let made = driver.app.engine.add_master(0, "5", 6.0, 3.0).unwrap();
+        let ctx = driver.ctx.clone();
+        driver.app.build_page(&ctx, true);
+        driver.frames(2);
+        let shape = driver.app.scene_shape(&made).unwrap();
+        let frame = LayoutCraftApp::selection_scene_rect(shape);
+        // the middle of the picture's left half is outside the frame
+        let seen = pos2(frame.left() - frame.width() * 2.0, frame.center().y);
+        assert!(!frame.contains(seen));
+        assert_eq!(driver.app.pick_shape_raw(seen).as_deref(), Some(made.as_str()));
+    }
+
     /// The window follows the page: its fields are those of the page that is shown, so Apply cannot give one page another's size.
     #[test]
     fn page_setup_left_open_takes_the_size_of_the_page_shown() {
@@ -6853,11 +6872,24 @@ impl LayoutCraftApp {
                 continue;
             };
             // the painted extent, so a group whose frame is a hairline under its picture can be hit on the picture
-            if Self::selection_scene_rect(shape).contains(scene_pointer) {
+            if Self::hit_scene_rect(shape).contains(scene_pointer) {
                 return shape.visio_id.clone();
             }
         }
         None
+    }
+
+    /// Where a click picks a shape: its selection frame, and for a shape that paints far outside its own frame (a master drawn by
+    /// formulas that reach several times its size, like the Composite of Basic UML component) what it paints, so that it can be clicked
+    /// where it is seen.
+    fn hit_scene_rect(shape: &SceneShape) -> egui::Rect {
+        let frame = Self::selection_scene_rect(shape);
+        if shape.rot.abs() > 1e-9 {
+            return frame;
+        }
+        let (x, y, w, h) = layoutcraft_render::shape_painted_bounds(shape);
+        let painted = egui::Rect::from_min_size(egui::pos2(x as f32, y as f32), egui::vec2(w as f32, h as f32));
+        if painted.width() > frame.width() * 4.0 || painted.height() > frame.height() * 4.0 { frame.union(painted) } else { frame }
     }
 
     fn scene_shape(&self, visio_id: &str) -> Option<&SceneShape> {
