@@ -651,7 +651,10 @@ pub(crate) fn path_extent(path: &str) -> Option<(f64, f64, f64, f64)> {
             token.clear();
         }
     };
-    let take = |command: char, numbers: &mut Vec<f64>, points: &mut Vec<(f64, f64)>| {
+    // A moveto that another moveto follows directly paints nothing and is not part of the ink: Visio's spline rows
+    // start with one at the box corner and jump to the first point of the curve.
+    let mut lone_move = false;
+    let mut take = |command: char, numbers: &mut Vec<f64>, points: &mut Vec<(f64, f64)>| {
         let width = match command {
             'M' | 'L' | 'T' => 2,
             'C' => 6,
@@ -659,6 +662,10 @@ pub(crate) fn path_extent(path: &str) -> Option<(f64, f64, f64, f64)> {
             'A' => 7,
             _ => return,
         };
+        if lone_move && command == 'M' && !numbers.is_empty() {
+            points.pop();
+            lone_move = false;
+        }
         for chunk in numbers.chunks_exact(width) {
             if width == 7 {
                 // An arc bulges out of its chord: take the radii box around the chord's midpoint
@@ -676,6 +683,7 @@ pub(crate) fn path_extent(path: &str) -> Option<(f64, f64, f64, f64)> {
                 }
             }
         }
+        lone_move = command == 'M' && numbers.len() == 2;
         numbers.clear();
     };
     for c in path.chars() {
