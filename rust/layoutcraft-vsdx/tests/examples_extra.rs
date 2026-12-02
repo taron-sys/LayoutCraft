@@ -342,3 +342,16 @@ fn a_multi_field_member_text_is_painted_once_with_every_field() {
     assert!(drawn.text.contains("100 sq ft"), "{:?}", drawn.text);
     assert!(drawn.text.find("Office").unwrap() < drawn.text.find("100 sq ft").unwrap(), "the use comes before the area in {:?}", drawn.text);
 }
+
+/// A UML "Dynamic connector" is a group whose members are straight lines: Visio draws it straight between its ends, not as an elbow.
+#[test]
+fn a_group_connector_is_drawn_straight() {
+    let path = example("drawings/software/Basic UML deployment.vsdx");
+    if !path.exists() {
+        return;
+    }
+    let document = import_document(&Package::open(path).unwrap()).unwrap();
+    let connectors = &document.pages[0].connectors;
+    assert!(!connectors.is_empty());
+    assert!(connectors.iter().all(|connector| connector.route == "straight"), "{:?}", connectors.iter().map(|c| c.route.clone()).collect::<Vec<_>>());
+}

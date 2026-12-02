@@ -3279,7 +3279,9 @@ fn convert_connector(
             }
         }
     }
-    let route = if stored_path || matches!(route_style, Some(2 | 7 | 8)) {
+    // A connector that is a group (UML "Dynamic connector") draws the lines of its members, whatever its route style: straight through its bends.
+    let group_line = node.shape_type.as_deref() == Some("Group");
+    let route = if stored_path || group_line || matches!(route_style, Some(2 | 7 | 8)) {
         "straight"
     } else {
         "elbow"
