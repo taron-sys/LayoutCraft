@@ -418,3 +418,18 @@ fn a_text_angle_formula_that_cannot_be_computed_keeps_the_stored_value() {
     assert_eq!(labels.len(), 2);
     assert!(labels.iter().all(|shape| shape.text_rot.is_some_and(|angle| angle.abs() > 0.1)), "{:?}", labels.iter().map(|s| s.text_rot).collect::<Vec<_>>());
 }
+
+/// The component icon of a Component box (a group of three rectangles that is a sub-shape of the master, not a master of its own) is drawn from
+/// those rectangles, as parts of its own shape.
+#[test]
+fn a_member_group_of_a_container_is_drawn_from_its_master_shapes() {
+    let path = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../examples/drawings/software/Basic UML component.vsdx");
+    if !path.exists() {
+        return;
+    }
+    let document = import_document(&Package::open(path).unwrap()).unwrap();
+    for icon in ["27", "56", "64"] {
+        let shape = document.pages[0].shapes.iter().find(|shape| shape.visio_id.as_deref() == Some(icon)).unwrap_or_else(|| panic!("no shape {icon}"));
+        assert!(shape.parts.len() >= 3, "the icon {icon} draws {} parts", shape.parts.len());
+    }
+}
