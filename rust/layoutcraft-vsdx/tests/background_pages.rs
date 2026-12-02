@@ -1,7 +1,7 @@
 //! Background pages: making a page a background, showing one beneath another page, the shell's page indexes counting only the
 //! pages that are not backgrounds, and the references being dropped when a background becomes an ordinary page again.
 use layoutcraft_vsdx::draw::{draw_shape, DrawKind};
-use layoutcraft_vsdx::pageops::{add_page, background_info, delete_page, make_background, make_foreground, move_page, rename_page, set_back_page};
+use layoutcraft_vsdx::pageops::{add_page, background_info, delete_page, make_background, make_foreground, move_page, rename_page, set_back_page, set_drawing_scale};
 use layoutcraft_vsdx::{import_document, write_blank_document, BlankOptions, Package};
 
 fn package(bytes: Vec<u8>) -> Package {
@@ -111,4 +111,21 @@ fn refusals() {
     let one = package(delete_page(&package(delete_page(&p, 2).unwrap()), 1).unwrap());
     assert!(make_background(&one, 0).is_err());
     assert!(make_foreground(&p, "0").is_err(), "not a background page");
+}
+
+/// A background drawn 1:2 under a page drawn 1:1 keeps its paper size: its shapes are half as long in the page's units, and the sheet's
+/// bottom edge stays the bottom edge (the gap below a shape shrinks with the drawing). It used to be left out.
+#[test]
+fn a_background_at_another_scale_is_shown_at_the_scale_of_the_page() {
+    let p = three_pages();
+    let p = package(set_drawing_scale(&p, 0, 1.0, "in", 2.0, "in").unwrap()); // "Main" holds the rectangle
+    let own = import_document(&p).unwrap().pages[0].shapes[0].clone();
+    let p = package(make_background(&p, 0).unwrap());
+    let id = background_info(&p).unwrap().backgrounds[0].0.clone();
+    let p = package(set_back_page(&p, 1, Some(&id)).unwrap()); // "Third", drawn 1:1
+    let shown = import_document(&p).unwrap().pages[1].shapes[0].clone();
+    let close = |a: f64, b: f64| (a - b).abs() < 1e-6;
+    assert!(close(shown.w, own.w * 0.5) && close(shown.h, own.h * 0.5) && close(shown.x, own.x * 0.5), "{shown:?} against {own:?}");
+    let sheet = 11.0 * 96.0;
+    assert!(close(sheet - (shown.y + shown.h), 0.5 * (sheet - (own.y + own.h))), "{shown:?} against {own:?}");
 }

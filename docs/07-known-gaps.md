@@ -43,7 +43,7 @@ Differences from a Visio-made blank drawing noted then (none caused a dialog; al
 | Rich text: text-level hyperlink runs, some field formats | Unverified | |
 | Non-uniform `SplineStart` knot layouts are approximated; curves are sampled | Unverified | |
 | `Rounding` on non-rectangular geometry is approximated by the bounding rectangle | Unverified | |
-| Drawing-scale edge cases (rotated, anisotropic, background pages at another scale) | Unverified | |
+| Drawing-scale edge cases (rotated, anisotropic, background pages at another scale: scaled to the page, not yet compared with Visio) | Unverified | |
 | Data graphics made by Visio are not instantiated or rebound; no recordsets | Unverified | |
 | Rectangular gradients, 3-D lighting and rotation, some shadow defaults are approximate | Unverified | |
 | Parts of themes and quick styles (pattern fills, bevel and 3-D effects) are not modelled | Unverified | |

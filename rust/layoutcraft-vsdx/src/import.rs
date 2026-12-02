@@ -220,11 +220,10 @@ pub fn import_document_with(
         let background_start = shapes.len();
         // Composite a referenced background page beneath the foreground.
         if let Some(back_part) = page.back_part.as_deref() {
-            let scales_match = page
-                .back_scale
-                .map(|scale| (scale - foreground_scale).abs() < 1e-6)
-                .unwrap_or(true);
-            if scales_match {
+            // A background drawn at another scale keeps its paper size: its lengths are converted from its own drawing units to the
+            // foreground's (paper = length * scale), so a frame drawn 1:10 still fills the sheet of a 1:15 page.
+            let back_factor = page.back_scale.filter(|scale| *scale > 0.0).map_or(1.0, |scale| scale / foreground_scale);
+            {
                 if let Ok(back_tree) = package.page_shapes(back_part) {
                     if let Ok(mut back_resolved) = catalog.resolve(&back_tree) {
                         positive_line_boxes(&mut back_resolved);
@@ -243,6 +242,9 @@ pub fn import_document_with(
                                 None,
                                 true,
                             );
+                        }
+                        if (back_factor - 1.0).abs() > 1e-9 {
+                            scale_background_shapes(&mut shapes[background_start..], back_factor, (page_height - back_factor * back_height) * DPI);
                         }
                         apply_layer_visibility(&mut shapes[background_start..], &back_resolved, &page.back_layers);
                         apply_layer_colors(&mut shapes[background_start..], &back_resolved, &page.back_layers);
@@ -488,6 +490,99 @@ fn apply_layer_visibility(
 /// `rot` in degrees), so a rotated group keeps its oriented frame; `bounds` is
 /// the axis-aligned box of that frame. A group with no usable `Width`/`Height`
 /// falls back to the union of its descendants' boxes (`frame.rot` = 0).
+/// Brings the shapes of a background page drawn at another scale to the scale of the page that shows them: every length of the drawing
+/// is multiplied by `factor` (background scale / foreground scale), the vertical origin moves by `y_shift` pixels (the page heights differ
+/// when the sheets do). Line weights and font sizes are paper lengths and stay (the renderer leaves them alone for the page scale too).
+fn scale_background_shapes(shapes: &mut [Shape], factor: f64, y_shift: f64) {
+    let scale_box = |value: &mut Value| {
+        if let Some(object) = value.as_object_mut() {
+            for key in ["x", "y", "w", "h"] {
+                if let Some(number) = object.get(key).and_then(Value::as_f64) {
+                    object.insert(key.to_string(), json!(number * factor));
+                }
+            }
+        }
+    };
+    for shape in shapes {
+        shape.x *= factor;
+        shape.y = shape.y * factor + y_shift;
+        shape.w *= factor;
+        shape.h *= factor;
+        shape.rounding = shape.rounding.map(|rounding| rounding * factor);
+        for part in &mut shape.parts {
+            part.d = scale_path_lengths(&part.d, factor);
+        }
+        for sub in &mut shape.sub_texts {
+            sub.x *= factor;
+            sub.y *= factor;
+            sub.w *= factor;
+            sub.h *= factor;
+        }
+        if let Some(text_box) = &mut shape.text_box {
+            scale_box(text_box);
+        }
+        if let Some(shadow) = &mut shape.shadow {
+            shadow.dx *= factor;
+            shadow.dy *= factor;
+            shadow.blur *= factor;
+        }
+        if let Some(bevel) = &mut shape.bevel {
+            bevel.width *= factor;
+            bevel.height *= factor;
+        }
+        if let Some(glow) = &mut shape.glow {
+            glow.radius *= factor;
+        }
+        if let Some(edge) = &mut shape.soft_edge {
+            edge.radius *= factor;
+        }
+        if let Some(reflection) = &mut shape.reflection {
+            reflection.distance *= factor;
+            reflection.blur *= factor;
+        }
+    }
+}
+
+/// Multiplies the coordinates and radii of an SVG path (`M L H V C S Q T A Z`, absolute or relative) by `factor`; the rotation and the
+/// two flags of an arc stay.
+fn scale_path_lengths(path: &str, factor: f64) -> String {
+    let mut out = String::with_capacity(path.len());
+    let mut command = ' ';
+    let mut position = 0usize;
+    let mut token = String::new();
+    let flush = |token: &mut String, command: char, position: &mut usize, out: &mut String| {
+        if token.is_empty() {
+            return;
+        }
+        let value: f64 = token.parse().unwrap_or(0.0);
+        let scaled = match command.to_ascii_uppercase() {
+            'A' => !matches!(*position % 7, 2 | 3 | 4),
+            _ => true,
+        };
+        out.push(' ');
+        out.push_str(&format!("{}", if scaled { (value * factor * 1000.0).round() / 1000.0 } else { value }));
+        *position += 1;
+        token.clear();
+    };
+    for c in path.chars() {
+        if c.is_ascii_alphabetic() && c != 'e' && c != 'E' {
+            flush(&mut token, command, &mut position, &mut out);
+            command = c;
+            position = 0;
+            out.push(c);
+        } else if c == ',' || c.is_whitespace() {
+            flush(&mut token, command, &mut position, &mut out);
+        } else if c == '-' && !token.is_empty() && !token.ends_with(['e', 'E']) {
+            flush(&mut token, command, &mut position, &mut out);
+            token.push(c);
+        } else {
+            token.push(c);
+        }
+    }
+    flush(&mut token, command, &mut position, &mut out);
+    out
+}
+
 fn collect_groups(resolved: &[ResolvedShape], shapes: &[Shape], page_height: f64) -> Vec<Value> {
     fn descendants(node: &ResolvedShape, out: &mut std::collections::HashSet<String>) {
         for child in &node.children {
