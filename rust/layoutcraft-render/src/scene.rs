@@ -1807,7 +1807,7 @@ impl Bounds {
         // an inner shadow (type 3) is drawn inside the shape and adds nothing to the bounds
         let outer_shadow = shape.shadow.as_ref().filter(|shadow| shadow.kind != 3);
         let shadow_pad = outer_shadow
-            .map(|shadow| shadow.blur.max(0.0) + shadow.dx.abs().max(shadow.dy.abs()))
+            .map(|shadow| shadow.blur.max(0.0))
             .unwrap_or(0.0);
         let effect_pad = shape
             .glow
