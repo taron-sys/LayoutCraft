@@ -404,3 +404,17 @@ fn a_connector_label_takes_the_colour_of_its_own_theme() {
     let colours: Vec<_> = document.pages[2].connectors.iter().filter_map(|connector| connector.label_style.as_ref().map(|style| style.color.clone())).collect();
     assert!(colours.iter().all(|colour| colour == "#000000"), "{colours:?}");
 }
+
+/// A text angle whose formula the evaluator cannot compute (GRAVITY, on the Required Interface label) keeps the value Visio stored: both
+/// "Prodcut accessor" labels of Basic UML component are turned to read upward, not just the one that has a plain value.
+#[test]
+fn a_text_angle_formula_that_cannot_be_computed_keeps_the_stored_value() {
+    let path = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../examples/drawings/software/Basic UML component.vsdx");
+    if !path.exists() {
+        return;
+    }
+    let document = import_document(&Package::open(path).unwrap()).unwrap();
+    let labels: Vec<_> = document.pages[0].shapes.iter().filter(|shape| shape.label == "Prodcut accessor").collect();
+    assert_eq!(labels.len(), 2);
+    assert!(labels.iter().all(|shape| shape.text_rot.is_some_and(|angle| angle.abs() > 0.1)), "{:?}", labels.iter().map(|s| s.text_rot).collect::<Vec<_>>());
+}

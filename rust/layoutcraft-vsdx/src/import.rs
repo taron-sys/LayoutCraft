@@ -4704,9 +4704,11 @@ fn text_rotation(node: &ResolvedShape) -> Option<f64> {
         .filter(|formula| *formula != "Inh" && *formula != "No Formula" && !formula.is_empty())
     {
         let values = instance_values(node);
+        // a formula the evaluator cannot compute (GRAVITY of a Required Interface label) keeps the value Visio stored with it
         formula::evaluate(text, &mut |reference| {
             lookup_instance_ref(node, &values, reference)
-        })?
+        })
+        .or_else(|| cell.value.as_deref()?.parse::<f64>().ok())?
     } else {
         cell.value.as_deref()?.parse::<f64>().ok()?
     };
