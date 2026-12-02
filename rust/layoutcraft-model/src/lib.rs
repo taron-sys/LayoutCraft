@@ -368,6 +368,10 @@ pub struct Shape {
     /// True when every layer the shape belongs to is hidden: not drawn.
     #[serde(default, skip_serializing_if = "is_false")]
     pub layer_hidden: bool,
+    /// True when the body of the group this shape belongs to already paints this shape's text (a master sub-shape that shows the text the
+    /// page typed in): the shape keeps its text for editing and export, the scene does not draw it a second time.
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub text_in_body: bool,
     /// The colour of the first layer of the shape that has one (the layer's `Color` cell): Visio then draws the shape's lines and
     /// text in it and its fill white. NOT serialized: the golden model JSON stays as it was; the renderer reads the in-memory model.
     #[serde(default, skip_serializing)]
@@ -506,6 +510,20 @@ pub struct ShapePart {
     pub source: Option<PartSource>,
     #[serde(flatten)]
     pub extra: Extra,
+}
+
+/// The look of a connector's text, from its Character and text block cells (`Size`, `Font`, `Color`, `Style`, `TxtAngle`, `TxtWidth`). Absent: the
+/// renderer's default. Sizes in pixels, `angle` in radians counter-clockwise as Visio's `TxtAngle`.
+#[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize)]
+pub struct ConnectorText {
+    pub font_size: f64,
+    pub font_family: String,
+    pub color: String,
+    pub bold: bool,
+    pub italic: bool,
+    pub angle: f64,
+    /// The width of the text block when the connector gives one (the text wraps to it).
+    pub width: Option<f64>,
 }
 
 /// A Visio line end: `BeginArrow`/`EndArrow` type with its size index (`BeginArrowSize`/`EndArrowSize`).
@@ -727,6 +745,12 @@ pub struct Connector {
     pub begin_line_end: Option<LineEnd>,
     #[serde(default, skip_serializing)]
     pub end_line_end: Option<LineEnd>,
+    /// The look of the label (see `ConnectorText`). NOT serialized: the golden model JSON stays as it was; the renderer reads the in-memory model.
+    #[serde(default, skip_serializing)]
+    pub label_style: Option<ConnectorText>,
+    /// The radius in pixels with which an elbow connector rounds its corners (`Rounding`). NOT serialized, like `label_style`.
+    #[serde(default, skip_serializing)]
+    pub corner_radius: Option<f64>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub route_style: Option<u32>,
     #[serde(default, skip_serializing_if = "Option::is_none")]

@@ -13,7 +13,7 @@ fn collect<'a>(shapes: &'a [Shape], out: &mut Vec<&'a Shape>) {
 /// callout, Heading, Data bar and Icon set instances.
 #[test]
 fn native_data_graphics_are_tagged_without_changing_geometry() {
-    let source = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../examples/Network Diagram_start.vsdx");
+    let source = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../examples/drawings/network/Network Diagram_start.vsdx");
     let document = import_document(&Package::open(&source).unwrap()).unwrap();
 
     let mut tagged = Vec::new();

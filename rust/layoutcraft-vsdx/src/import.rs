@@ -9,7 +9,7 @@ use serde_json::{json, Map, Value};
 use std::collections::BTreeMap;
 use std::f64::consts::PI;
 
-use layoutcraft_model::{
+use layoutcraft_model::{ConnectorText, 
     Connector, DataRow, Document, Endpoint, Page, Shape, ShapePart, SCHEMA_VERSION,
 };
 
@@ -220,11 +220,10 @@ pub fn import_document_with(
         let background_start = shapes.len();
         // Composite a referenced background page beneath the foreground.
         if let Some(back_part) = page.back_part.as_deref() {
-            let scales_match = page
-                .back_scale
-                .map(|scale| (scale - foreground_scale).abs() < 1e-6)
-                .unwrap_or(true);
-            if scales_match {
+            // A background drawn at another scale keeps its paper size: its lengths are converted from its own drawing units to the
+            // foreground's (paper = length * scale), so a frame drawn 1:10 still fills the sheet of a 1:15 page.
+            let back_factor = page.back_scale.filter(|scale| *scale > 0.0).map_or(1.0, |scale| scale / foreground_scale);
+            {
                 if let Ok(back_tree) = package.page_shapes(back_part) {
                     if let Ok(mut back_resolved) = catalog.resolve(&back_tree) {
                         positive_line_boxes(&mut back_resolved);
@@ -244,6 +243,9 @@ pub fn import_document_with(
                                 true,
                             );
                         }
+                        if (back_factor - 1.0).abs() > 1e-9 {
+                            scale_background_shapes(&mut shapes[background_start..], back_factor, (page_height - back_factor * back_height) * DPI);
+                        }
                         apply_layer_visibility(&mut shapes[background_start..], &back_resolved, &page.back_layers);
                         apply_layer_colors(&mut shapes[background_start..], &back_resolved, &page.back_layers);
                         let back_rels = package.relationships(back_part)?;
@@ -258,6 +260,12 @@ pub fn import_document_with(
             if shape.label.trim().parse::<u32>().is_ok() {
                 shape.label = (page_index + 1).to_string();
                 shape.rich = None;
+            }
+            // the page number of a title block is a sub-shape of the group body, which holds the number the file cached
+            for sub in &mut shape.sub_texts {
+                if sub.text.trim().parse::<u32>().is_ok() {
+                    sub.text = (page_index + 1).to_string();
+                }
             }
         }
         z = 0;
@@ -488,6 +496,99 @@ fn apply_layer_visibility(
 /// `rot` in degrees), so a rotated group keeps its oriented frame; `bounds` is
 /// the axis-aligned box of that frame. A group with no usable `Width`/`Height`
 /// falls back to the union of its descendants' boxes (`frame.rot` = 0).
+/// Brings the shapes of a background page drawn at another scale to the scale of the page that shows them: every length of the drawing
+/// is multiplied by `factor` (background scale / foreground scale), the vertical origin moves by `y_shift` pixels (the page heights differ
+/// when the sheets do). Line weights and font sizes are paper lengths and stay (the renderer leaves them alone for the page scale too).
+fn scale_background_shapes(shapes: &mut [Shape], factor: f64, y_shift: f64) {
+    let scale_box = |value: &mut Value| {
+        if let Some(object) = value.as_object_mut() {
+            for key in ["x", "y", "w", "h"] {
+                if let Some(number) = object.get(key).and_then(Value::as_f64) {
+                    object.insert(key.to_string(), json!(number * factor));
+                }
+            }
+        }
+    };
+    for shape in shapes {
+        shape.x *= factor;
+        shape.y = shape.y * factor + y_shift;
+        shape.w *= factor;
+        shape.h *= factor;
+        shape.rounding = shape.rounding.map(|rounding| rounding * factor);
+        for part in &mut shape.parts {
+            part.d = scale_path_lengths(&part.d, factor);
+        }
+        for sub in &mut shape.sub_texts {
+            sub.x *= factor;
+            sub.y *= factor;
+            sub.w *= factor;
+            sub.h *= factor;
+        }
+        if let Some(text_box) = &mut shape.text_box {
+            scale_box(text_box);
+        }
+        if let Some(shadow) = &mut shape.shadow {
+            shadow.dx *= factor;
+            shadow.dy *= factor;
+            shadow.blur *= factor;
+        }
+        if let Some(bevel) = &mut shape.bevel {
+            bevel.width *= factor;
+            bevel.height *= factor;
+        }
+        if let Some(glow) = &mut shape.glow {
+            glow.radius *= factor;
+        }
+        if let Some(edge) = &mut shape.soft_edge {
+            edge.radius *= factor;
+        }
+        if let Some(reflection) = &mut shape.reflection {
+            reflection.distance *= factor;
+            reflection.blur *= factor;
+        }
+    }
+}
+
+/// Multiplies the coordinates and radii of an SVG path (`M L H V C S Q T A Z`, absolute or relative) by `factor`; the rotation and the
+/// two flags of an arc stay.
+fn scale_path_lengths(path: &str, factor: f64) -> String {
+    let mut out = String::with_capacity(path.len());
+    let mut command = ' ';
+    let mut position = 0usize;
+    let mut token = String::new();
+    let flush = |token: &mut String, command: char, position: &mut usize, out: &mut String| {
+        if token.is_empty() {
+            return;
+        }
+        let value: f64 = token.parse().unwrap_or(0.0);
+        let scaled = match command.to_ascii_uppercase() {
+            'A' => !matches!(*position % 7, 2 | 3 | 4),
+            _ => true,
+        };
+        out.push(' ');
+        out.push_str(&format!("{}", if scaled { (value * factor * 1000.0).round() / 1000.0 } else { value }));
+        *position += 1;
+        token.clear();
+    };
+    for c in path.chars() {
+        if c.is_ascii_alphabetic() && c != 'e' && c != 'E' {
+            flush(&mut token, command, &mut position, &mut out);
+            command = c;
+            position = 0;
+            out.push(c);
+        } else if c == ',' || c.is_whitespace() {
+            flush(&mut token, command, &mut position, &mut out);
+        } else if c == '-' && !token.is_empty() && !token.ends_with(['e', 'E']) {
+            flush(&mut token, command, &mut position, &mut out);
+            token.push(c);
+        } else {
+            token.push(c);
+        }
+    }
+    flush(&mut token, command, &mut position, &mut out);
+    out
+}
+
 fn collect_groups(resolved: &[ResolvedShape], shapes: &[Shape], page_height: f64) -> Vec<Value> {
     fn descendants(node: &ResolvedShape, out: &mut std::collections::HashSet<String>) {
         for child in &node.children {
@@ -1288,6 +1389,7 @@ fn flatten_node(
         }
         shape
     });
+    let body_drawn = shape.is_some();
     if let Some(shape) = shape {
         shapes.push(shape);
         *z += 1;
@@ -1306,6 +1408,10 @@ fn flatten_node(
                 if member {
                     stack.push(node.id.clone());
                 }
+                // the body already paints a member that is one of the master's own sub-shapes (a title block whose title the page types in):
+                // its text is drawn there, with the page's overrides
+                let start = shapes.len();
+                let by_body = body_drawn && !has_foreign(child) && !child.master_explicit && painted_by_body(node, child);
                 flatten_node(
                     child,
                     self_transform,
@@ -1318,6 +1424,11 @@ fn flatten_node(
                     container,
                     include_inherited,
                 );
+                if by_body {
+                    for painted in &mut shapes[start..] {
+                        painted.text_in_body = true;
+                    }
+                }
                 if member {
                     stack.pop();
                 }
@@ -1336,9 +1447,23 @@ fn flatten_node(
 /// plain black here.
 fn themed_text_of(node: &ResolvedShape, theme: &Theme, has_fill: bool) -> Option<String> {
     if foreign_theme_index(node) {
-        return Some("#000000".to_string());
+        // A shape whose own ThemeIndex differs from its master's takes its colours from that theme part when the package carries it (a
+        // Linear connector of a stencil made for another theme: blue labels); one that keeps its master's theme stays black (the
+        // sequence messages of ucmnme-masters, Visio-checked).
+        let own = numeric_cell(find_chain(&node.cells, "ThemeIndex"));
+        let master = node.master_top_user.get("ThemeIndex").copied();
+        return own
+            .filter(|index| master != Some(*index))
+            .and_then(|index| theme.themed_text_of_part(index as u32, has_fill))
+            .or_else(|| Some("#000000".to_string()));
     }
     theme.themed_text(has_fill)
+}
+
+/// A member of a master-backed group that is the instance of one of the master's own sub-shapes (`MasterShape`): the group's body already
+/// draws it, with the page's overrides, so the scene must not draw its text a second time.
+fn painted_by_body(group: &ResolvedShape, member: &ResolvedShape) -> bool {
+    member.master_shape_id.as_ref().is_some_and(|id| group.master_children.iter().any(|master_child| &master_child.id == id))
 }
 
 pub(crate) fn foreign_theme_index(node: &ResolvedShape) -> bool {
@@ -2090,7 +2215,8 @@ fn text_block(node: &ResolvedShape, styles: &DocumentStyles, w_px: f64, h_px: f6
 /// (`MIN(Width*2.5,TEXTWIDTH(TheText))`) can make the block narrower than the text, and Visio then wraps it (its saved `TxtHeight` is two lines).
 pub(crate) fn formula_fits_text_line(formula: &str) -> bool {
     let upper = formula.to_ascii_uppercase();
-    upper.contains("TEXTWIDTH(") && !upper.contains("MIN(")
+    // the width of the shape's own text: `TEXTWIDTH(Sheet.7!TheText,...)` measures another shape's text, as part of a sum
+    upper.contains("TEXTWIDTH(THETEXT") && !upper.contains("MIN(")
 }
 
 /// `TxtWidth` is `TEXTWIDTH(...)`, written on the shape or (a saved instance says only `Inh`) on its master shape.
@@ -2271,7 +2397,7 @@ fn instance_field_value(node: &ResolvedShape, ix: &str) -> Option<String> {
 }
 
 /// The shape's text with instance field results substituted, when it has any.
-fn effective_text(node: &ResolvedShape) -> Option<String> {
+pub(crate) fn effective_text(node: &ResolvedShape) -> Option<String> {
     let overridden = node.text_tokens.iter().any(|token| {
         matches!(token, TextToken::Field { ix, .. } if instance_field_value(node, ix).is_some())
     });
@@ -2806,6 +2932,7 @@ fn convert_shape(
         .unwrap_or("")
         .trim_end_matches(['\r', '\n'])
         .to_string();
+    let mut text_in_body = false;
     let placeholder = matches!(label.trim(), "" | "Label" | "Abc" | "?");
     if placeholder {
         if let Some(text) =
@@ -2821,6 +2948,8 @@ fn convert_shape(
         } else if let Some(fields) = field_label(node) {
             label = fields;
             rich = None;
+            // a body that already draws the members' own texts shows them: the label stays for editing and export
+            text_in_body = !sub_texts.is_empty();
         }
     }
     if label.trim().is_empty()
@@ -2896,6 +3025,7 @@ fn convert_shape(
         native_data_graphic: None,
         layers: layer_members(node),
         layer_hidden: false,
+        text_in_body,
         layer_color: None,
         paragraph_spacing,
         front_parts,
@@ -3102,6 +3232,25 @@ fn connector_page_point(parent: &Transform, page_height: f64, x_in: f64, y_in: f
     (wx * DPI, (page_height - wy) * DPI)
 }
 
+
+/// The first and last point of a connector's own stored geometry, as page pixels. Visio draws that path; a converter that writes the
+/// path without recalculating the glue (a Lucidchart line) leaves BeginX/EndX at another place.
+fn stored_geometry_ends(node: &ResolvedShape, parent: &Transform, page_height: f64) -> Option<((f64, f64), (f64, f64))> {
+    let pin_x = cell_num(node, "PinX")?;
+    let pin_y = cell_num(node, "PinY")?;
+    let loc_x = cell_num(node, "LocPinX").unwrap_or(0.0);
+    let loc_y = cell_num(node, "LocPinY").unwrap_or(0.0);
+    let (w_in, h_in) = (cell_num(node, "Width").unwrap_or(0.0), cell_num(node, "Height").unwrap_or(0.0));
+    let section = node.sections.iter().find(|section| section.name == "Geometry")?;
+    let mut points = section.rows.iter().filter_map(|row| {
+        let (x, y) = (row_cell_num(row, "X")?, row_cell_num(row, "Y")?);
+        let (x, y) = if row.row_type.as_deref().unwrap_or("").starts_with("Rel") { (x * w_in, y * h_in) } else { (x, y) };
+        Some(connector_page_point(parent, page_height, pin_x - loc_x + x, pin_y - loc_y + y))
+    });
+    let first = points.next()?;
+    let last = points.last()?;
+    Some((first, last))
+}
 #[allow(clippy::too_many_arguments)]
 fn convert_connector(
     node: &ResolvedShape,
@@ -3115,11 +3264,33 @@ fn convert_connector(
 ) -> Connector {
     let begin_target = ends.and_then(|e| e.begin.as_deref());
     let end_target = ends.and_then(|e| e.end.as_deref());
-    let from = endpoint(node, parent, page_height, true, begin_target, ends.and_then(|e| e.begin_site), targets);
-    let to = endpoint(node, parent, page_height, false, end_target, ends.and_then(|e| e.end_site), targets);
+    let mut from = endpoint(node, parent, page_height, true, begin_target, ends.and_then(|e| e.begin_site), targets);
+    let mut to = endpoint(node, parent, page_height, false, end_target, ends.and_then(|e| e.end_site), targets);
     let (waypoints, hops) = connector_waypoints(node, parent, page_height);
     let route_style = cell_num(node, "ShapeRouteStyle").map(|v| v as u32);
-    let route = if matches!(route_style, Some(2 | 7 | 8)) {
+    // A path stored with no bend whose ends are clearly not at BeginX/EndX: Visio draws the stored path.
+    let mut stored_path = false;
+    // (a connector whose glue is recalculated to a connection point keeps that point: its geometry is as stale as its cached ends)
+    let recalculated = ends.is_some_and(|e| e.begin_site.is_some() || e.end_site.is_some());
+    if waypoints.is_empty() && !recalculated {
+        if let Some((first, last)) = stored_geometry_ends(node, parent, page_height) {
+            let away = |end: &Endpoint, at: (f64, f64)| {
+                end.point.as_ref().is_some_and(|p| (p["x"].as_f64().unwrap_or(at.0) - at.0).hypot(p["y"].as_f64().unwrap_or(at.1) - at.1) > 0.08 * DPI)
+            };
+            if away(&from, first) || away(&to, last) {
+                from.point = Some(json!({ "x": first.0, "y": first.1 }));
+                from.side = None;
+                from.local = None;
+                to.point = Some(json!({ "x": last.0, "y": last.1 }));
+                to.side = None;
+                to.local = None;
+                stored_path = true;
+            }
+        }
+    }
+    // A connector that is a group (UML "Dynamic connector") draws the lines of its members, whatever its route style: straight through its bends.
+    let group_line = node.shape_type.as_deref() == Some("Group");
+    let route = if stored_path || group_line || matches!(route_style, Some(2 | 7 | 8)) {
         "straight"
     } else {
         "elbow"
@@ -3141,6 +3312,19 @@ fn convert_connector(
         styles,
         themed_end_arrow,
     );
+    let label_text = effective_text(node).as_deref().or(node.text.as_deref()).is_some_and(|text| !text.trim().is_empty());
+    let label_style = label_text.then(|| {
+        let text = resolve_text(node, &style, theme, false);
+        ConnectorText {
+            font_size: text.font_size,
+            font_family: text.font_family,
+            color: text.text_color,
+            bold: text.bold,
+            italic: text.italic,
+            angle: cell_num(node, "TxtAngle").unwrap_or(0.0),
+            width: cell_num(node, "TxtWidth").filter(|width| *width > 1e-6).map(|width| width * DPI),
+        }
+    });
     let label_point = connector_label_point(node, parent, page_height);
     Connector {
         id: None,
@@ -3150,21 +3334,24 @@ fn convert_connector(
         route: route.to_string(),
         waypoints,
         hops,
-        label: node
-            .text
+        // a message whose text is a field takes the result stored in the instance's Field row, as a shape does
+        label: effective_text(node)
             .as_deref()
+            .or(node.text.as_deref())
             .unwrap_or("")
             .trim_end_matches(['\r', '\n'])
             .to_string(),
         label_point,
         group: None,
         stroke: Some(paint.stroke.clone()),
-        stroke_width: Some(paint.stroke_width.max(1.0)),
+        stroke_width: Some(paint.stroke_width.max(0.2)),
         stroke_style: Some(paint.dash.clone().unwrap_or_else(|| "solid".to_string())),
         arrow_start: Some(arrow_kind(begin_arrow)),
         arrow_end: Some(arrow_kind(end_arrow)),
         begin_line_end: gallery_line_end(begin_arrow, node.cells.get("BeginArrowSize")),
         end_line_end: gallery_line_end(end_arrow, node.cells.get("EndArrowSize")),
+        label_style,
+        corner_radius: rounding_value(node),
         route_style,
         con_fixed_code: cell_num(node, "ConFixedCode").map(|v| v as u32),
         line_route_ext: cell_num(node, "ConLineRouteExt").map(|v| v as u32),
@@ -3182,7 +3369,7 @@ fn convert_connector(
 }
 
 fn connector_label_point(node: &ResolvedShape, parent: &Transform, page_height: f64) -> Option<Value> {
-    if node.text.as_deref().unwrap_or("").trim().is_empty() {
+    if effective_text(node).as_deref().or(node.text.as_deref()).unwrap_or("").trim().is_empty() {
         return None;
     }
     let pin_x = cell_num(node, "PinX")?;
@@ -3242,11 +3429,11 @@ fn arrow_value(
     0.0
 }
 
-/// The Visio line end of a connector end when its type is a gallery kind (1-35) other than the plain filled
+/// The Visio line end of a connector end when its type is a gallery kind (1-45) other than the plain filled
 /// triangle (4), which `arrow_kind` and the renderer's connector arrow already draw.
 fn gallery_line_end(kind: f64, size_cell: Option<&Cell>) -> Option<layoutcraft_model::LineEnd> {
     let kind = kind as i64;
-    if !(1..=35).contains(&kind) || kind == 4 {
+    if !(1..=45).contains(&kind) || kind == 4 {
         return None;
     }
     let size = size_cell.and_then(|cell| numeric_cell(Some(cell))).map_or(2, |value| value.max(0.0) as u32);
@@ -4517,9 +4704,11 @@ fn text_rotation(node: &ResolvedShape) -> Option<f64> {
         .filter(|formula| *formula != "Inh" && *formula != "No Formula" && !formula.is_empty())
     {
         let values = instance_values(node);
+        // a formula the evaluator cannot compute (GRAVITY of a Required Interface label) keeps the value Visio stored with it
         formula::evaluate(text, &mut |reference| {
             lookup_instance_ref(node, &values, reference)
-        })?
+        })
+        .or_else(|| cell.value.as_deref()?.parse::<f64>().ok())?
     } else {
         cell.value.as_deref()?.parse::<f64>().ok()?
     };
@@ -4588,5 +4777,6 @@ mod fit_line_tests {
         assert!(formula_fits_text_line("MAX(TEXTWIDTH(TheText),Width)"));
         assert!(!formula_fits_text_line("GUARD(MIN(Width*2.5,TEXTWIDTH(TheText)))"), "a capped block wraps");
         assert!(!formula_fits_text_line("Width*1.5"));
+        assert!(!formula_fits_text_line("(Width-User.CalloutMargin*2)*IF(User.LabelPosition=1,1-TEXTWIDTH(Sheet.7!TheText,Sheet.7!TxtWidth)/Width,1)"), "the text of another shape");
     }
 }

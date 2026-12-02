@@ -155,8 +155,8 @@ line breaks, and are included in scene bounds. Pages with a drawing scale
 points into paper space while font sizes and stroke widths stay paper sized.
 Master-body children scale from master to instance and compose rotation/flip;
 pictures inherited from masters resolve through the master's relationships.
-Referenced background pages are composited beneath the foreground when their
-drawing scale matches. The next fidelity work is native data graphics/writers, gradient
+Referenced background pages are composited beneath the foreground. One drawn at another
+scale keeps its paper size: the importer multiplies its lengths by background scale / page scale (geometry, text boxes, effects; font sizes and stroke widths are paper lengths and stay) and moves the vertical origin by the difference of the sheet heights. The next fidelity work is native data graphics/writers, gradient
 pattern codes 25-40 and full 3-D lighting/rotation; the headless path itself is
 stable.
 

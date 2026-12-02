@@ -135,7 +135,7 @@ fn rotated_groups_and_containers_are_consistent() {
         .find(|g| g["frame"]["rot"].as_f64().is_some_and(|r| r.abs() > 1.0))
         .expect("a rotated group frame");
     assert!(turned["bounds"]["w"].as_f64().unwrap() > turned["frame"]["w"].as_f64().unwrap() - 1e-6);
-    let network = import("examples/basic-network-diagram.vsdx");
+    let network = import("examples/drawings/network/basic-network-diagram.vsdx");
     assert!(check_groups(&network) >= 1);
     assert!(network.pages[0]
         .groups

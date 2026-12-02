@@ -124,7 +124,7 @@ fn simple_corpora_import_geometry_labels_and_shape_data() {
 fn direct_style_cells_reach_the_editable_shape() {
     let root = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../..");
     let golden = root.join("test/golden");
-    let package = Package::open(root.join("examples/MS Example.vsdx")).unwrap();
+    let package = Package::open(root.join("examples/drawings/misc/MS Example.vsdx")).unwrap();
     let imported = import_document(&package).unwrap();
     let expected = Document::open(golden.join("models/examples-ms-example.json")).unwrap();
     let shape = imported.pages[0]
@@ -494,7 +494,7 @@ fn themes_and_quick_styles_resolve_expected_paints() {
 fn master_derived_theme_palette_is_imported() {
     let root = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../..");
     let golden = root.join("test/golden");
-    let package = Package::open(root.join("examples/MS Example.vsdx")).unwrap();
+    let package = Package::open(root.join("examples/drawings/misc/MS Example.vsdx")).unwrap();
     let imported = import_document(&package).unwrap();
     let expected = Document::open(golden.join("models/examples-ms-example.json")).unwrap();
     assert_eq!(imported.theme, expected.theme);

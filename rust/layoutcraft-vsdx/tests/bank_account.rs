@@ -8,7 +8,7 @@ use std::path::PathBuf;
 use layoutcraft_vsdx::{import_document, Package};
 
 fn bank() -> layoutcraft_model::Document {
-    let path = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../examples/Bank Account database.vsdx");
+    let path = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../examples/drawings/software/Bank Account database.vsdx");
     import_document(&Package::open(path).unwrap()).unwrap()
 }
 

@@ -429,6 +429,8 @@ pub struct Theme {
     pub active_variation: usize,
     pub name: String,
     pub scheme_enum: Option<String>,
+    /// The colour slots of every theme part by the number of its colour scheme (`schemeEnum`): a shape with a `ThemeIndex` of its own reads its colours here.
+    pub part_slots: BTreeMap<u32, BTreeMap<String, String>>,
     /// Line widths (points) from the theme's `fmtScheme/lnStyleLst`, in order.
     pub line_weights_pt: Vec<f64>,
     /// `fmtScheme/fillStyleLst` and `fmtScheme/lnStyleLst` colour entries.
@@ -521,6 +523,16 @@ impl Theme {
             .map(str::to_string)
             .collect();
         parts.sort();
+        for part in &parts {
+            let Ok(text) = package.text(part) else { continue };
+            let Some(number) = text.find("<a:clrScheme").and_then(|at| { let e = text[at..].find("schemeEnum=")? + at + "schemeEnum=".len() + 1; text[e..].split(['"', '\'']).next()?.parse::<u32>().ok() }) else { continue };
+            if let Ok(theme_doc) = package.xml(part) {
+                let slots = read_scheme(&theme_doc);
+                if !slots.is_empty() {
+                    theme.part_slots.insert(number, slots);
+                }
+            }
+        }
         if index == Some(0) {
             // ThemeIndex 0: the page never got a theme, it looks as if the drawing had none (Visio, probe-page-themes-one.ps1)
             parts.clear();
@@ -1026,6 +1038,16 @@ impl Theme {
         }
     }
 
+    /// The same as `themed_text` for a shape that has a `ThemeIndex` of its own: the colours of the theme part carrying that number, `None` when the package has no such part.
+    pub fn themed_text_of_part(&self, index: u32, has_fill: bool) -> Option<String> {
+        let slots = self.part_slots.get(&index)?;
+        Some(if has_fill {
+            slots.get("lt1").cloned().unwrap_or_else(|| "#ffffff".to_string())
+        } else {
+            slots.get("accent1").cloned().unwrap_or_else(|| "#4472c4".to_string())
+        })
+    }
+
     /// A bare `THEMEVAL()` in a Character colour cell. Visio uses the theme's
     /// light foreground when the shape actually paints a fill, and the accent
     /// colour for unfilled labels (multiplicities, annotations). Without a
@@ -1432,6 +1454,7 @@ fn office_theme_with_colors(colors: BTreeMap<String, String>) -> Theme {
         active_variation: 0,
         name: "Office".to_string(),
         scheme_enum: None,
+        part_slots: BTreeMap::new(),
         line_weights_pt: Vec::new(),
         fill_styles: Vec::new(),
         line_styles: Vec::new(),

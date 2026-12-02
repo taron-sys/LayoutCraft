@@ -73,6 +73,8 @@ pub struct SceneShape {
     pub image: Option<SceneImage>,
     pub text: Option<SceneText>,
     pub texts: Vec<SceneText>,
+    /// The shape's own text is painted by a body drawn before it (`Shape.text_in_body`); the scene moves that text here when the shape is later.
+    pub text_in_body: bool,
     pub shadow: Option<SceneShadow>,
     pub bevel: Option<SceneBevel>,
     pub glow: Option<SceneGlow>,
@@ -226,6 +228,10 @@ pub struct SceneConnector {
     pub label_point: Point,
     /// Fill under the label's text (`TextBkgnd`), which hides the line behind it (#107).
     pub label_background: Option<String>,
+    /// The look of the label (font, size, colour, angle, text width) from the connector's own cells; none: the default look.
+    pub label_style: Option<layoutcraft_model::ConnectorText>,
+    /// Corner radius of an elbow route in pixels.
+    pub corner_radius: Option<f64>,
     pub z: f64,
     /// The connector's Visio id: the SVG group gets `data-cid` so a host can move it with a live preview.
     pub visio_id: Option<String>,
@@ -449,6 +455,7 @@ pub fn scene_from_document_with_options(
             .then(a.1.cmp(&b.1))
     });
     let mut items: Vec<SceneItem> = ordered.into_iter().map(|(_, _, item)| item).collect();
+    move_body_texts_to_their_members(&mut items);
     let page_scale = page.scale;
     if (page_scale - 1.0).abs() > 1e-9 && page_scale > 0.0 {
         for item in &mut items {
@@ -483,6 +490,8 @@ fn scale_scene_item(item: &mut SceneItem, scale: f64) {
             shape.y *= scale;
             shape.w *= scale;
             shape.h *= scale;
+            // a corner radius is a length of the drawing, like the outline it rounds
+            shape.rounding *= scale;
             for part in &mut shape.parts {
                 part.d = scale_path(&part.d, scale);
                 // Line weights are paper-space in Visio: a 4 pt line stays 4 pt on a
@@ -651,7 +660,10 @@ pub(crate) fn path_extent(path: &str) -> Option<(f64, f64, f64, f64)> {
             token.clear();
         }
     };
-    let take = |command: char, numbers: &mut Vec<f64>, points: &mut Vec<(f64, f64)>| {
+    // A moveto that another moveto follows directly paints nothing and is not part of the ink: Visio's spline rows
+    // start with one at the box corner and jump to the first point of the curve.
+    let mut lone_move = false;
+    let mut take = |command: char, numbers: &mut Vec<f64>, points: &mut Vec<(f64, f64)>| {
         let width = match command {
             'M' | 'L' | 'T' => 2,
             'C' => 6,
@@ -659,6 +671,10 @@ pub(crate) fn path_extent(path: &str) -> Option<(f64, f64, f64, f64)> {
             'A' => 7,
             _ => return,
         };
+        if lone_move && command == 'M' && !numbers.is_empty() {
+            points.pop();
+            lone_move = false;
+        }
         for chunk in numbers.chunks_exact(width) {
             if width == 7 {
                 // An arc bulges out of its chord: take the radii box around the chord's midpoint
@@ -676,6 +692,7 @@ pub(crate) fn path_extent(path: &str) -> Option<(f64, f64, f64, f64)> {
                 }
             }
         }
+        lone_move = command == 'M' && numbers.len() == 2;
         numbers.clear();
     };
     for c in path.chars() {
@@ -928,6 +945,7 @@ fn scene_shape(
         other => other,
     };
     Some(SceneShape {
+        text_in_body: shape.text_in_body,
         visio_id: shape.visio_id.clone(),
         alt_text: shape.alt_text.clone(),
         x: shape.x,
@@ -1134,6 +1152,8 @@ fn scene_connector(
         label: connector.label.clone(),
         label_point,
         label_background: connector.text_bkgnd.clone(),
+        label_style: connector.label_style.clone(),
+        corner_radius: connector.corner_radius,
         z: connector.z.unwrap_or(0.0),
         visio_id: connector.visio_id.clone().or_else(|| connector.id.clone()),
         hops: connector
@@ -1446,6 +1466,9 @@ fn distance(a: Point, b: Point) -> f64 {
 }
 
 fn shape_text(shape: &Shape, shapes: &BTreeMap<&str, &Shape>) -> Option<SceneText> {
+    if shape.text_in_body {
+        return None;
+    }
     if let Some(callout) = &shape.callout {
         if callout.kind == "icon" {
             return None;
@@ -1807,7 +1830,7 @@ impl Bounds {
         // an inner shadow (type 3) is drawn inside the shape and adds nothing to the bounds
         let outer_shadow = shape.shadow.as_ref().filter(|shadow| shadow.kind != 3);
         let shadow_pad = outer_shadow
-            .map(|shadow| shadow.blur.max(0.0) + shadow.dx.abs().max(shadow.dy.abs()))
+            .map(|shadow| shadow.blur.max(0.0))
             .unwrap_or(0.0);
         let effect_pad = shape
             .glow
@@ -1868,10 +1891,10 @@ impl Bounds {
                 let (mut box_x0, mut box_x1) = (shape.x - pad, shape.x + shape.w + pad);
                 let (mut box_y0, mut box_y1) = (shape.y - pad, shape.y + shape.h + pad);
                 if let (Some((x0, y0, x1, y1)), true) = (ink, shape.image.is_none() && shape.w > 0.0 && shape.h > 0.0) {
-                    if x1 - x0 < SLIVER_AXIS_RATIO * shape.w {
+                    if x1 - x0 <= SLIVER_AXIS_RATIO * shape.w {
                         (box_x0, box_x1) = (shape.x + x0, shape.x + x1);
                     }
-                    if y1 - y0 < SLIVER_AXIS_RATIO * shape.h {
+                    if y1 - y0 <= SLIVER_AXIS_RATIO * shape.h {
                         (box_y0, box_y1) = (shape.y + y0, shape.y + y1);
                     }
                 }
@@ -2016,6 +2039,16 @@ impl Bounds {
         };
         let min_y = top.min(text.y);
         let max_y = (top + total).max(text.y + text.h);
+        if text.rot.abs() > 1e-6 {
+            // a turned block (a vertical lane label) covers its box turned about the centre, not the unturned frame
+            let (cx, cy) = (text.x + text.w / 2.0, (min_y + max_y) / 2.0);
+            let (half_w, half_h) = (text.w / 2.0, (max_y - min_y) / 2.0);
+            let (sin, cos) = text.rot.sin_cos();
+            for (px, py) in [(-half_w, -half_h), (half_w, -half_h), (half_w, half_h), (-half_w, half_h)] {
+                self.add(cx + px * cos - py * sin, cy + px * sin + py * cos);
+            }
+            return;
+        }
         self.add(text.x, min_y);
         self.add(text.x + text.w, max_y);
     }
@@ -2031,7 +2064,8 @@ impl Bounds {
             if shape.rot.abs() > 1e-6 {
                 let (scx, scy) = (shape.x + shape.w / 2.0, shape.y + shape.h / 2.0);
                 let angle = shape.rot * PI / 180.0;
-                for text in shape.text.iter().chain(shape.texts.iter()) {
+                // the shape's own text is also turned by its text angle (a label that stays upright on a turned shape)
+                for (text, extra) in shape.text.iter().map(|text| (text, shape.text_rot)).chain(shape.texts.iter().map(|text| (text, 0.0))) {
                     let (x0, y0, x1, y1) = crate::svg::text_ink_extent(text);
                     let (cx, cy) = ((x0 + x1) / 2.0, (y0 + y1) / 2.0);
                     if cx >= shape.x && cx <= shape.x + shape.w && cy >= shape.y && cy <= shape.y + shape.h {
@@ -2039,7 +2073,7 @@ impl Bounds {
                     }
                     let (dx, dy) = (cx - scx, cy - scy);
                     let (rx, ry) = (scx + dx * angle.cos() - dy * angle.sin(), scy + dx * angle.sin() + dy * angle.cos());
-                    let net = angle + text.rot;
+                    let net = angle + text.rot + extra;
                     let (w, h) = (x1 - x0, y1 - y0);
                     let hx = net.cos().abs() * w / 2.0 + net.sin().abs() * h / 2.0;
                     let hy = net.sin().abs() * w / 2.0 + net.cos().abs() * h / 2.0;
@@ -2099,6 +2133,16 @@ impl Bounds {
             self.add(point.x + pad, point.y + pad);
         }
         if !connector.label.is_empty() {
+            if connector.label_style.is_some() {
+                let layout = crate::svg::connector_label_box(connector);
+                let (half_w, half_h) = (layout.width / 2.0, layout.height / 2.0);
+                let angle = connector.label_style.as_ref().map_or(0.0, |style| style.angle);
+                let (sin, cos) = (-angle).sin_cos();
+                for (px, py) in [(-half_w, -half_h), (half_w, -half_h), (half_w, half_h), (-half_w, half_h)] {
+                    self.add(connector.label_point.x + px * cos - py * sin, connector.label_point.y + px * sin + py * cos);
+                }
+                return;
+            }
             let lines: Vec<&str> = connector
                 .label
                 .split(['\n', '\r'])
@@ -2132,5 +2176,38 @@ impl Bounds {
             (self.max_x - self.min_x).max(1.0),
             (self.max_y - self.min_y).max(1.0),
         )
+    }
+}
+
+/// A body that paints the text of a member (`text_in_body`) is drawn before the member; shapes between the two (a grey circle behind a
+/// page number) would cover that text, but Visio draws it with the member, on top of them. Move each text of an earlier shape to the later
+/// member that marks it (same left edge and width, the text's top inside the member's box).
+fn move_body_texts_to_their_members(items: &mut [SceneItem]) {
+    let members: Vec<usize> = items
+        .iter()
+        .enumerate()
+        .filter_map(|(index, item)| match item {
+            SceneItem::Shape(shape) if shape.text_in_body && shape.text.is_none() => Some(index),
+            _ => None,
+        })
+        .collect();
+    for member in members {
+        let (mx, my, mw, mh) = match &items[member] {
+            SceneItem::Shape(shape) => (shape.x, shape.y, shape.w, shape.h),
+            _ => continue,
+        };
+        let mut moved: Vec<SceneText> = Vec::new();
+        for item in items[..member].iter_mut() {
+            if let SceneItem::Shape(body) = item {
+                let (keep, take): (Vec<SceneText>, Vec<SceneText>) = std::mem::take(&mut body.texts)
+                    .into_iter()
+                    .partition(|text| !((text.x - mx).abs() < 0.5 && (text.w - mw).abs() < 0.5 && text.y >= my - 0.5 && text.y <= my + mh + 0.5));
+                body.texts = keep;
+                moved.extend(take);
+            }
+        }
+        if let SceneItem::Shape(shape) = &mut items[member] {
+            shape.texts.extend(moved);
+        }
     }
 }

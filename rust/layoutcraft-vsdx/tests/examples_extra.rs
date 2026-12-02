@@ -12,7 +12,7 @@ fn example(name: &str) -> PathBuf {
 
 #[test]
 fn floor_plan_uses_drawing_scale_and_space_fields() {
-    let package = Package::open(example("Simple.Rectangular.Room.Visio.Floor.Plan.vsdx")).unwrap();
+    let package = Package::open(example("drawings/building/Simple.Rectangular.Room.Visio.Floor.Plan.vsdx")).unwrap();
     let document = import_document(&package).unwrap();
     let page = &document.pages[0];
     assert!((page.scale - 1.0 / 48.0).abs() < 1e-6);
@@ -38,7 +38,7 @@ fn floor_plan_uses_drawing_scale_and_space_fields() {
 
 #[test]
 fn org_chart_pictures_use_master_relative_media() {
-    let package = Package::open(example("Visio.Org.Chart.Diagram.Sample.vsdx")).unwrap();
+    let package = Package::open(example("drawings/organization/Visio.Org.Chart.Diagram.Sample.vsdx")).unwrap();
     let document = import_document(&package).unwrap();
     assert_eq!(document.media.len(), 6);
     let images = document.pages[0]
@@ -59,7 +59,7 @@ fn network_stencils_hide_background_boxes_and_keep_style_gradient_fills() {
     // ImageNode/network stencils draw a full-box child from an
     // ImageNodeBackground style (LineColorTrans/FillForegndTrans = 100%).
     // It must stay invisible instead of outlining every device.
-    let package = Package::open(example("computer-network.vsdx")).unwrap();
+    let package = Package::open(example("drawings/network/computer-network.vsdx")).unwrap();
     let document = import_document(&package).unwrap();
     let icon = document.pages[0]
         .shapes
@@ -82,7 +82,7 @@ fn network_stencils_hide_background_boxes_and_keep_style_gradient_fills() {
 
     // The Ethernet bus takes its gradient colours from the FillStyle's
     // FillGradient section; the shape rows only carry stop positions.
-    let package = Package::open(example("Network Diagram_start.vsdx")).unwrap();
+    let package = Package::open(example("drawings/network/Network Diagram_start.vsdx")).unwrap();
     let document = import_document(&package).unwrap();
     let bus = document.pages[0]
         .shapes
@@ -106,7 +106,7 @@ fn network_stencils_hide_background_boxes_and_keep_style_gradient_fills() {
 
 #[test]
 fn electrical_stencils_keep_labels_upright_and_hide_variant_arms() {
-    let package = Package::open(example("Base Electrical.vstx")).unwrap();
+    let package = Package::open(example("templates/Base Electrical.vstx")).unwrap();
     let document = import_document(&package).unwrap();
     let page = &document.pages[0];
 
@@ -153,7 +153,7 @@ fn electrical_stencils_keep_labels_upright_and_hide_variant_arms() {
 
 #[test]
 fn relative_elliptical_arcs_keep_stencil_glyphs() {
-    let package = Package::open(example("Dev-Test-Deployment for PaaS.vsdx")).unwrap();
+    let package = Package::open(example("drawings/cloud/Dev-Test-Deployment for PaaS.vsdx")).unwrap();
     let document = import_document(&package).unwrap();
     let database = document.pages[0]
         .shapes
@@ -176,7 +176,7 @@ fn relative_elliptical_arcs_keep_stencil_glyphs() {
 
 #[test]
 fn uml_state_stencil_uses_theme_colours_rounded_frame_and_arrows() {
-    let package = Package::open(example("UML State - ATM.vsdx")).unwrap();
+    let package = Package::open(example("drawings/software/UML State - ATM.vsdx")).unwrap();
     let document = import_document(&package).unwrap();
     let page = &document.pages[0];
 
@@ -221,7 +221,7 @@ fn uml_state_stencil_uses_theme_colours_rounded_frame_and_arrows() {
 
 #[test]
 fn sdl_final_state_draws_line_details_above_the_fill() {
-    let package = Package::open(example("SDL Game Process.vsdx")).unwrap();
+    let package = Package::open(example("drawings/process/SDL Game Process.vsdx")).unwrap();
     let document = import_document(&package).unwrap();
     let final_state = document.pages[0]
         .shapes
@@ -240,7 +240,7 @@ fn sdl_final_state_draws_line_details_above_the_fill() {
 
 #[test]
 fn empty_template_pages_expose_page_dimensions() {
-    let package = Package::open(example("Schedule.vstx")).unwrap();
+    let package = Package::open(example("templates/Schedule.vstx")).unwrap();
     let pages = package.pages().unwrap();
     assert_eq!(pages.len(), 1);
     assert!(pages[0].width.is_some_and(|width| width > 10.0));
@@ -252,7 +252,7 @@ fn empty_template_pages_expose_page_dimensions() {
 
 #[test]
 fn background_pages_are_not_shown_as_drawing_pages() {
-    let package = Package::open(example("Network Diagram_start.vsdx")).unwrap();
+    let package = Package::open(example("drawings/network/Network Diagram_start.vsdx")).unwrap();
     let document = import_document(&package).unwrap();
     assert_eq!(document.pages.len(), 3);
     assert_eq!(document.pages[0].name, "Topology");
@@ -264,7 +264,7 @@ fn background_pages_are_not_shown_as_drawing_pages() {
 
 #[test]
 fn network_image_nodes_center_their_geometry_and_labels() {
-    let package = Package::open(example("computer-network.vsdx")).unwrap();
+    let package = Package::open(example("drawings/network/computer-network.vsdx")).unwrap();
     let document = import_document(&package).unwrap();
     let page = &document.pages[0];
     let icon = page
@@ -286,4 +286,135 @@ fn network_image_nodes_center_their_geometry_and_labels() {
     assert_eq!(label.label, "oschi");
     assert_eq!(label.fill.as_deref(), Some("none"));
     assert!(label.parts.is_empty());
+}
+
+/// A message connector whose text is a field takes the result stored in its own Field row for its label, and the label sits beside the line
+/// (not on it): Visio draws "Sequence: Message" above the arrow.
+#[test]
+fn a_connector_whose_text_is_a_field_keeps_its_label() {
+    let source = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../test/corpus/ucmnme-masters.vsdx");
+    let document = import_document(&Package::open(&source).unwrap()).unwrap();
+    let connector = &document.pages[2].connectors[0];
+    assert_eq!(connector.label, "Sequence: Message");
+    let point = connector.label_point.as_ref().expect("a place for the label");
+    let (from_y, label_y) = (connector.from.point.as_ref().unwrap()["y"].as_f64().unwrap(), point["y"].as_f64().unwrap());
+    assert!(label_y < from_y, "the label is above the line: {label_y} against {from_y}");
+}
+
+/// A line a converter wrote (Lucidchart) stores its path and leaves BeginX/EndX at another place: Visio draws the stored path. The first
+/// line of the patient check-in drawing is the vertical line from the first box down to the first decision, not an elbow from the box's side.
+#[test]
+fn a_connector_with_a_stored_path_and_stale_ends_is_drawn_along_the_path() {
+    let package = Package::open(example("drawings/process/patient-check-in.vsdx")).unwrap();
+    let document = import_document(&package).unwrap();
+    let connector = document.pages[0].connectors.iter().find(|c| c.visio_id.as_deref() == Some("11")).expect("the first line");
+    let x = |end: &layoutcraft_model::Endpoint| end.point.as_ref().unwrap()["x"].as_f64().unwrap();
+    assert!((x(&connector.from) - x(&connector.to)).abs() < 1.0, "vertical: {} against {}", x(&connector.from), x(&connector.to));
+    assert_eq!(connector.route, "straight");
+}
+
+/// The title block of the background page (a group of a master) paints its title in its body, with the page's text: the member that holds
+/// the same text is flagged, so the scene does not draw it a second time, and it keeps its text in the model. The page number follows the page.
+#[test]
+fn a_title_block_on_a_background_page_paints_its_title_once_and_numbers_the_page() {
+    let package = Package::open(example("drawings/network/Network Diagram_start.vsdx")).unwrap();
+    let document = import_document(&package).unwrap();
+    for (index, page) in document.pages.iter().enumerate() {
+        let titles: Vec<_> = page.shapes.iter().filter(|shape| shape.label.trim() == "Contoso, Ltd").collect();
+        assert!(!titles.is_empty(), "page {index}: the title is still in the model");
+        assert!(titles.iter().all(|shape| shape.text_in_body), "page {index}: the member's copy is painted by the body");
+        let number = (index + 1).to_string();
+        let numbered = page.shapes.iter().flat_map(|shape| shape.sub_texts.iter()).any(|sub| sub.text.trim() == number);
+        assert!(numbered || page.shapes.iter().any(|shape| shape.label.trim() == number), "page {index}: the page number is there");
+    }
+}
+
+/// A space whose text is made of several fields (its use, a blank line, its area) shows each field's result from the instance in the body; the
+/// label gathered from the fields stays in the model but is not drawn a second time.
+#[test]
+fn a_multi_field_member_text_is_painted_once_with_every_field() {
+    let source = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../test/corpus/bpres-masters.vsdx");
+    let document = import_document(&Package::open(&source).unwrap()).unwrap();
+    let shape = &document.pages[0].shapes[0];
+    assert!(shape.label.contains("Office"), "the label stays: {:?}", shape.label);
+    assert!(shape.text_in_body, "the body already draws the text");
+    let drawn = shape.sub_texts.iter().find(|sub| sub.text.contains("Office")).expect("the body's text");
+    assert!(drawn.text.contains("100 sq ft"), "{:?}", drawn.text);
+    assert!(drawn.text.find("Office").unwrap() < drawn.text.find("100 sq ft").unwrap(), "the use comes before the area in {:?}", drawn.text);
+}
+
+/// A UML "Dynamic connector" is a group whose members are straight lines: Visio draws it straight between its ends, not as an elbow.
+#[test]
+fn a_group_connector_is_drawn_straight() {
+    let path = example("drawings/software/Basic UML deployment.vsdx");
+    if !path.exists() {
+        return;
+    }
+    let document = import_document(&Package::open(path).unwrap()).unwrap();
+    let connectors = &document.pages[0].connectors;
+    assert!(!connectors.is_empty());
+    assert!(connectors.iter().all(|connector| connector.route == "straight"), "{:?}", connectors.iter().map(|c| c.route.clone()).collect::<Vec<_>>());
+}
+
+/// The text of a master member takes its underline from the Character style: UML artifact names are underlined, their
+/// stereotype lines are not.
+#[test]
+fn a_member_text_is_underlined_by_its_character_style() {
+    let path = example("drawings/software/Basic UML deployment.vsdx");
+    if !path.exists() {
+        return;
+    }
+    let document = import_document(&Package::open(path).unwrap()).unwrap();
+    let texts: Vec<_> = document.pages[0].shapes.iter().flat_map(|shape| shape.sub_texts.iter()).collect();
+    let underlined = |needle: &str| texts.iter().filter(|text| text.text.contains(needle)).map(|text| text.underline).collect::<Vec<_>>();
+    assert!(underlined("Number Cruncher").iter().all(|flag| *flag) && !underlined("Number Cruncher").is_empty());
+    assert!(underlined("CommandAndControl").iter().all(|flag| *flag) && !underlined("CommandAndControl").is_empty());
+    assert!(underlined("Artifact").iter().all(|flag| !*flag) && !underlined("Artifact").is_empty(), "a stereotype line is not underlined");
+}
+
+/// A connector whose line is thinner than a pixel keeps that weight (bstorm's association line is a third of a pixel), and one whose end is
+/// the dot kind keeps it as a line end (dbidef1x relationships start with a dot): neither is rounded up to a plain one pixel arrow line.
+#[test]
+fn a_connector_keeps_a_thin_weight_and_a_dot_end() {
+    let corpus = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../test/corpus");
+    let (thin, dot) = (corpus.join("bstorm-masters.vsdx"), corpus.join("dbidef1x-masters.vsdx"));
+    if !thin.exists() || !dot.exists() {
+        return;
+    }
+    let document = import_document(&Package::open(thin).unwrap()).unwrap();
+    assert!(document.pages[4].connectors.iter().all(|connector| connector.stroke_width.is_some_and(|width| width < 1.0)));
+    let document = import_document(&Package::open(dot).unwrap()).unwrap();
+    assert!(document.pages[4].connectors.iter().any(|connector| connector.begin_line_end.is_some_and(|end| end.kind == 42)));
+}
+
+/// The labels of a connector whose own theme differs from its stencil's are drawn in the colour of that theme (the interface connectors of
+/// Basic UML component are Linear, blue), while a message that keeps its master's theme stays black (ucmnme-masters: Visio-checked).
+#[test]
+fn a_connector_label_takes_the_colour_of_its_own_theme() {
+    let corpus = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../test/corpus");
+    let component = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../examples/drawings/software/Basic UML component.vsdx");
+    let masters = corpus.join("ucmnme-masters.vsdx");
+    if !component.exists() || !masters.exists() {
+        return;
+    }
+    let document = import_document(&Package::open(component).unwrap()).unwrap();
+    let labels: Vec<_> = document.pages[0].shapes.iter().filter(|shape| shape.label == "Customer look up").collect();
+    assert!(!labels.is_empty() && labels.iter().all(|shape| shape.text_color.as_deref() == Some("#1ba1e2")));
+    let document = import_document(&Package::open(masters).unwrap()).unwrap();
+    let colours: Vec<_> = document.pages[2].connectors.iter().filter_map(|connector| connector.label_style.as_ref().map(|style| style.color.clone())).collect();
+    assert!(colours.iter().all(|colour| colour == "#000000"), "{colours:?}");
+}
+
+/// A text angle whose formula the evaluator cannot compute (GRAVITY, on the Required Interface label) keeps the value Visio stored: both
+/// "Prodcut accessor" labels of Basic UML component are turned to read upward, not just the one that has a plain value.
+#[test]
+fn a_text_angle_formula_that_cannot_be_computed_keeps_the_stored_value() {
+    let path = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../examples/drawings/software/Basic UML component.vsdx");
+    if !path.exists() {
+        return;
+    }
+    let document = import_document(&Package::open(path).unwrap()).unwrap();
+    let labels: Vec<_> = document.pages[0].shapes.iter().filter(|shape| shape.label == "Prodcut accessor").collect();
+    assert_eq!(labels.len(), 2);
+    assert!(labels.iter().all(|shape| shape.text_rot.is_some_and(|angle| angle.abs() > 0.1)), "{:?}", labels.iter().map(|s| s.text_rot).collect::<Vec<_>>());
 }

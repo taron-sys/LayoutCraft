@@ -303,6 +303,12 @@ fn render_shape(out: &mut String, shape: &SceneShape, index: usize) {
         // A line that leaves the box (a cable bracket on a box of zero width) would be cut away by that clip: its own
         // corners are rounded instead.
         let round_each = round_each || (rounded && shape.parts.iter().any(|part| path_leaves_box(&part.d, shape.w, shape.h)));
+        // Outlines drawn inside the box (a frame inset by its line) would keep their corners under that clip, which
+        // follows the box: they are rounded themselves.
+        let round_each = round_each
+            || (rounded
+                && shape.parts.iter().all(|part| polygon_points(&part.d).is_some())
+                && shape.parts.iter().any(|part| polygon_inside_box(&part.d, shape.w, shape.h)));
         let rounded = rounded && !round_each;
         let rx = rounding
             .min(shape.w.abs() / 2.0)
@@ -1910,8 +1916,13 @@ fn render_connector(out: &mut String, connector: &SceneConnector) {
         ));
     } else {
         d.push_str(&format!("M{} {}", num(points[0].x), num(points[0].y)));
-        for pair in points.windows(2) {
-            push_segment(&mut d, pair[0], pair[1], &connector.hops);
+        match connector.corner_radius.filter(|radius| *radius > 0.01 && points.len() > 2 && connector.hops.is_empty()) {
+            Some(radius) => push_rounded(&mut d, &points, radius),
+            None => {
+                for pair in points.windows(2) {
+                    push_segment(&mut d, pair[0], pair[1], &connector.hops);
+                }
+            }
         }
     }
     out.push_str(&format!(
@@ -1951,35 +1962,100 @@ fn render_connector(out: &mut String, connector: &SceneConnector) {
         render_arrow(out, end_from, points[points.len() - 1], connector, arrow_filled(connector.arrow_end.as_deref()));
     }
     if !connector.label.is_empty() {
-        let lines: Vec<&str> = connector
-            .label
-            .split(['\n', '\r'])
-            .filter(|line| !line.is_empty())
-            .collect();
-        let line_height = 12.5;
-        let total = lines.len().max(1) as f64 * line_height;
-        let start = connector.label_point.y - total / 2.0 + line_height * 0.8;
+        let layout = connector_label_box(connector);
+        let style = connector.label_style.as_ref();
+        let start = connector.label_point.y - layout.height / 2.0 + layout.line_height * 0.8;
+        // Visio's `TxtAngle` turns the text counter-clockwise about its pin
+        let angle = style.map_or(0.0, |style| style.angle);
+        if angle.abs() > 1e-6 {
+            out.push_str(&format!(
+                r#"<g transform="rotate({} {} {})">"#,
+                num(-angle.to_degrees()),
+                num(connector.label_point.x),
+                num(connector.label_point.y)
+            ));
+        }
         if let Some(colour) = &connector.label_background {
             // the area of the text, over the line (#107)
-            let width = lines.iter().map(|line| text_width(line, "sans-serif", 11.0, false, false)).fold(0.0, f64::max);
             out.push_str(&format!(
                 r#"<rect x="{}" y="{}" width="{}" height="{}" fill="{}"/>"#,
-                num(connector.label_point.x - width / 2.0),
-                num(connector.label_point.y - total / 2.0),
-                num(width),
-                num(total),
+                num(connector.label_point.x - layout.width / 2.0),
+                num(connector.label_point.y - layout.height / 2.0),
+                num(layout.width),
+                num(layout.height),
                 escape(colour)
             ));
         }
-        for (index, line) in lines.iter().enumerate() {
+        let (family, colour, weight, slant) = match style {
+            Some(style) => (
+                format!("{}, sans-serif", style.font_family),
+                style.color.clone(),
+                if style.bold { r#" font-weight="bold""# } else { "" },
+                if style.italic { r#" font-style="italic""# } else { "" },
+            ),
+            None => ("sans-serif".to_string(), "#1b2733".to_string(), "", ""),
+        };
+        for (index, line) in layout.lines.iter().enumerate() {
             out.push_str(&format!(
-                r##"<text x="{}" y="{}" text-anchor="middle" font-family="sans-serif" font-size="11" fill="#1b2733">{}</text>"##,
+                r#"<text x="{}" y="{}" text-anchor="middle" font-family="{}" font-size="{}"{}{} fill="{}">{}</text>"#,
                 num(connector.label_point.x),
-                num(start + index as f64 * line_height),
+                num(start + index as f64 * layout.line_height),
+                escape(&family),
+                num(layout.size),
+                weight,
+                slant,
+                escape(&colour),
                 escape(line)
             ));
         }
+        if angle.abs() > 1e-6 {
+            out.push_str("</g>");
+        }
     }
+}
+
+/// The lines, size and box of a connector's label: its own font, wrapped to its text width when it has one (the text block of the
+/// connector), else the renderer's default of 11 px.
+pub(crate) struct LabelBox {
+    pub lines: Vec<String>,
+    pub size: f64,
+    pub line_height: f64,
+    pub width: f64,
+    pub height: f64,
+}
+
+pub(crate) fn connector_label_box(connector: &SceneConnector) -> LabelBox {
+    let style = connector.label_style.as_ref();
+    let (size, family, bold, italic) = match style {
+        Some(style) => (style.font_size.max(1.0), style.font_family.as_str(), style.bold, style.italic),
+        None => (11.0, "sans-serif", false, false),
+    };
+    let line_height = if style.is_some() { size * 1.2 } else { 12.5 };
+    let max = style.and_then(|style| style.width);
+    let mut lines: Vec<String> = Vec::new();
+    for line in connector.label.split(['\n', '\r']).filter(|line| !line.is_empty()) {
+        match max {
+            Some(max) if text_width(line, family, size, bold, italic) > max => {
+                let mut current = String::new();
+                for word in line.split_whitespace() {
+                    let candidate = if current.is_empty() { word.to_string() } else { format!("{current} {word}") };
+                    if !current.is_empty() && text_width(&candidate, family, size, bold, italic) > max {
+                        lines.push(std::mem::take(&mut current));
+                        current = word.to_string();
+                    } else {
+                        current = candidate;
+                    }
+                }
+                if !current.is_empty() {
+                    lines.push(current);
+                }
+            }
+            _ => lines.push(line.to_string()),
+        }
+    }
+    let width = lines.iter().map(|line| text_width(line, family, size, bold, italic)).fold(0.0, f64::max);
+    let height = lines.len().max(1) as f64 * line_height;
+    LabelBox { lines, size, line_height, width, height }
 }
 
 /// Solid unless the arrow type is one of the hollow variants. (The start arrow used to
@@ -2055,6 +2131,11 @@ fn push_padded(points: &mut Vec<(f64, f64)>, (x, y): (f64, f64), pad: f64) {
 /// Points that enclose what `draw_gallery_end` paints for these arguments (curve control points count, which can only
 /// make the box a little larger).
 fn gallery_end_extent(points: &mut Vec<(f64, f64)>, kind: u32, index: usize, tip: (f64, f64), dir: (f64, f64), weight_pt: f64, stroke_width: f64) {
+    if kind == 42 {
+        let radius = dot_diameter_px(index, weight_pt) / 2.0;
+        push_padded(points, (tip.0 - dir.0 * radius, tip.1 - dir.1 * radius), radius);
+        return;
+    }
     let Some(items) = arrow_items(kind) else { return };
     let size = arrow_size_px(index, weight_pt);
     let place = |x: f64, y: f64| (tip.0 + size * (x * dir.0 - y * dir.1), tip.1 + size * (x * dir.1 + y * dir.0));
@@ -2219,6 +2300,11 @@ fn arrow_items(kind: u32) -> Option<&'static [ArrowItem]> {
 /// One gallery line end (kind 1-41 or 43-45, size index `index`) with its tip at `tip`, pointing along the unit vector `dir`.
 #[allow(clippy::too_many_arguments)]
 fn draw_gallery_end(out: &mut String, kind: u32, index: usize, tip: (f64, f64), dir: (f64, f64), weight_pt: f64, stroke_width: f64, fill: &str) {
+    if kind == 42 {
+        let diameter = dot_diameter_px(index, weight_pt);
+        out.push_str(&format!(r#"<circle cx="{}" cy="{}" r="{}" fill="{}" stroke="none"/>"#, num(tip.0 - dir.0 * diameter / 2.0), num(tip.1 - dir.1 * diameter / 2.0), num(diameter / 2.0), fill));
+        return;
+    }
     let Some(items) = arrow_items(kind) else { return };
     let size_px = arrow_size_px(index, weight_pt);
     let angle = dir.1.atan2(dir.0).to_degrees();
@@ -2379,6 +2465,15 @@ fn round_polygon(d: &str, radius: f64) -> String {
     }
     out.push('Z');
     out
+}
+
+/// Whether a closed polygon stays more than a pixel inside some side of the `w` x `h` box.
+fn polygon_inside_box(d: &str, w: f64, h: f64) -> bool {
+    polygon_points(d).is_some_and(|points| {
+        let low = points.iter().fold((f64::MAX, f64::MAX), |at, p| (at.0.min(p.0), at.1.min(p.1)));
+        let high = points.iter().fold((f64::MIN, f64::MIN), |at, p| (at.0.max(p.0), at.1.max(p.1)));
+        low.0 > 1.0 || low.1 > 1.0 || high.0 < w - 1.0 || high.1 < h - 1.0
+    })
 }
 
 /// Whether a path of straight lines goes more than a pixel outside the `w` x `h` box.
@@ -2543,4 +2638,31 @@ fn escape(value: &str) -> String {
         }
     }
     out
+}
+
+/// The route through `points` with every corner rounded by `radius` (the connector's `Rounding`), at most half of the shorter side of
+/// the corner: a circular arc at a right angle, a quadratic curve at any other.
+fn push_rounded(d: &mut String, points: &[Point], radius: f64) {
+    for i in 1..points.len() - 1 {
+        let (a, p, b) = (points[i - 1], points[i], points[i + 1]);
+        let (len_in, len_out) = ((p.x - a.x).hypot(p.y - a.y), (b.x - p.x).hypot(b.y - p.y));
+        let r = radius.min(len_in / 2.0).min(len_out / 2.0);
+        if r < 0.01 {
+            d.push_str(&format!("L{} {}", num(p.x), num(p.y)));
+            continue;
+        }
+        let before = Point { x: p.x + (a.x - p.x) / len_in * r, y: p.y + (a.y - p.y) / len_in * r };
+        let after = Point { x: p.x + (b.x - p.x) / len_out * r, y: p.y + (b.y - p.y) / len_out * r };
+        d.push_str(&format!("L{} {}", num(before.x), num(before.y)));
+        let (ux, uy, vx, vy) = ((p.x - a.x) / len_in, (p.y - a.y) / len_in, (b.x - p.x) / len_out, (b.y - p.y) / len_out);
+        if (ux * vx + uy * vy).abs() < 1e-6 {
+            // y points down: a positive cross product turns clockwise on screen
+            let sweep = if ux * vy - uy * vx > 0.0 { 1 } else { 0 };
+            d.push_str(&format!("A{} {} 0 0 {} {} {}", num(r), num(r), sweep, num(after.x), num(after.y)));
+        } else {
+            d.push_str(&format!("Q{} {} {} {}", num(p.x), num(p.y), num(after.x), num(after.y)));
+        }
+    }
+    let last = points[points.len() - 1];
+    d.push_str(&format!("L{} {}", num(last.x), num(last.y)));
 }

@@ -93,3 +93,60 @@ fn a_line_group_that_runs_down_keeps_its_members_in_place() {
     // 96 pixels to the inch: its middle is the middle of the run, (2, 2) on a page 4 inches high
     assert!((square.x + square.w / 2.0 - 192.0).abs() < 0.01 && (square.y + square.h / 2.0 - 192.0).abs() < 0.01, "{} {} {} {}", square.x, square.y, square.w, square.h);
 }
+
+#[test]
+fn rounded_corners_shrink_with_the_drawing_scale() {
+    let mut blank = Engine::new();
+    blank.new_blank(4.0, 4.0, false, "Page-1").unwrap();
+    let package = Package::from_bytes(blank.export().unwrap()).unwrap();
+    // one inch on paper is ten in the drawing
+    let package = Package::from_bytes(&layoutcraft_vsdx::pageops::set_drawing_scale(&package, 0, 1.0, "in", 10.0, "in").unwrap()).unwrap();
+    let part = package.pages().unwrap()[0].part.clone();
+    let cells: String = [("PinX", 20.0), ("PinY", 20.0), ("Width", 20.0), ("Height", 10.0), ("LocPinX", 10.0), ("LocPinY", 5.0), ("Rounding", 2.0)]
+        .iter()
+        .map(|(name, value)| format!("<Cell N='{name}' V='{value}'/>"))
+        .collect();
+    let rows: String = [(0.0, 0.0), (20.0, 0.0), (20.0, 10.0), (0.0, 10.0), (0.0, 0.0)]
+        .iter()
+        .enumerate()
+        .map(|(at, (x, y))| format!("<Row T='{}' IX='{}'><Cell N='X' V='{x}'/><Cell N='Y' V='{y}'/></Row>", if at == 0 { "MoveTo" } else { "LineTo" }, at + 1))
+        .collect();
+    let page = format!(
+        "<?xml version='1.0' encoding='utf-8'?><PageContents xmlns='http://schemas.microsoft.com/office/visio/2012/main'><Shapes><Shape ID='1' Type='Shape'>{cells}<Section N='Geometry' IX='0'>{rows}</Section></Shape></Shapes></PageContents>"
+    );
+    let bytes = write_package_edit(&package, [(part, page.into_bytes())].into(), &[]).unwrap();
+    let mut engine = Engine::new();
+    engine.open(bytes).unwrap();
+    let scene = layoutcraft_render::scene_from_document(engine.document().unwrap(), 0).unwrap();
+    let layoutcraft_render::SceneItem::Shape(shape) = &scene.items[0] else { panic!("no shape") };
+    // a fifth of the height in the drawing stays a fifth of it on the page
+    assert!(shape.rounding > 0.0 && shape.rounding < shape.h / 4.0, "{} in {} x {}", shape.rounding, shape.w, shape.h);
+}
+
+#[test]
+fn an_outline_inside_its_box_gets_rounded_corners_of_its_own() {
+    let mut blank = Engine::new();
+    blank.new_blank(4.0, 4.0, false, "Page-1").unwrap();
+    let package = Package::from_bytes(blank.export().unwrap()).unwrap();
+    let part = package.pages().unwrap()[0].part.clone();
+    let cells: String = [("PinX", 2.0), ("PinY", 2.0), ("Width", 2.0), ("Height", 1.0), ("LocPinX", 1.0), ("LocPinY", 0.5), ("Rounding", 0.2)]
+        .iter()
+        .map(|(name, value)| format!("<Cell N='{name}' V='{value}'/>"))
+        .collect();
+    // a frame a tenth of an inch inside the box
+    let rows: String = [(0.1, 0.1), (1.9, 0.1), (1.9, 0.9), (0.1, 0.9), (0.1, 0.1)]
+        .iter()
+        .enumerate()
+        .map(|(at, (x, y))| format!("<Row T='{}' IX='{}'><Cell N='X' V='{x}'/><Cell N='Y' V='{y}'/></Row>", if at == 0 { "MoveTo" } else { "LineTo" }, at + 1))
+        .collect();
+    let page = format!(
+        "<?xml version='1.0' encoding='utf-8'?><PageContents xmlns='http://schemas.microsoft.com/office/visio/2012/main'><Shapes><Shape ID='1' Type='Shape'>{cells}<Section N='Geometry' IX='0'>{rows}</Section></Shape></Shapes></PageContents>"
+    );
+    let bytes = write_package_edit(&package, [(part, page.into_bytes())].into(), &[]).unwrap();
+    let mut engine = Engine::new();
+    engine.open(bytes).unwrap();
+    let scene = layoutcraft_render::scene_from_document(engine.document().unwrap(), 0).unwrap();
+    let svg = layoutcraft_render::to_svg(&scene);
+    // the outline itself is drawn with curves
+    assert!(svg.split("<path ").skip(1).any(|path| path.split('"').nth(1).is_some_and(|d| d.contains('C'))), "{svg}");
+}

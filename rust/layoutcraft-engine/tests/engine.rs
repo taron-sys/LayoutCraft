@@ -2,7 +2,7 @@
 use layoutcraft_engine::Engine;
 
 fn example() -> Vec<u8> {
-    std::fs::read(concat!(env!("CARGO_MANIFEST_DIR"), "/../../examples/MS Example.vsdx")).expect("example drawing")
+    std::fs::read(concat!(env!("CARGO_MANIFEST_DIR"), "/../../examples/drawings/misc/MS Example.vsdx")).expect("example drawing")
 }
 
 #[test]
