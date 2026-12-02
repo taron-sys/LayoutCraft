@@ -226,6 +226,10 @@ pub struct SceneConnector {
     pub label_point: Point,
     /// Fill under the label's text (`TextBkgnd`), which hides the line behind it (#107).
     pub label_background: Option<String>,
+    /// The look of the label (font, size, colour, angle, text width) from the connector's own cells; none: the default look.
+    pub label_style: Option<layoutcraft_model::ConnectorText>,
+    /// Corner radius of an elbow route in pixels.
+    pub corner_radius: Option<f64>,
     pub z: f64,
     /// The connector's Visio id: the SVG group gets `data-cid` so a host can move it with a live preview.
     pub visio_id: Option<String>,
@@ -1142,6 +1146,8 @@ fn scene_connector(
         label: connector.label.clone(),
         label_point,
         label_background: connector.text_bkgnd.clone(),
+        label_style: connector.label_style.clone(),
+        corner_radius: connector.corner_radius,
         z: connector.z.unwrap_or(0.0),
         visio_id: connector.visio_id.clone().or_else(|| connector.id.clone()),
         hops: connector
@@ -2120,6 +2126,16 @@ impl Bounds {
             self.add(point.x + pad, point.y + pad);
         }
         if !connector.label.is_empty() {
+            if connector.label_style.is_some() {
+                let layout = crate::svg::connector_label_box(connector);
+                let (half_w, half_h) = (layout.width / 2.0, layout.height / 2.0);
+                let angle = connector.label_style.as_ref().map_or(0.0, |style| style.angle);
+                let (sin, cos) = (-angle).sin_cos();
+                for (px, py) in [(-half_w, -half_h), (half_w, -half_h), (half_w, half_h), (-half_w, half_h)] {
+                    self.add(connector.label_point.x + px * cos - py * sin, connector.label_point.y + px * sin + py * cos);
+                }
+                return;
+            }
             let lines: Vec<&str> = connector
                 .label
                 .split(['\n', '\r'])

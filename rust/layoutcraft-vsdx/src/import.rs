@@ -9,7 +9,7 @@ use serde_json::{json, Map, Value};
 use std::collections::BTreeMap;
 use std::f64::consts::PI;
 
-use layoutcraft_model::{
+use layoutcraft_model::{ConnectorText, 
     Connector, DataRow, Document, Endpoint, Page, Shape, ShapePart, SCHEMA_VERSION,
 };
 
@@ -3301,6 +3301,19 @@ fn convert_connector(
         styles,
         themed_end_arrow,
     );
+    let label_text = effective_text(node).as_deref().or(node.text.as_deref()).is_some_and(|text| !text.trim().is_empty());
+    let label_style = label_text.then(|| {
+        let text = resolve_text(node, &style, theme, false);
+        ConnectorText {
+            font_size: text.font_size,
+            font_family: text.font_family,
+            color: text.text_color,
+            bold: text.bold,
+            italic: text.italic,
+            angle: cell_num(node, "TxtAngle").unwrap_or(0.0),
+            width: cell_num(node, "TxtWidth").filter(|width| *width > 1e-6).map(|width| width * DPI),
+        }
+    });
     let label_point = connector_label_point(node, parent, page_height);
     Connector {
         id: None,
@@ -3326,6 +3339,8 @@ fn convert_connector(
         arrow_end: Some(arrow_kind(end_arrow)),
         begin_line_end: gallery_line_end(begin_arrow, node.cells.get("BeginArrowSize")),
         end_line_end: gallery_line_end(end_arrow, node.cells.get("EndArrowSize")),
+        label_style,
+        corner_radius: rounding_value(node),
         route_style,
         con_fixed_code: cell_num(node, "ConFixedCode").map(|v| v as u32),
         line_route_ext: cell_num(node, "ConLineRouteExt").map(|v| v as u32),

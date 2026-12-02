@@ -512,6 +512,20 @@ pub struct ShapePart {
     pub extra: Extra,
 }
 
+/// The look of a connector's text, from its Character and text block cells (`Size`, `Font`, `Color`, `Style`, `TxtAngle`, `TxtWidth`). Absent: the
+/// renderer's default. Sizes in pixels, `angle` in radians counter-clockwise as Visio's `TxtAngle`.
+#[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize)]
+pub struct ConnectorText {
+    pub font_size: f64,
+    pub font_family: String,
+    pub color: String,
+    pub bold: bool,
+    pub italic: bool,
+    pub angle: f64,
+    /// The width of the text block when the connector gives one (the text wraps to it).
+    pub width: Option<f64>,
+}
+
 /// A Visio line end: `BeginArrow`/`EndArrow` type with its size index (`BeginArrowSize`/`EndArrowSize`).
 #[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
 pub struct LineEnd {
@@ -731,6 +745,12 @@ pub struct Connector {
     pub begin_line_end: Option<LineEnd>,
     #[serde(default, skip_serializing)]
     pub end_line_end: Option<LineEnd>,
+    /// The look of the label (see `ConnectorText`). NOT serialized: the golden model JSON stays as it was; the renderer reads the in-memory model.
+    #[serde(default, skip_serializing)]
+    pub label_style: Option<ConnectorText>,
+    /// The radius in pixels with which an elbow connector rounds its corners (`Rounding`). NOT serialized, like `label_style`.
+    #[serde(default, skip_serializing)]
+    pub corner_radius: Option<f64>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub route_style: Option<u32>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
