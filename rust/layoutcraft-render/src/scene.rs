@@ -1454,6 +1454,9 @@ fn distance(a: Point, b: Point) -> f64 {
 }
 
 fn shape_text(shape: &Shape, shapes: &BTreeMap<&str, &Shape>) -> Option<SceneText> {
+    if shape.text_in_body {
+        return None;
+    }
     if let Some(callout) = &shape.callout {
         if callout.kind == "icon" {
             return None;

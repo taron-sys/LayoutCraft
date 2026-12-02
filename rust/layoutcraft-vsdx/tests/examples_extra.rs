@@ -312,3 +312,33 @@ fn a_connector_with_a_stored_path_and_stale_ends_is_drawn_along_the_path() {
     assert!((x(&connector.from) - x(&connector.to)).abs() < 1.0, "vertical: {} against {}", x(&connector.from), x(&connector.to));
     assert_eq!(connector.route, "straight");
 }
+
+/// The title block of the background page (a group of a master) paints its title in its body, with the page's text: the member that holds
+/// the same text is flagged, so the scene does not draw it a second time, and it keeps its text in the model. The page number follows the page.
+#[test]
+fn a_title_block_on_a_background_page_paints_its_title_once_and_numbers_the_page() {
+    let package = Package::open(example("drawings/network/Network Diagram_start.vsdx")).unwrap();
+    let document = import_document(&package).unwrap();
+    for (index, page) in document.pages.iter().enumerate() {
+        let titles: Vec<_> = page.shapes.iter().filter(|shape| shape.label.trim() == "Contoso, Ltd").collect();
+        assert!(!titles.is_empty(), "page {index}: the title is still in the model");
+        assert!(titles.iter().all(|shape| shape.text_in_body), "page {index}: the member's copy is painted by the body");
+        let number = (index + 1).to_string();
+        let numbered = page.shapes.iter().flat_map(|shape| shape.sub_texts.iter()).any(|sub| sub.text.trim() == number);
+        assert!(numbered || page.shapes.iter().any(|shape| shape.label.trim() == number), "page {index}: the page number is there");
+    }
+}
+
+/// A space whose text is made of several fields (its use, a blank line, its area) shows each field's result from the instance in the body; the
+/// label gathered from the fields stays in the model but is not drawn a second time.
+#[test]
+fn a_multi_field_member_text_is_painted_once_with_every_field() {
+    let source = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../test/corpus/bpres-masters.vsdx");
+    let document = import_document(&Package::open(&source).unwrap()).unwrap();
+    let shape = &document.pages[0].shapes[0];
+    assert!(shape.label.contains("Office"), "the label stays: {:?}", shape.label);
+    assert!(shape.text_in_body, "the body already draws the text");
+    let drawn = shape.sub_texts.iter().find(|sub| sub.text.contains("Office")).expect("the body's text");
+    assert!(drawn.text.contains("100 sq ft"), "{:?}", drawn.text);
+    assert!(drawn.text.find("Office").unwrap() < drawn.text.find("100 sq ft").unwrap(), "the use comes before the area in {:?}", drawn.text);
+}

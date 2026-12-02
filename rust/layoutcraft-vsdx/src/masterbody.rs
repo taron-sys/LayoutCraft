@@ -703,6 +703,9 @@ pub fn body_parts(
                 Some(page) => page.text.clone().unwrap_or_default(),
                 None => child.text.clone().unwrap_or_default(),
             };
+            // A text made of several fields (a room's use, a blank line, its area) takes the result of each from the instance's Field rows,
+            // not only the first one.
+            let text_source = page_child.and_then(crate::import::effective_text).filter(|own| own.contains('\n')).unwrap_or(text_source);
             let mut text = text_source.trim().to_string();
             // The master's text is a field whose cached result belongs to the master (HVACD duct
             // size "24in. x 24in."); the instance stores its own result in its Field row.

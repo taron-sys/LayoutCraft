@@ -368,6 +368,10 @@ pub struct Shape {
     /// True when every layer the shape belongs to is hidden: not drawn.
     #[serde(default, skip_serializing_if = "is_false")]
     pub layer_hidden: bool,
+    /// True when the body of the group this shape belongs to already paints this shape's text (a master sub-shape that shows the text the
+    /// page typed in): the shape keeps its text for editing and export, the scene does not draw it a second time.
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub text_in_body: bool,
     /// The colour of the first layer of the shape that has one (the layer's `Color` cell): Visio then draws the shape's lines and
     /// text in it and its fill white. NOT serialized: the golden model JSON stays as it was; the renderer reads the in-memory model.
     #[serde(default, skip_serializing)]

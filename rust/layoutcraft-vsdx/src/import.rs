@@ -261,6 +261,12 @@ pub fn import_document_with(
                 shape.label = (page_index + 1).to_string();
                 shape.rich = None;
             }
+            // the page number of a title block is a sub-shape of the group body, which holds the number the file cached
+            for sub in &mut shape.sub_texts {
+                if sub.text.trim().parse::<u32>().is_ok() {
+                    sub.text = (page_index + 1).to_string();
+                }
+            }
         }
         z = 0;
         // Pictures that are part of a master's group body (a rack unit that is one EMF picture) are drawn as children of the group.
@@ -1383,6 +1389,7 @@ fn flatten_node(
         }
         shape
     });
+    let body_drawn = shape.is_some();
     if let Some(shape) = shape {
         shapes.push(shape);
         *z += 1;
@@ -1401,6 +1408,10 @@ fn flatten_node(
                 if member {
                     stack.push(node.id.clone());
                 }
+                // the body already paints a member that is one of the master's own sub-shapes (a title block whose title the page types in):
+                // its text is drawn there, with the page's overrides
+                let start = shapes.len();
+                let by_body = body_drawn && !has_foreign(child) && !child.master_explicit && painted_by_body(node, child);
                 flatten_node(
                     child,
                     self_transform,
@@ -1413,6 +1424,11 @@ fn flatten_node(
                     container,
                     include_inherited,
                 );
+                if by_body {
+                    for painted in &mut shapes[start..] {
+                        painted.text_in_body = true;
+                    }
+                }
                 if member {
                     stack.pop();
                 }
@@ -1434,6 +1450,12 @@ fn themed_text_of(node: &ResolvedShape, theme: &Theme, has_fill: bool) -> Option
         return Some("#000000".to_string());
     }
     theme.themed_text(has_fill)
+}
+
+/// A member of a master-backed group that is the instance of one of the master's own sub-shapes (`MasterShape`): the group's body already
+/// draws it, with the page's overrides, so the scene must not draw its text a second time.
+fn painted_by_body(group: &ResolvedShape, member: &ResolvedShape) -> bool {
+    member.master_shape_id.as_ref().is_some_and(|id| group.master_children.iter().any(|master_child| &master_child.id == id))
 }
 
 pub(crate) fn foreign_theme_index(node: &ResolvedShape) -> bool {
@@ -2366,7 +2388,7 @@ fn instance_field_value(node: &ResolvedShape, ix: &str) -> Option<String> {
 }
 
 /// The shape's text with instance field results substituted, when it has any.
-fn effective_text(node: &ResolvedShape) -> Option<String> {
+pub(crate) fn effective_text(node: &ResolvedShape) -> Option<String> {
     let overridden = node.text_tokens.iter().any(|token| {
         matches!(token, TextToken::Field { ix, .. } if instance_field_value(node, ix).is_some())
     });
@@ -2901,6 +2923,7 @@ fn convert_shape(
         .unwrap_or("")
         .trim_end_matches(['\r', '\n'])
         .to_string();
+    let mut text_in_body = false;
     let placeholder = matches!(label.trim(), "" | "Label" | "Abc" | "?");
     if placeholder {
         if let Some(text) =
@@ -2916,6 +2939,8 @@ fn convert_shape(
         } else if let Some(fields) = field_label(node) {
             label = fields;
             rich = None;
+            // a body that already draws the members' own texts shows them: the label stays for editing and export
+            text_in_body = !sub_texts.is_empty();
         }
     }
     if label.trim().is_empty()
@@ -2991,6 +3016,7 @@ fn convert_shape(
         native_data_graphic: None,
         layers: layer_members(node),
         layer_hidden: false,
+        text_in_body,
         layer_color: None,
         paragraph_spacing,
         front_parts,
