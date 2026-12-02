@@ -303,6 +303,12 @@ fn render_shape(out: &mut String, shape: &SceneShape, index: usize) {
         // A line that leaves the box (a cable bracket on a box of zero width) would be cut away by that clip: its own
         // corners are rounded instead.
         let round_each = round_each || (rounded && shape.parts.iter().any(|part| path_leaves_box(&part.d, shape.w, shape.h)));
+        // Outlines drawn inside the box (a frame inset by its line) would keep their corners under that clip, which
+        // follows the box: they are rounded themselves.
+        let round_each = round_each
+            || (rounded
+                && shape.parts.iter().all(|part| polygon_points(&part.d).is_some())
+                && shape.parts.iter().any(|part| polygon_inside_box(&part.d, shape.w, shape.h)));
         let rounded = rounded && !round_each;
         let rx = rounding
             .min(shape.w.abs() / 2.0)
@@ -2449,6 +2455,15 @@ fn round_polygon(d: &str, radius: f64) -> String {
     }
     out.push('Z');
     out
+}
+
+/// Whether a closed polygon stays more than a pixel inside some side of the `w` x `h` box.
+fn polygon_inside_box(d: &str, w: f64, h: f64) -> bool {
+    polygon_points(d).is_some_and(|points| {
+        let low = points.iter().fold((f64::MAX, f64::MAX), |at, p| (at.0.min(p.0), at.1.min(p.1)));
+        let high = points.iter().fold((f64::MIN, f64::MIN), |at, p| (at.0.max(p.0), at.1.max(p.1)));
+        low.0 > 1.0 || low.1 > 1.0 || high.0 < w - 1.0 || high.1 < h - 1.0
+    })
 }
 
 /// Whether a path of straight lines goes more than a pixel outside the `w` x `h` box.

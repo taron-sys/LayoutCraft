@@ -487,6 +487,8 @@ fn scale_scene_item(item: &mut SceneItem, scale: f64) {
             shape.y *= scale;
             shape.w *= scale;
             shape.h *= scale;
+            // a corner radius is a length of the drawing, like the outline it rounds
+            shape.rounding *= scale;
             for part in &mut shape.parts {
                 part.d = scale_path(&part.d, scale);
                 // Line weights are paper-space in Visio: a 4 pt line stays 4 pt on a

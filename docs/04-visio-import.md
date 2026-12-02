@@ -128,6 +128,10 @@ A group with begin and end points and a negative height (a connector-like group 
 members where they were (checked 2026-12-01 on third-party samples). One with a negative width, or whose master
 holds members of negative size, is still left out.
 
+`Rounding` is a length of the drawing: on a scaled page it shrinks with the outline. An outline drawn inside its box (a
+name tag or frame inset by its line) is rounded itself, not clipped to a rounded box (checked 2026-12-01 against the pages
+Visio draws for two third-party samples).
+
 A container is drawn member by member. An instance that writes no members of its own (a stencil's preview, a master
 just dropped) is drawn from the master's members instead, as Visio shows it (checked 2026-12-01 on two third-party
 sample containers).
