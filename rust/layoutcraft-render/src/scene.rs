@@ -73,6 +73,8 @@ pub struct SceneShape {
     pub image: Option<SceneImage>,
     pub text: Option<SceneText>,
     pub texts: Vec<SceneText>,
+    /// The shape's own text is painted by a body drawn before it (`Shape.text_in_body`); the scene moves that text here when the shape is later.
+    pub text_in_body: bool,
     pub shadow: Option<SceneShadow>,
     pub bevel: Option<SceneBevel>,
     pub glow: Option<SceneGlow>,
@@ -453,6 +455,7 @@ pub fn scene_from_document_with_options(
             .then(a.1.cmp(&b.1))
     });
     let mut items: Vec<SceneItem> = ordered.into_iter().map(|(_, _, item)| item).collect();
+    move_body_texts_to_their_members(&mut items);
     let page_scale = page.scale;
     if (page_scale - 1.0).abs() > 1e-9 && page_scale > 0.0 {
         for item in &mut items {
@@ -942,6 +945,7 @@ fn scene_shape(
         other => other,
     };
     Some(SceneShape {
+        text_in_body: shape.text_in_body,
         visio_id: shape.visio_id.clone(),
         alt_text: shape.alt_text.clone(),
         x: shape.x,
@@ -2171,5 +2175,38 @@ impl Bounds {
             (self.max_x - self.min_x).max(1.0),
             (self.max_y - self.min_y).max(1.0),
         )
+    }
+}
+
+/// A body that paints the text of a member (`text_in_body`) is drawn before the member; shapes between the two (a grey circle behind a
+/// page number) would cover that text, but Visio draws it with the member, on top of them. Move each text of an earlier shape to the later
+/// member that marks it (same left edge and width, the text's top inside the member's box).
+fn move_body_texts_to_their_members(items: &mut [SceneItem]) {
+    let members: Vec<usize> = items
+        .iter()
+        .enumerate()
+        .filter_map(|(index, item)| match item {
+            SceneItem::Shape(shape) if shape.text_in_body && shape.text.is_none() => Some(index),
+            _ => None,
+        })
+        .collect();
+    for member in members {
+        let (mx, my, mw, mh) = match &items[member] {
+            SceneItem::Shape(shape) => (shape.x, shape.y, shape.w, shape.h),
+            _ => continue,
+        };
+        let mut moved: Vec<SceneText> = Vec::new();
+        for item in items[..member].iter_mut() {
+            if let SceneItem::Shape(body) = item {
+                let (keep, take): (Vec<SceneText>, Vec<SceneText>) = std::mem::take(&mut body.texts)
+                    .into_iter()
+                    .partition(|text| !((text.x - mx).abs() < 0.5 && (text.w - mw).abs() < 0.5 && text.y >= my - 0.5 && text.y <= my + mh + 0.5));
+                body.texts = keep;
+                moved.extend(take);
+            }
+        }
+        if let SceneItem::Shape(shape) = &mut items[member] {
+            shape.texts.extend(moved);
+        }
     }
 }
