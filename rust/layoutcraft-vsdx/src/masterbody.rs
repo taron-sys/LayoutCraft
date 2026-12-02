@@ -777,7 +777,7 @@ pub fn body_parts(
                     x = cx - txt_w / 2.0;
                     y = instance_h - cy - txt_h / 2.0;
                 }
-                let (font_size, font_family, bold, italic, color) =
+                let (font_size, font_family, bold, italic, color, underline) =
                     sub_text_style(child, page_child, &text, &paint.fill, theme, styles);
                 // The text block's own margins: left-aligned text starts after the left margin
                 // (DVCALL labels, 1 pt), and the box the text fills shrinks by both.
@@ -809,7 +809,7 @@ pub fn body_parts(
                     color,
                     bold,
                     italic,
-                    underline: false,
+                    underline,
                     align: sub_text_align(page_child, child),
                     v_align: "middle".to_string(),
                     indent: sub_text_indent(page_child, child, styles),
@@ -864,13 +864,14 @@ fn sub_text_style(
     fill: &str,
     theme: &Theme,
     styles: &DocumentStyles,
-) -> (f64, String, bool, bool, String) {
+) -> (f64, String, bool, bool, String, bool) {
     let run_ix = page_child.map_or("0", |page| first_run_ix(&page.text_tokens));
     // A stencil pinned to a built-in theme of its own does not take this document's theme colours.
     let foreign = page_child.is_some_and(crate::import::foreign_theme_index);
     let mut size = 13.0;
     let mut font ="\"Segoe UI\", Calibri, Helvetica, Arial, sans-serif".to_string();
     let mut bold = false;
+    let mut underline = false;
     let mut italic = false;
     let mut color: Option<String> = None;
     // The page child's own Character row carries the instance overrides
@@ -985,6 +986,7 @@ fn sub_text_style(
         {
             bold = style as u32 & 1 != 0;
             italic = style as u32 & 2 != 0;
+            underline = style as u32 & 4 != 0;
             break;
         }
     }
@@ -1039,7 +1041,7 @@ fn sub_text_style(
     } else {
         color.unwrap_or_else(|| fill.to_string())
     };
-    (size, font, bold, italic, color)
+    (size, font, bold, italic, color, underline)
 }
 
 /// Horizontal alignment of a master-body child's text box. CFF container

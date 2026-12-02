@@ -355,3 +355,19 @@ fn a_group_connector_is_drawn_straight() {
     assert!(!connectors.is_empty());
     assert!(connectors.iter().all(|connector| connector.route == "straight"), "{:?}", connectors.iter().map(|c| c.route.clone()).collect::<Vec<_>>());
 }
+
+/// The text of a master member takes its underline from the Character style: UML artifact names are underlined, their
+/// stereotype lines are not.
+#[test]
+fn a_member_text_is_underlined_by_its_character_style() {
+    let path = example("drawings/software/Basic UML deployment.vsdx");
+    if !path.exists() {
+        return;
+    }
+    let document = import_document(&Package::open(path).unwrap()).unwrap();
+    let texts: Vec<_> = document.pages[0].shapes.iter().flat_map(|shape| shape.sub_texts.iter()).collect();
+    let underlined = |needle: &str| texts.iter().filter(|text| text.text.contains(needle)).map(|text| text.underline).collect::<Vec<_>>();
+    assert!(underlined("Number Cruncher").iter().all(|flag| *flag) && !underlined("Number Cruncher").is_empty());
+    assert!(underlined("CommandAndControl").iter().all(|flag| *flag) && !underlined("CommandAndControl").is_empty());
+    assert!(underlined("Artifact").iter().all(|flag| !*flag) && !underlined("Artifact").is_empty(), "a stereotype line is not underlined");
+}
