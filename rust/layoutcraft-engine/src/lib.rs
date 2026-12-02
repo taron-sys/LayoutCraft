@@ -122,6 +122,10 @@ pub fn fingerprint(bytes: &[u8]) -> u64 {
     hasher.finish()
 }
 
+/// The stencil index that names the masters of the open drawing itself (the document's own shapes, listed by `masters_json`) in
+/// `stencil_thumb`, `stencil_drop` and `connect_new_neighbour`: a host shows them as one more group in its Shapes pane.
+pub const DOCUMENT_STENCIL: usize = usize::MAX;
+
 impl Engine {
     pub fn new() -> Self {
         Self::default()
@@ -1238,8 +1242,12 @@ impl Engine {
         let avenue = |axis: usize| size["avenue"][axis].as_f64().unwrap_or(0.0);
         let (width, height) = match pick {
             Some((stencil, master)) => {
-                let package = self.stencils.get(stencil).and_then(|s| s.as_ref()).ok_or("no such stencil")?;
-                let masters = layoutcraft_vsdx::stencil::master_list(package).map_err(|e| e.to_string())?;
+                let masters = if stencil == DOCUMENT_STENCIL {
+                    serde_json::from_str::<serde_json::Value>(&self.masters_json()?).map_err(|e| e.to_string())?
+                } else {
+                    let package = self.stencils.get(stencil).and_then(|s| s.as_ref()).ok_or("no such stencil")?;
+                    layoutcraft_vsdx::stencil::master_list(package).map_err(|e| e.to_string())?
+                };
                 let found = masters.as_array().and_then(|list| list.iter().find(|m| m["id"].as_str().map_or_else(|| m["id"].to_string(), str::to_string) == master));
                 let found = found.ok_or_else(|| format!("the stencil has no master {master}"))?;
                 (found["w"].as_f64().unwrap_or(0.0), found["h"].as_f64().unwrap_or(0.0))
@@ -1357,7 +1365,7 @@ pub fn pad_thumb(svg: &str) -> String {
 }
 
 impl Engine {
-    /// The masters of the open document as JSON `[{id, name, w, h}]` (size in inches of the master's top shape; 0 when unknown), in document order of their ids.
+    /// The masters of the open document as JSON `[{id, name (the name Visio shows), w, h}]` (size in inches of the master's top shape; 0 when unknown), in document order of their ids.
     pub fn masters_json(&self) -> Result<String, String> {
         let package = self.package_ref()?;
         let catalog = layoutcraft_vsdx::MasterCatalog::load(package).map_err(|e| e.to_string())?;
@@ -1374,7 +1382,7 @@ impl Engine {
                 };
                 (
                     master.id.parse::<u64>().unwrap_or(u64::MAX),
-                    serde_json::json!({ "id": master.id, "name": master.name, "w": size("Width"), "h": size("Height") }),
+                    serde_json::json!({ "id": master.id, "name": master.display_name, "w": size("Width"), "h": size("Height") }),
                 )
             })
             .collect();
@@ -1428,8 +1436,11 @@ impl Engine {
         }
     }
 
-    /// SVG of master `master` of stencil `index` on its own.
+    /// SVG of master `master` of stencil `index` on its own (`DOCUMENT_STENCIL`: a master of the open drawing).
     pub fn stencil_thumb(&self, index: usize, master: &str) -> Result<String, String> {
+        if index == DOCUMENT_STENCIL {
+            return self.master_thumb(master);
+        }
         let stencil = self.stencils.get(index).and_then(|s| s.as_ref()).ok_or("no such stencil")?;
         thumb_svg(stencil, master)
     }
@@ -1441,6 +1452,10 @@ impl Engine {
 
     /// Drop an instance of master `master` of stencil `index` on `page`, pin at (`x`, `y`); the master is copied into the drawing first (once). ONE undo step; returns the new shape's id.
     pub fn stencil_drop(&mut self, page: usize, index: usize, master: &str, x: f64, y: f64) -> Result<String, String> {
+        // the drawing's own master (`DOCUMENT_STENCIL`): nothing to copy into the drawing
+        if index == DOCUMENT_STENCIL {
+            return self.add_master(page, master, x, y);
+        }
         let package = self.package_ref()?;
         let stencil = self.stencils.get(index).and_then(|s| s.as_ref()).ok_or("no such stencil")?;
         let (with_master, new_master) = layoutcraft_vsdx::stencil::import_master(package, stencil, master).map_err(|e| e.to_string())?;
