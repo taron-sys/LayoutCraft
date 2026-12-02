@@ -2016,6 +2016,16 @@ impl Bounds {
         };
         let min_y = top.min(text.y);
         let max_y = (top + total).max(text.y + text.h);
+        if text.rot.abs() > 1e-6 {
+            // a turned block (a vertical lane label) covers its box turned about the centre, not the unturned frame
+            let (cx, cy) = (text.x + text.w / 2.0, (min_y + max_y) / 2.0);
+            let (half_w, half_h) = (text.w / 2.0, (max_y - min_y) / 2.0);
+            let (sin, cos) = text.rot.sin_cos();
+            for (px, py) in [(-half_w, -half_h), (half_w, -half_h), (half_w, half_h), (-half_w, half_h)] {
+                self.add(cx + px * cos - py * sin, cy + px * sin + py * cos);
+            }
+            return;
+        }
         self.add(text.x, min_y);
         self.add(text.x + text.w, max_y);
     }
