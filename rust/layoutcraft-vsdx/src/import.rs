@@ -2685,13 +2685,21 @@ fn resolve_text(
 /// Measured in Visio on the Aruba SFP modules: the white block of the label hides the lower half of the icon; `TextBkgnd = 0` or a transparency of
 /// 100 % shows the whole icon. On a line (#107, Visio 2021) the white block hides the line behind the label.
 fn text_background(node: &ResolvedShape, theme: &Theme) -> Option<String> {
+    text_background_in(node, theme, &[])
+}
+
+/// `text_background`, with the cells of the shape's text style sheets as the fallback for the cells the shape does not have.
+fn text_background_in(node: &ResolvedShape, theme: &Theme, text_styles: &[BTreeMap<String, Cell>]) -> Option<String> {
     // A group's label is drawn over the members and a line's over the line itself. A plain 2-D shape's block lies over its own fill, which
     // the cell's white default (a themed background colour on most styles) leaves unchanged on a white page.
     if node.children.is_empty() && !node.cells.contains_key("BeginX") {
         return None;
     }
-    let colour = text_background_colour(node.cells.get("TextBkgnd")?.value.as_deref()?, theme)?;
-    let transparent = numeric_cell(node.cells.get("TextBkgndTrans")).is_some_and(|value| value >= 0.995);
+    // a connector takes the label background of its text style when it has none of its own (the Connector style of the swimlane
+    // flowcharts: the label hides the line behind it, white)
+    let cell = |name: &str| node.cells.get(name).or_else(|| find_extra(name, &[text_styles]));
+    let colour = text_background_colour(cell("TextBkgnd")?.value.as_deref()?, theme)?;
+    let transparent = numeric_cell(cell("TextBkgndTrans")).is_some_and(|value| value >= 0.995);
     (!transparent).then_some(colour)
 }
 
@@ -3377,7 +3385,7 @@ fn convert_connector(
         containers: Vec::new(),
         z: Some(z),
         order_z: None,
-        text_bkgnd: text_background(node, theme),
+        text_bkgnd: text_background_in(node, theme, &styles.text_sheet_rows(node.text_style.as_deref())),
         visio: None,
         extra: Default::default(),
     }

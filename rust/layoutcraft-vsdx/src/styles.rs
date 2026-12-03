@@ -156,6 +156,19 @@ impl DocumentStyles {
         self.style_rows(id, "TextStyle", "Character", true)
     }
 
+    /// The cells of the style sheets along a TextStyle chain (not their character rows): the text block's own cells, such as `TextBkgnd`.
+    pub fn text_sheet_rows(&self, id: Option<&str>) -> Vec<BTreeMap<String, Cell>> {
+        let mut rows = Vec::new();
+        let mut seen = BTreeSet::new();
+        let mut id = id.or(self.default_text_style.as_deref());
+        while let Some(current) = id.filter(|current| !current.is_empty() && seen.insert(current.to_string())) {
+            let Some(sheet) = self.sheets.get(current) else { break };
+            rows.push(sheet.cells.clone());
+            id = sheet.text_style.as_deref();
+        }
+        rows
+    }
+
     /// Gradient sections along a FillStyle chain, most specific first. Visio
     /// lets a shape's gradient rows omit `GradientStopColor`; each missing
     /// stop colour is inherited from the corresponding row of the style's
@@ -1064,9 +1077,12 @@ impl Theme {
                     .unwrap_or_else(|| "#ffffff".to_string()),
             );
         }
+        // The quick style font colour 100 is the first variation colour (the Ion swimlane flowcharts: teal 1E5155 labels while accent1 is
+        // red, measured in Visio); a theme without variations has the accent colour there.
         Some(
             self.slots
-                .get("accent1")
+                .get("variant1")
+                .or_else(|| self.slots.get("accent1"))
                 .cloned()
                 .unwrap_or_else(|| "#4472c4".to_string()),
         )
