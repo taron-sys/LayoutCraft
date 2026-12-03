@@ -170,6 +170,8 @@ fn a_vdx_character_row_without_an_index_is_not_read() {
     let watermark = document.pages[0].shapes.iter().find(|shape| shape.label.starts_with("Created with Evaluation")).expect("the watermark");
     assert!(watermark.font_size.is_some_and(|size| size < 20.0), "{:?}", watermark.font_size);
     assert_ne!(watermark.text_color.as_deref(), Some("#a5a5a5"));
+}
+
 /// The same F5 drawing as a binary `.vsd`: the object's picture sits in the presentation stream of the embedded compound file, which the
 /// converter used to leave out (a blank page).
 #[cfg(private_fixtures)]
@@ -181,4 +183,17 @@ fn a_binary_vsd_keeps_the_presentation_picture_of_an_embedded_object() {
     let document = import_document(&package).unwrap();
     let shape = &document.pages[0].shapes[0];
     assert!(shape.image.is_some(), "the picture of the embedded object is the shape's image");
+}
+
+/// Aspose resizes a shape without updating the values of its inherited connection points: the formula (`0.5*Width`) still holds, so a
+/// connector glued to the bottom-centre point ends at the centre of the wider shape, not at the master's 0.5 inch.
+#[cfg(private_fixtures)]
+#[test]
+fn a_connection_point_follows_the_width_of_a_resized_instance() {
+    let path = std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../examples/Documents/aspose-diagram-java/Layers.vdx");
+    let converted = layoutcraft_vsdx::legacy::convert(&std::fs::read(path).unwrap()).unwrap();
+    let document = import_document(&Package::from_bytes(&converted.vsdx).unwrap()).unwrap();
+    let connector = document.pages[0].connectors.iter().find(|c| c.visio_id.as_deref() == Some("19")).expect("the connector");
+    let local = connector.to.local.as_ref().expect("glued to a connection point");
+    assert!((local["x"].as_f64().unwrap() - 0.5).abs() < 1e-6, "{local:?}");
 }
