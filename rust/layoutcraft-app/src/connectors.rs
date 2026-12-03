@@ -209,8 +209,11 @@ impl LayoutCraftApp {
         // an arrow of the shown shape keeps it, even where it lies over a neighbour
         if on_picker.is_none() && self.connect_arrow_at(pointer, image_rect).is_none() {
             self.arrow_picker = None;
-            let under = self.pick_shape(self.screen_to_scene(pointer, image_rect)).filter(|id| self.takes_connect_arrows(id));
+            // as in Visio the arrows belong to the selected shape (a click shows them); only a shape dragged in from the panel finds its target by the pointer
+            let candidate = if self.pane_drag.is_some() { self.pick_shape(self.screen_to_scene(pointer, image_rect)) } else { self.selected.clone().filter(|_| self.extra_selected.is_empty()) };
+            let under = candidate.filter(|id| self.takes_connect_arrows(id));
             self.arrow_shape = under.or_else(|| {
+                self.pane_drag.as_ref()?;
                 let id = self.arrow_shape.take()?;
                 let (rect, over_rotate) = self.arrow_frame(&id, image_rect)?;
                 (self.takes_connect_arrows(&id) && arrow_area(rect, over_rotate).contains(pointer)).then_some(id)
