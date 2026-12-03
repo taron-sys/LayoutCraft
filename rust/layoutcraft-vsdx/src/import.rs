@@ -173,6 +173,7 @@ pub fn import_document_with(
     let mut page_themes: std::collections::HashMap<u32, Theme> = std::collections::HashMap::new();
     // Visio leaves the `ThemeIndex` cell out of a page that has no theme: once a page states a theme, a page without the cell is a page without one
     let any_page_themed = uniform_parts && pages.iter().any(|p| p.theme_index.is_some_and(|index| index != 0));
+    let unthemed_pages = !uniform_parts && theme_parts.len() > 1 && pages.iter().all(|p| p.theme_index.is_none());
     let mut out = Vec::new();
     let mut media_collector = reuse.as_ref().map(|(_, _, state, _)| state.media.clone()).unwrap_or_default();
     let mut new_page_caches: Vec<Option<std::sync::Arc<PageCache>>> = Vec::new();
@@ -191,8 +192,8 @@ pub fn import_document_with(
             }
         }
         // A page can pick its own theme colour variation (PageSheet cell).
-        let page_theme_index = page.theme_index.or(any_page_themed.then_some(0));
-        let base_theme = match page_theme_index.filter(|index| several_themes || (uniform_parts && *index == 0)) {
+        let page_theme_index = page.theme_index.or((any_page_themed || unthemed_pages).then_some(0));
+        let base_theme = match page_theme_index.filter(|index| several_themes || ((uniform_parts || unthemed_pages) && *index == 0)) {
             Some(index) => {
                 if !page_themes.contains_key(&index) {
                     page_themes.insert(index, Theme::load_for(package, Some(index))?);
