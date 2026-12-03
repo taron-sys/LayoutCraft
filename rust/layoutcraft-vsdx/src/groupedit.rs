@@ -906,6 +906,16 @@ impl GroupEditor {
         Self::open_with_catalog(package, page_index, &catalog)
     }
 
+    /// An editor over page shapes that were resolved already (the import has them: resolving the page again took 0.6 s on a page of 426 shapes).
+    pub(crate) fn from_roots(roots: Vec<ResolvedShape>) -> Self {
+        Self { roots, shift: Default::default() }
+    }
+
+    /// The resolved page shapes the editor was made from.
+    pub(crate) fn into_roots(self) -> Vec<ResolvedShape> {
+        self.roots
+    }
+
     /// Like `open` with a master catalog that was loaded from the same masters already (loading it is ~30 ms on a drawing with many masters).
     pub fn open_with_catalog(package: &Package, page_index: usize, catalog: &MasterCatalog) -> Result<Self> {
         let pages = package.pages()?;

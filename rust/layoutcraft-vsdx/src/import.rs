@@ -58,7 +58,7 @@ impl ImportState {
 }
 
 /// Pages with more top-level shapes than this do not keep the flattened output of their shapes.
-const MAX_CACHED_NODES: usize = 400;
+const MAX_CACHED_NODES: usize = 1500;
 
 #[derive(Debug)]
 struct PageCache {
@@ -211,6 +211,8 @@ pub fn import_document_with(
         let page_height = stated.unwrap_or(ASSUMED_PAGE_HEIGHT);
         let tree = package.page_shapes(&page.part)?;
         let (mut resolved, unread) = catalog.resolve_readable(&tree);
+        // glued connection points are read from the shapes as resolved, before a line box is made positive
+        let pristine = has_negative_line_box(&resolved).then(|| resolved.clone());
         positive_line_boxes(&mut resolved);
         left_out.push(unread.into_iter().map(|reason| format!("page \"{}\": {reason}", page.name)).collect());
         let mut shapes = Vec::new();
@@ -313,7 +315,14 @@ pub fn import_document_with(
         }
         new_page_caches.push(keep_cache.then(|| std::sync::Arc::new(PageCache { key: cache_key, nodes: node_caches })));
         let page_connects = package.connects(&page.part)?;
-        let sites = glued_sites(package, catalog, page_index, &page_connects);
+        let sites = match pristine {
+            Some(roots) => glued_sites(roots, &page_connects).1,
+            None => {
+                let (roots, sites) = glued_sites(std::mem::take(&mut resolved), &page_connects);
+                resolved = roots;
+                sites
+            }
+        };
         let mut connectors = convert_connectors(
             &resolved,
             page_height,
@@ -3092,7 +3101,7 @@ struct ConnectorEnds {
 
 /// The page positions (inches, y up) of the connection points connectors are glued to, from the editor's geometry
 /// (`GroupEditor::connection_points`). Empty when nothing is glued to a numbered connection point.
-fn glued_sites(package: &Package, catalog: &crate::MasterCatalog, page_index: usize, connects: &[crate::Connect]) -> BTreeMap<(String, usize), (f64, f64)> {
+fn glued_sites(roots: Vec<ResolvedShape>, connects: &[crate::Connect]) -> (Vec<ResolvedShape>, BTreeMap<(String, usize), (f64, f64)>) {
     let mut wanted: BTreeMap<String, Vec<usize>> = BTreeMap::new();
     for connect in connects {
         if let Some(n) = connect.to_cell.strip_prefix("Connections.X").and_then(|n| n.parse::<usize>().ok()) {
@@ -3101,11 +3110,10 @@ fn glued_sites(package: &Package, catalog: &crate::MasterCatalog, page_index: us
     }
     let mut out = BTreeMap::new();
     if wanted.is_empty() {
-        return out;
+        return (roots, out);
     }
-    // with the masters already loaded: loading them again for every page with glue was a large part of opening a
-    // drawing of many such pages
-    let Ok(editor) = crate::groupedit::GroupEditor::open_with_catalog(package, page_index, catalog) else { return out };
+    // over the shapes the import resolved already: resolving the page again for every page with glue was a large part of an edit of a big page
+    let editor = crate::groupedit::GroupEditor::from_roots(roots);
     for (sheet, ns) in wanted {
         let points = editor.connection_points(&sheet);
         for n in ns {
@@ -3114,7 +3122,7 @@ fn glued_sites(package: &Package, catalog: &crate::MasterCatalog, page_index: us
             }
         }
     }
-    out
+    (editor.into_roots(), out)
 }
 
 fn convert_connectors(
@@ -4805,4 +4813,12 @@ mod fit_line_tests {
         assert!(!formula_fits_text_line("Width*1.5"));
         assert!(!formula_fits_text_line("(Width-User.CalloutMargin*2)*IF(User.LabelPosition=1,1-TEXTWIDTH(Sheet.7!TheText,Sheet.7!TxtWidth)/Width,1)"), "the text of another shape");
     }
+}
+
+/// Whether `positive_line_boxes` would change a shape of `nodes`.
+fn has_negative_line_box(nodes: &[ResolvedShape]) -> bool {
+    nodes.iter().any(|node| {
+        has_negative_line_box(&node.children)
+            || ((is_line_shape(node) || is_line_group(node)) && !is_connector(node) && ["Width", "Height"].iter().any(|name| cell_num(node, name).is_some_and(|size| size < 0.0)))
+    })
 }

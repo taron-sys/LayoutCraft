@@ -177,3 +177,25 @@ fn a_reroute_keeps_the_stored_hops_of_connectors_it_does_not_cross() {
     assert_ne!(engine.connectors_json(0).unwrap(), routes_before, "the connector glued to R2 was rerouted");
     assert_eq!(geometry_of(&engine, &h), stored, "H's hop stays as stored");
 }
+
+#[test]
+fn a_connector_follows_a_moved_shape_it_is_glued_to_and_stays_when_another_shape_moves() {
+    use layoutcraft_engine::EndTarget;
+    let mut engine = Engine::new();
+    engine.new_blank(11.0, 8.5, false, "Page-1").unwrap();
+    let a = engine.draw(0, 0, 1.0, 1.0, 2.0, 2.0).unwrap();
+    let b = engine.draw(0, 0, 5.0, 1.0, 6.0, 2.0).unwrap();
+    let other = engine.draw(0, 0, 8.0, 5.0, 9.0, 6.0).unwrap();
+    let c = engine.add_connector_between(0, &EndTarget::Glue(a.clone(), None), &EndTarget::Glue(b.clone(), None)).unwrap();
+    let route = |engine: &Engine| -> String {
+        let all: serde_json::Value = serde_json::from_str(&engine.connectors_json(0).unwrap()).unwrap();
+        all.as_array().unwrap().iter().find(|one| one["id"] == c.as_str()).unwrap().to_string()
+    };
+    let before = route(&engine);
+    // a shape nothing is glued to: the connector is as it was
+    engine.edit(0, 2, &other, 40.0, 40.0, 0.0, 0.0, 0).unwrap();
+    assert_eq!(route(&engine), before);
+    // a shape the connector is glued to: the connector follows it
+    engine.edit(0, 2, &b, 0.0, 192.0, 0.0, 0.0, 0).unwrap();
+    assert_ne!(route(&engine), before);
+}
