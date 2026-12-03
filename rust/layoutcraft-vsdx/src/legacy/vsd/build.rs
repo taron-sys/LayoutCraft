@@ -120,6 +120,8 @@ struct Raw {
     field_order: Vec<u32>,
     names: BTreeMap<u32, String>,
     shape_data: BTreeMap<u32, Vec<u8>>,
+    /// The pieces of an embedded OLE object, in order: one compound file once joined.
+    ole: Vec<u8>,
     pending: Vec<PendingCurve>,
     links: Links,
 }
@@ -690,7 +692,12 @@ impl Builder {
                 Some(picture) => raw.shape.picture = Some(picture),
                 None => self.drawing.note("a picture or embedded object in an unknown format was left out"),
             },
-            OLE_LIST | OLE_DATA => self.drawing.note("embedded OLE objects are not carried over"),
+            OLE_DATA => {
+                if raw.ole.len() < MAX_OLE {
+                    raw.ole.extend_from_slice(body);
+                }
+            }
+            OLE_LIST => {}
             _ => {}
         }
     }
@@ -1287,6 +1294,14 @@ fn number_sections(sheet: &mut Sheet, ids: &[u32], order: &[u32]) {
 }
 
 fn finish_shape(raw: &mut Raw, version: u8, drawing: &mut Drawing) {
+    // An embedded object keeps the picture Visio saved with it (its presentation), which is what the shape shows.
+    let ole = std::mem::take(&mut raw.ole);
+    if !ole.is_empty() {
+        match raw.shape.picture.is_none().then(|| ole_picture(&ole)).flatten() {
+            Some(picture) => raw.shape.picture = Some(picture),
+            None => drawing.note("embedded OLE objects are not carried over"),
+        }
+    }
     // Curves first: their rows are addressed by position.
     let has_master = raw.shape.master.is_some() || raw.shape.master_shape.is_some();
     // Rows that take their points from the master keep their kind and say nothing about the points.
@@ -1387,4 +1402,29 @@ fn tree(mut container: Container, version: u8, drawing: &mut Drawing) -> (Sheet,
     // A page sheet carries a transform record too; it means nothing there.
     sheet.cells.retain(|cell| !matches!(cell.name.as_str(), "PinX" | "PinY" | "Width" | "Height" | "LocPinX" | "LocPinY" | "Angle" | "FlipX" | "FlipY"));
     (sheet, shapes, links)
+}
+
+/// The most bytes of one embedded object that are kept.
+const MAX_OLE: usize = 64 << 20;
+
+/// The picture inside an embedded OLE object (a compound file): the metafile or bitmap that its presentation or contents stream holds.
+fn ole_picture(ole: &[u8]) -> Option<Picture> {
+    if !ole.starts_with(&super::super::cfb::MAGIC) {
+        return None;
+    }
+    for name in ["\u{2}OlePres000", "CONTENTS", "\u{1}Ole10Native", "Package"] {
+        let Ok(data) = super::super::cfb::stream(ole, name) else { continue };
+        // the presentation stream has a header before the picture: the picture starts at the first signature
+        for at in 0..data.len().saturating_sub(44).min(256) {
+            let rest = &data[at..];
+            let known = rest.starts_with(b"\x89PNG")
+                || rest.starts_with(&[0xff, 0xd8, 0xff])
+                || (rest.starts_with(&[1, 0, 0, 0]) && rest.get(40..44) == Some(b" EMF"))
+                || rest.starts_with(&[0xd7, 0xcd, 0xc6, 0x9a]);
+            if known {
+                return picture(rest);
+            }
+        }
+    }
+    None
 }
