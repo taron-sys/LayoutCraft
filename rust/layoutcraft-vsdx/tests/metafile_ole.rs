@@ -197,3 +197,37 @@ fn a_connection_point_follows_the_width_of_a_resized_instance() {
     let local = connector.to.local.as_ref().expect("glued to a connection point");
     assert!((local["x"].as_f64().unwrap() - 0.5).abs() < 1e-6, "{local:?}");
 }
+
+/// A master group that owns geometry (the arc bar of the Curved Left Arrow) keeps it when the instance only caches the values of its
+/// geometry rows (`F="Inh"`): it is painted under the group's children, not dropped for the children's body alone.
+#[cfg(private_fixtures)]
+#[test]
+fn a_master_group_keeps_its_own_geometry_when_the_instance_only_caches_it() {
+    let path = std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../examples/visioStencils/Documents/Methodologies/Plan do check act (PDCA).vsdx");
+    let document = import_document(&Package::open(path).unwrap()).unwrap();
+    let arrow = document.pages[1].shapes.iter().find(|shape| shape.visio_id.as_deref() == Some("35")).expect("the curved arrow");
+    // the bar and the head are two paths, each filled and outlined
+    assert!(arrow.parts.len() > 2, "{} parts", arrow.parts.len());
+}
+
+/// A transition of a behaviour diagram is a group (a master group with geometry) whose instance writes its own geometry rows: the line is
+/// drawn along the whole connector, under the label that is the group's child.
+#[cfg(private_fixtures)]
+#[test]
+fn a_master_group_draws_the_geometry_the_instance_writes_beside_its_children() {
+    let path = std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../examples/visioStencils/Documents/GIT/GIT Branch \u{2013} rebase.vsdx");
+    let document = import_document(&Package::open(path).unwrap()).unwrap();
+    let transition = document.pages[1].shapes.iter().find(|shape| shape.visio_id.as_deref() == Some("481")).expect("the transition");
+    let reaches = |d: &str| d.split(|c: char| !(c.is_ascii_digit() || c == '.' || c == '-')).filter_map(|number| number.parse::<f64>().ok()).any(|number| number > transition.h * 0.9);
+    assert!(transition.parts.iter().any(|part| part.stroke.as_deref().is_some_and(|stroke| stroke != "none") && reaches(&part.d)), "a line along the whole connector");
+}
+
+/// A connector group that runs to the left has a negative width (the "problem solved" loop of the rebase diagram): it is drawn, not left out.
+#[cfg(private_fixtures)]
+#[test]
+fn a_connector_group_of_negative_width_is_drawn() {
+    let path = std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../examples/visioStencils/Documents/GIT/GIT Branch \u{2013} rebase.vsdx");
+    let document = import_document(&Package::open(path).unwrap()).unwrap();
+    let loop_back = document.pages[1].shapes.iter().find(|shape| shape.visio_id.as_deref() == Some("393")).expect("the loop connector is drawn");
+    assert!(loop_back.w > 100.0 && loop_back.h > 100.0, "{} x {}", loop_back.w, loop_back.h);
+}

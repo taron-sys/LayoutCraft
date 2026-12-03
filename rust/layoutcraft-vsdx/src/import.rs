@@ -1030,13 +1030,12 @@ fn is_line_shape(node: &ResolvedShape) -> bool {
         && node.sections.iter().any(|section| section.name == "Geometry")
 }
 
-/// A group with begin and end points that runs down: its box may have a negative height, its members placed
-/// accordingly. A negative width, or master members of negative size, are not handled: such a group is left out rather
-/// than drawn wrong.
+/// A group with begin and end points that runs down or to the left: its box may have a negative height or width, its members placed
+/// accordingly. Master members of negative size are not handled: such a group is left out rather than drawn wrong.
 fn is_line_group(node: &ResolvedShape) -> bool {
     node.cells.contains_key("BeginX")
         && node.shape_type.as_deref() == Some("Group")
-        && cell_num(node, "Width").is_some_and(|width| width >= 0.0)
+        && cell_num(node, "Width").is_some()
         && node.master_children.iter().all(|child| {
             ["Width", "Height"].iter().all(|name| child.cells.get(*name).and_then(|cell| cell.value.as_deref()).and_then(|value| value.parse::<f64>().ok()).is_none_or(|size| size >= 0.0))
         })
@@ -3736,7 +3735,9 @@ fn geometry_parts(
                 .master_sections
                 .iter()
                 .any(|section| section.name == "Geometry");
-            if !own_master_geometry || has_own_geometry {
+            // A group whose master owns geometry paints it (the instance's own rows, cached or written, or the master's) and then its children over
+            // it: the arc bar of the Curved Left Arrow, the body of a state, the line of a transition.
+            if !own_master_geometry {
                 return (body, texts, 0);
             }
             body_children = body;
