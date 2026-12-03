@@ -169,6 +169,8 @@ impl Reader {
             sheet.sections.push(section);
         } else if tag == "Tabs" {
             self.tabs(node, sheet);
+        } else if tag == "Char" && node.attribute("IX").is_none() {
+            // a character row without an index (how Aspose writes a watermark: size 0.25, grey) is not read by Visio: the text keeps its defaults
         } else if let Some((_, name)) = ROW_SECTIONS.iter().find(|(element, _)| *element == tag) {
             let mut row = self.row(node);
             // Rows with a name are told apart by it; the others by their index.

@@ -160,6 +160,16 @@ fn ole_object_without_a_preview_stays_an_opaque_placeholder() {
     let _ = shape;
 }
 
+/// Aspose writes the character row of a watermark without an index (size 0.25 in, grey): Visio does not read it, the text keeps its defaults.
+#[cfg(private_fixtures)]
+#[test]
+fn a_vdx_character_row_without_an_index_is_not_read() {
+    let path = std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../examples/Documents/aspose-diagram-java/Layers.vdx");
+    let converted = layoutcraft_vsdx::legacy::convert(&std::fs::read(path).unwrap()).unwrap();
+    let document = import_document(&Package::from_bytes(&converted.vsdx).unwrap()).unwrap();
+    let watermark = document.pages[0].shapes.iter().find(|shape| shape.label.starts_with("Created with Evaluation")).expect("the watermark");
+    assert!(watermark.font_size.is_some_and(|size| size < 20.0), "{:?}", watermark.font_size);
+    assert_ne!(watermark.text_color.as_deref(), Some("#a5a5a5"));
 /// The same F5 drawing as a binary `.vsd`: the object's picture sits in the presentation stream of the embedded compound file, which the
 /// converter used to leave out (a blank page).
 #[cfg(private_fixtures)]
