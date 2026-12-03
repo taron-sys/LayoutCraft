@@ -150,3 +150,13 @@ fn a_line_gradient_without_stops_is_a_white_line() {
     let stops = gradient["stops"].as_array().unwrap();
     assert!(stops.iter().all(|stop| stop["color"] == "#ffffff"), "{stops:?}");
 }
+
+#[test]
+fn a_master_member_keeps_the_corner_radius_of_its_own_shape() {
+    // the rounded frame of "You are here" holds a star that is not rounded
+    let package = Package::open(corpus("ptsint-visio2013-masters.vsdx")).unwrap();
+    let document = import_document(&package).unwrap();
+    let shape = document.pages[0].shapes.iter().find(|shape| shape.parts.iter().any(|part| part.rounding.is_some())).expect("a shape with parts of different radii");
+    let radii: Vec<f64> = shape.parts.iter().map(|part| part.rounding.unwrap_or(shape.rounding.unwrap_or(0.0))).collect();
+    assert!(radii.iter().any(|r| *r > 0.1) && radii.iter().any(|r| *r < 0.1), "{radii:?}");
+}
