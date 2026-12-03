@@ -508,6 +508,10 @@ pub struct ShapePart {
     /// Where the part came from, so a style edit can be written back.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub source: Option<PartSource>,
+    /// The corner radius (px) of this part when it is not the shape's own: a member of a master group with a rounding of its own (a
+    /// rounded frame around a star that is not rounded). Absent: the shape's rounding.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub rounding: Option<f64>,
     #[serde(flatten)]
     pub extra: Extra,
 }
