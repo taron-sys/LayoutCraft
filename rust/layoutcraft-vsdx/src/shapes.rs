@@ -811,6 +811,12 @@ fn resolve_node(
         .filter_map(|name| Some((name.to_string(), cells.get(name)?.formula.clone()?)))
         .collect();
     for (name, cell) in &node.cells {
+        // The shadow pattern an instance saves as `Inh` is the value the theme gave when the file was saved; the master's own cell (here a
+        // guarded `THEMEVAL`, 0 when the theme draws its shadow itself) is the one Visio uses (measured on the lanes of
+        // Salesforce.Release.Deployment.Process.in.Agile.diagram: a hard black shadow in ours, none in Visio)
+        if name == "ShdwPattern" && cell.formula.as_deref() == Some("Inh") && cells.contains_key(name) {
+            continue;
+        }
         cells.insert(name.clone(), cell.clone());
     }
     let master_sections = selected.map(|s| s.sections.clone()).unwrap_or_default();
