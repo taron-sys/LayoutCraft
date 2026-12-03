@@ -138,6 +138,8 @@ pub struct ScenePart {
     /// Line ends (arrow type, size index) of an open path.
     pub begin_arrow: Option<(u32, u32)>,
     pub end_arrow: Option<(u32, u32)>,
+    /// The corner radius of this part when it differs from the shape's (px).
+    pub rounding: Option<f64>,
 }
 
 #[derive(Debug, Clone)]
@@ -888,6 +890,7 @@ fn scene_shape(
             }),
             begin_arrow: part.begin_arrow.map(|end| (end.kind, end.size)),
             end_arrow: part.end_arrow.map(|end| (end.kind, end.size)),
+            rounding: part.rounding,
         })
         .collect();
     let texts: Vec<SceneText> = shape

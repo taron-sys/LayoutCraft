@@ -572,6 +572,8 @@ pub fn body_parts(
         }
         // A legacy shadow (`ShdwPattern` set, no `ShapeShdwType`) is a flat copy of the child's fill
         // in the shadow colour, offset by the page's `ShdwOffsetX/Y`, drawn under the child.
+        // the part keeps the corner radius of its own shape; the importer drops it again where it is the group's own
+        let part_rounding = Some(paint_cells.get("Rounding").and_then(|cell| numeric(Some(cell))).unwrap_or(0.0) * DPI);
         if !fill_path.is_empty() {
             let pattern = paint_cells.get("ShdwPattern").and_then(|cell| numeric(Some(cell))).unwrap_or(0.0);
             let kind = paint_cells.get("ShapeShdwType").and_then(|cell| numeric(Some(cell))).unwrap_or(0.0);
@@ -598,6 +600,7 @@ pub fn body_parts(
                     bottom_edge: None,
                     begin_arrow: None,
                     end_arrow: None,
+                    rounding: None,
                     source: part_source(child, page_child, "shadow"),
                     extra: Default::default(),
                 });
@@ -618,6 +621,7 @@ pub fn body_parts(
                 bottom_edge: None,
                 begin_arrow: None,
                 end_arrow: None,
+                rounding: part_rounding,
                 source: part_source(child, page_child, "fill"),
                 extra: Default::default(),
             });
@@ -637,6 +641,7 @@ pub fn body_parts(
                 bottom_edge: None,
                 begin_arrow: None,
                 end_arrow: None,
+                rounding: part_rounding,
                 source: part_source(child, page_child, "stroke"),
                 extra: Default::default(),
             };
@@ -670,6 +675,7 @@ pub fn body_parts(
                 bottom_edge: None,
                 begin_arrow: None,
                 end_arrow: None,
+                rounding: part_rounding,
                 source: part_source(child, page_child, "tint"),
                 extra: Default::default(),
             });
@@ -689,6 +695,7 @@ pub fn body_parts(
                 bottom_edge: None,
                 begin_arrow: None,
                 end_arrow: None,
+                rounding: None,
                 source: part_source(child, page_child, "tint"),
                 extra: Default::default(),
             });
