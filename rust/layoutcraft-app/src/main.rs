@@ -3082,7 +3082,7 @@ label"), 0.0, 0.0, 0.0, 0.0, 0).unwrap();
         // over the shape the arrows appear; over its right arrow, the list
         let image = driver.app.image_rect(driver.app.last_viewport);
         let frame = driver.app.scene_rect_to_screen(LayoutCraftApp::selection_scene_rect(driver.app.scene_shape(&ids[0]).unwrap()), image);
-        driver.run(vec![Event::PointerMoved(frame.center())]);
+        driver.click(frame.center(), Modifiers::NONE);
         driver.frames(2);
         let arrow = pos2(frame.right() + 16.0, frame.center().y);
         driver.run(vec![Event::PointerMoved(arrow)]);
@@ -3105,6 +3105,25 @@ label"), 0.0, 0.0, 0.0, 0.0, 0).unwrap();
         driver.run(vec![Event::PointerMoved(pos2(frame.center().x, driver.app.last_viewport.bottom() - 5.0))]);
         driver.frames(3);
         assert_eq!(shown(&driver), 0);
+    }
+
+    /// As in Visio the connect arrows come when a shape is clicked, not when the pointer rests over it.
+    #[test]
+    fn connect_arrows_come_with_the_selection_not_with_the_pointer() {
+        let (mut driver, ids) = Driver::new();
+        driver.frames(3);
+        let image = driver.app.image_rect(driver.app.last_viewport);
+        let frame = driver.app.scene_rect_to_screen(LayoutCraftApp::selection_scene_rect(driver.app.scene_shape(&ids[1]).unwrap()), image);
+        driver.click(driver.middle_of(&ids[0]), Modifiers::NONE);
+        driver.run(vec![Event::PointerMoved(frame.center())]);
+        driver.frames(3);
+        assert_eq!(driver.app.arrow_shape.as_deref(), Some(ids[0].as_str()), "resting over another shape gives it none: the selected shape keeps them");
+        driver.click(frame.center(), Modifiers::NONE);
+        driver.frames(3);
+        assert_eq!(driver.app.arrow_shape.as_deref(), Some(ids[1].as_str()), "the clicked shape has them");
+        driver.click(pos2(driver.app.last_viewport.left() + 4.0, driver.app.last_viewport.bottom() - 4.0), Modifiers::NONE);
+        driver.frames(3);
+        assert_eq!(driver.app.arrow_shape, None, "no selection, no arrows");
     }
 
     #[test]
@@ -4726,7 +4745,7 @@ label"), 0.0, 0.0, 0.0, 0.0, 0).unwrap();
         driver.app.pan.y += canvas.bottom() - 22.0 - frame(&driver).bottom();
         driver.frames(3);
         let at = frame(&driver);
-        driver.run(vec![Event::PointerMoved(at.center())]);
+        driver.click(at.center(), Modifiers::NONE);
         driver.frames(2);
         let arrow = pos2(at.center().x, at.bottom() + 16.0);
         driver.run(vec![Event::PointerMoved(arrow)]);
@@ -4937,11 +4956,9 @@ label"), 0.0, 0.0, 0.0, 0.0, 0).unwrap();
     #[test]
     fn a_newly_made_shape_is_the_whole_selection() {
         let (mut driver, ids) = Driver::new();
-        driver.key(Key::A, CTRL);
-        assert_eq!(driver.app.all_selected().len(), 2);
         let image = driver.app.image_rect(driver.app.last_viewport);
         let frame = driver.app.scene_rect_to_screen(LayoutCraftApp::selection_scene_rect(driver.app.scene_shape(&ids[0]).unwrap()), image);
-        driver.run(vec![Event::PointerMoved(frame.center())]);
+        driver.click(frame.center(), Modifiers::NONE);
         driver.frames(2);
         let arrow = pos2(frame.center().x, frame.bottom() + 16.0);
         driver.run(vec![Event::PointerMoved(arrow)]);
