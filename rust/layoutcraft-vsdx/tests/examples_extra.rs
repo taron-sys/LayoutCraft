@@ -471,3 +471,15 @@ fn a_dropped_line_master_keeps_the_vector_between_its_ends() {
     assert!(dx > 0.5 && dy < -0.5, "from the top left down to the right: {dx} {dy}");
     assert!(((cell("BeginX") + cell("EndX")) / 2.0 - 4.0).abs() < 1e-6 && ((cell("BeginY") + cell("EndY")) / 2.0 - 4.0).abs() < 1e-6, "centred on the drop point");
 }
+
+#[test]
+fn a_themed_swimlane_casts_the_soft_theme_shadow_not_a_hard_one() {
+    // the lanes save ShdwPattern as `Inh` with the value 1; their master guards it to 0 when the theme draws the shadow
+    let package = Package::open(example("drawings/process/Salesforce.Release.Deployment.Process.in.Agile.diagram.vsdx")).unwrap();
+    let document = import_document(&package).unwrap();
+    for shape in &document.pages[0].shapes {
+        if let Some(shadow) = &shape.shadow {
+            assert!(shadow.blur > 0.0, "a hard shadow on a {}x{} shape", shape.w, shape.h);
+        }
+    }
+}
