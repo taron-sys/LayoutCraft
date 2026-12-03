@@ -1243,7 +1243,8 @@ fn render_shadow(out: &mut String, shape: &SceneShape, shadow: &SceneShadow, ind
         }
     } else {
         for part in &shape.parts {
-            let filled = !part.fill.eq_ignore_ascii_case("none");
+            // a fill that is fully transparent casts no shadow (a swimlane's background)
+            let filled = !part.fill.eq_ignore_ascii_case("none") && part.fill_opacity > 0.0;
             let stroked = !part.stroke.eq_ignore_ascii_case("none") && part.stroke_width > 0.0;
             if filled {
                 out.push_str(&format!(
