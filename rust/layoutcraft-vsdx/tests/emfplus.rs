@@ -176,3 +176,32 @@ fn linear_gradient_brush_is_drawn_as_an_svg_gradient() {
     assert!(svg.contains("fill=\"url(#eg"), "{svg}");
     assert!(!svg.contains("L50.00 50.00"), "GDI fallback drawn: {svg}");
 }
+
+/// An image object that holds a metafile (type 2, metafile type 4 = EMF+ only) and DrawImagePoints that draws it.
+fn metafile_image_object(id: u8, metafile: &[u8]) -> Vec<u8> {
+    let mut data = Vec::new();
+    data.extend(0xDBC0_0002u32.to_le_bytes()); // version
+    data.extend(2u32.to_le_bytes()); // image type: metafile
+    data.extend(4u32.to_le_bytes()); // metafile type: EMF+ only
+    data.extend((metafile.len() as u32).to_le_bytes());
+    data.extend(metafile);
+    plus(0x4008, (5 << 8) | id as u16, &data)
+}
+
+fn draw_image_points(id: u8, source: [f32; 4], destination: [f32; 6]) -> Vec<u8> {
+    let mut data = Vec::new();
+    data.extend(0u32.to_le_bytes()); // image attributes
+    data.extend(2u32.to_le_bytes()); // source unit: pixel
+    data.extend(f32s(&source));
+    data.extend(3u32.to_le_bytes());
+    data.extend(f32s(&destination));
+    plus(0x401B, id as u16, &data)
+}
+
+#[test]
+fn a_metafile_image_inside_a_gdi_plus_picture_is_drawn() {
+    let inner = picture(vec![fill_rects(0xFF00_AA00, [0.0, 0.0, 40.0, 40.0])]);
+    let outer = picture(vec![metafile_image_object(1, &inner), draw_image_points(1, [0.0, 0.0, 50.0, 50.0], [10.0, 10.0, 60.0, 10.0, 10.0, 60.0])]);
+    let svg = emf_to_svg_at(&outer, None).unwrap().svg;
+    assert!(svg.contains("<image") && svg.contains("data:image/svg+xml;base64,"), "the nested picture is missing: {svg}");
+}

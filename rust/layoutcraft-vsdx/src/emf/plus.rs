@@ -22,7 +22,7 @@ pub(super) enum Obj {
     Brush { color: String, alpha: f64, grad: Option<Grad> },
     Pen { width: f64, color: String, alpha: f64 },
     Path { points: Vec<(f64, f64)>, types: Vec<u8> },
-    Image { uri: String, width: f64, height: f64 },
+    Image { uri: String, width: f64, height: f64, metafile: bool },
     Region(Region),
     Other,
 }
@@ -414,8 +414,19 @@ fn read_region(data: &[u8]) -> Region {
 }
 
 fn read_image(data: &[u8]) -> Option<Obj> {
+    if u32_at(data, 4)? == 2 {
+        // A metafile image: an EMF (or EMF+) picture nested in the object; drawn as an SVG image.
+        let kind = u32_at(data, 8)?;
+        let size = u32_at(data, 12)? as usize;
+        if !matches!(kind, 3 | 4 | 5) {
+            return None;
+        }
+        let nested = data.get(16..16usize.checked_add(size)?)?;
+        let svg = super::emf_to_svg(nested)?;
+        return Some(Obj::Image { uri: format!("data:image/svg+xml;base64,{}", super::base64(svg.svg.as_bytes())), width: svg.width_px, height: svg.height_px, metafile: true });
+    }
     if u32_at(data, 4)? != 1 {
-        return None; // metafile images
+        return None;
     }
     let width = u32_at(data, 8)?;
     let height = u32_at(data, 12)?;
@@ -448,6 +459,7 @@ fn read_image(data: &[u8]) -> Option<Obj> {
             (width, height)
         };
         return Some(Obj::Image {
+            metafile: false,
             uri: format!("data:{mime};base64,{}", super::base64(pixels)),
             width: width as f64,
             height: height as f64,
@@ -467,7 +479,7 @@ fn read_image(data: &[u8]) -> Option<Obj> {
         }
     }
     let uri = super::png_uri_from_rgba(width, height, &rgba)?;
-    Some(Obj::Image { uri, width: width as f64, height: height as f64 })
+    Some(Obj::Image { uri, width: width as f64, height: height as f64, metafile: false })
 }
 
 /// Play one EMF comment record's EMF+ records.
@@ -804,7 +816,7 @@ fn play(conv: &mut Converter, st: &mut Plus, kind: u16, flags: u16, data: &[u8])
             }
         }
         0x401B => {
-            let Some(Obj::Image { uri, width, height }) = st.objects.get(&((flags & 0xff) as u8)).cloned() else {
+            let Some(Obj::Image { uri, width, height, metafile }) = st.objects.get(&((flags & 0xff) as u8)).cloned() else {
                 return Some(());
             };
             let compressed = flags & 0x4000 != 0;
@@ -819,6 +831,8 @@ fn play(conv: &mut Converter, st: &mut Plus, kind: u16, flags: u16, data: &[u8])
             let (p0, p1, p2) = (xf.apply(pts[0].0, pts[0].1), xf.apply(pts[1].0, pts[1].1), xf.apply(pts[2].0, pts[2].1));
             // The source rectangle is in pixels unless the unit says otherwise (treated as pixels).
             let (sw, sh) = (if sw > 0.0 { sw } else { width }, if sh > 0.0 { sh } else { height });
+            // A metafile image is drawn into its source rectangle (its own units are not pixels of the picture).
+            let (width, height, ix, iy) = if metafile { (sw, sh, sx, sy) } else { (width, height, 0.0, 0.0) };
             let a = (p1.0 - p0.0) / sw;
             let b = (p1.1 - p0.1) / sw;
             let c = (p2.0 - p0.0) / sh;
@@ -833,7 +847,7 @@ fn play(conv: &mut Converter, st: &mut Plus, kind: u16, flags: u16, data: &[u8])
             );
             let _ = write!(
                 conv.body,
-                "<g{}><g transform=\"matrix({a:.6} {b:.6} {c:.6} {d:.6} {e:.3} {f:.3})\" clip-path=\"url(#p{id})\"><image x=\"0\" y=\"0\" width=\"{width:.2}\" height=\"{height:.2}\" preserveAspectRatio=\"none\" href=\"{uri}\"/></g></g>",
+                "<g{}><g transform=\"matrix({a:.6} {b:.6} {c:.6} {d:.6} {e:.3} {f:.3})\" clip-path=\"url(#p{id})\"><image x=\"{ix:.2}\" y=\"{iy:.2}\" width=\"{width:.2}\" height=\"{height:.2}\" preserveAspectRatio=\"none\" href=\"{uri}\"/></g></g>",
                 clip_attr(st)
             );
         }
