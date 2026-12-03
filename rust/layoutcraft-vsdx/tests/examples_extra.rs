@@ -447,3 +447,27 @@ fn a_master_keeps_the_name_visio_shows() {
     let provided = catalog.masters.values().find(|master| master.name == "Required Interface.43").expect("the master");
     assert_eq!(provided.display_name, "Provided Interface");
 }
+
+/// A dropped line master whose height follows its ends (the Dependency of Basic UML component runs from its top left to its bottom right,
+/// an L) keeps the vector between its own ends and is centred on the drop point; a level line master stays level.
+#[test]
+fn a_dropped_line_master_keeps_the_vector_between_its_ends() {
+    let path = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../examples/drawings/software/Basic UML component.vsdx");
+    if !path.exists() {
+        return;
+    }
+    let package = Package::open(path).unwrap();
+    let (bytes, id) = layoutcraft_vsdx::writer::add_master_instance(&package, 0, "11", 4.0, 4.0).unwrap();
+    let dropped = Package::from_bytes(&bytes).unwrap();
+    let xml = dropped.text("visio/pages/page1.xml").unwrap();
+    let at = xml.find(&format!("<Shape ID='{id}'")).expect("the new shape");
+    let shape = &xml[at..at + xml[at..].find("</Shape>").unwrap()];
+    let cell = |name: &str| -> f64 {
+        let key = format!("<Cell N='{name}' V='");
+        let start = shape.find(&key).unwrap_or_else(|| panic!("no {name}")) + key.len();
+        shape[start..start + shape[start..].find('\'').unwrap()].parse().unwrap()
+    };
+    let (dx, dy) = (cell("EndX") - cell("BeginX"), cell("EndY") - cell("BeginY"));
+    assert!(dx > 0.5 && dy < -0.5, "from the top left down to the right: {dx} {dy}");
+    assert!(((cell("BeginX") + cell("EndX")) / 2.0 - 4.0).abs() < 1e-6 && ((cell("BeginY") + cell("EndY")) / 2.0 - 4.0).abs() < 1e-6, "centred on the drop point");
+}

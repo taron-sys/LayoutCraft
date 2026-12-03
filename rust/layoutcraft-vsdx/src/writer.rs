@@ -1966,7 +1966,11 @@ pub fn add_master_instance(
     let kind = if one_d { top_type.unwrap_or("Shape") } else if top_type == Some("Foreign") { "Foreign" } else if top_type == Some("Group") { "Group" } else { "Shape" };
     // A 1-D GROUP master is a symbol (rack PDUs, UPS: the CyberPower / APC stencils), not a line: its box is centred on the drop point
     // (its own origin is the bottom right corner, so a 72 in tall PDU dropped by the pin would stand entirely above the page).
-    let symbol = one_d && top_type == Some("Group") && top_cell("Height").is_some_and(|h| h.abs() > 0.05); // a flat 1-D group (servers) keeps the old line-like drop
+    // A 1-D master whose height is tied to its ends (`Height = GUARD(EndY-BeginY)`: the UML Dependency, an L-shaped line) is a line that
+    // runs from its begin to its end, which need not be level: it keeps the vector between its own ends.
+    let tied_height = top.is_some_and(|t| t.cells.get("Height").and_then(|c| c.formula.as_deref()).is_some_and(|f| f.replace(' ', "").to_uppercase().contains("ENDY-BEGINY")));
+    let vector = if one_d && tied_height { top_cell("EndX").zip(top_cell("BeginX")).zip(top_cell("EndY").zip(top_cell("BeginY"))).map(|((ex, bx), (ey, by))| (ex - bx, ey - by)) } else { None };
+    let symbol = one_d && vector.is_none() && top_type == Some("Group") && top_cell("Height").is_some_and(|h| h.abs() > 0.05); // a flat 1-D group (servers) keeps the old line-like drop
     // A master authored on a scaled page (PageScale / DrawingScale of its page sheet, 1:10 for the CyberPower and Dell rack stencils) is
     // shrunk by Visio when it is dropped on an unscaled page: 2.2 x 72 in becomes 0.22 x 7.2 in (probe-pdu-drop.ps1: page 1:1 -> factor
     // master ratio, page 2:1 -> master ratio / 2, pages 1:5, 1:10, 1:20, 1:24, 1:48 -> 1, for masters of 1:10 and 1:24).
@@ -1974,7 +1978,17 @@ pub fn add_master_instance(
     let factor = if master.page_ratio > 0.0 && target_ratio >= 1.0 - 1e-9 { master.page_ratio / target_ratio } else { 1.0 };
     let factor = if (factor - 1.0).abs() < 1e-9 { 1.0 } else { factor };
     let (mut pin_x, mut pin_y) = (x, y);
-    let ends = if one_d {
+    let ends = if let Some((dx, dy)) = vector {
+        // centred on the drop point: the pin is the middle of the ends
+        let (dx, dy) = (dx * factor, dy * factor);
+        format!(
+            "<Cell N='BeginX' V='{}'/><Cell N='BeginY' V='{}'/><Cell N='EndX' V='{}'/><Cell N='EndY' V='{}'/>",
+            num_text(x - dx / 2.0),
+            num_text(y - dy / 2.0),
+            num_text(x + dx / 2.0),
+            num_text(y + dy / 2.0)
+        )
+    } else if one_d {
         let width = top_cell("Width").unwrap_or(1.0);
         let loc_x = top_cell("LocPinX").unwrap_or(width / 2.0);
         let (begin_x, line_y) = if symbol {
