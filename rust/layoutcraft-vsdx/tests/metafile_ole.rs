@@ -159,3 +159,16 @@ fn ole_object_without_a_preview_stays_an_opaque_placeholder() {
     assert_ne!(record.media_type.as_deref(), Some("image/svg+xml"));
     let _ = shape;
 }
+
+/// The same F5 drawing as a binary `.vsd`: the object's picture sits in the presentation stream of the embedded compound file, which the
+/// converter used to leave out (a blank page).
+#[cfg(private_fixtures)]
+#[test]
+fn a_binary_vsd_keeps_the_presentation_picture_of_an_embedded_object() {
+    let path = std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../examples/visioStencils/Documents/IT Vendors/F5 arx1000 v2015.vsd");
+    let converted = layoutcraft_vsdx::legacy::convert(&std::fs::read(path).unwrap()).unwrap();
+    let package = Package::from_bytes(&converted.vsdx).unwrap();
+    let document = import_document(&package).unwrap();
+    let shape = &document.pages[0].shapes[0];
+    assert!(shape.image.is_some(), "the picture of the embedded object is the shape's image");
+}
