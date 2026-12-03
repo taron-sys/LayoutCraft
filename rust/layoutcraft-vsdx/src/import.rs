@@ -4155,7 +4155,7 @@ pub(crate) fn gradient_value(
     });
     let Some(section) = sections.iter().find(|section| section.name == section_name) else {
         // A line whose gradient is enabled but has no stops of its own is drawn white by Visio, whatever the line colour and the stops of
-        // its style are (measured with a red `LineColor` and a themed style; docs-private 43-ui-parity-loop.md, 2026-12-03)
+        // its style are (measured in Visio with a red `LineColor` and a themed style, docs/04)
         return (section_name == "LineGradient").then(|| {
             json!({
                 "angle": angle.unwrap_or(0.0),

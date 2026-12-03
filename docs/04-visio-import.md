@@ -249,6 +249,10 @@ Explicit cached fill/stroke values take priority over quick styles.
   `paragraphRowStyle` reads alignment, bullet/string and indent for a `<pp>`.
 - `verticalAlign` reads `VerticalAlign`.
 - `textBlock` resolves the text box position/size.
+- A line whose gradient is on (`LineGradientEnabled`) but has no `LineGradient`
+  stops of its own is drawn white, whatever its `LineColor` and the stops of its
+  style (measured 2026-12-03 in Visio, with a red `LineColor`
+  and a themed style).
 
 The editable model keeps the shape's base style plus an optional rich-text
 model; ordinary single-run labels still use only `label`/style fields.
