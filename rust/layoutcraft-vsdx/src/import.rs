@@ -342,7 +342,7 @@ pub fn import_document_with(
             package,
             &mut media_collector,
         );
-        // The drawing-only picture children of a master group (`with_master_pictures`) belong to the group: a click on the picture selects it.
+        // The drawing-only picture children of a master group (`add_master_pictures`) belong to the group: a click on the picture selects it.
         for shape in &mut shapes {
             if let Some(owner) = shape.visio_id.as_deref().and_then(|id| id.split_once(":m")).map(|(owner, _)| owner.to_string()) {
                 shape.visio_id = Some(owner);
@@ -912,14 +912,9 @@ fn shape_transform_with_flips(node: &ResolvedShape) -> Option<Transform> {
     Some(Transform { a, b, c, d, e: pin_x - (a * loc_x + c * loc_y), f: pin_y - (b * loc_x + d * loc_y) })
 }
 
-/// A copy of `node` with its `FlipX` toggled (a mirror inherited from a flipped group, see `transform_turn_and_mirror`).
 /// A master-instance group whose master body holds a picture (`ForeignData`: the CyberPower / APC rack units are one EMF each) has no page
 /// child for it, so nothing drew it and the shape came out blank. Give such a group a drawing-only child for each picture of its master
 /// body, with the master's cells scaled to the instance's size (the master is authored at its own size).
-fn with_master_pictures(nodes: &[ResolvedShape]) -> Vec<ResolvedShape> {
-    nodes.iter().map(add_master_pictures).collect()
-}
-
 fn add_master_pictures(node: &ResolvedShape) -> ResolvedShape {
     let mut out = node.clone();
     out.children = node.children.iter().map(add_master_pictures).collect();
