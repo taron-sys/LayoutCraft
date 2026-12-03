@@ -639,7 +639,20 @@ impl Engine {
             // Only an operation that can change a shape's frame reroutes the glued connectors; text, format, layer and shape data edits and
             // deletes (4, 6: glued ends stay where they are) leave every route alone.
             let reroute = !matches!(op, 4 | 6 | 8 | 10 | 13 | 16 | 17 | 18);
-            if reroute && !connects.is_empty() {
+            // nothing is glued to a shape this edit wrote (or to one inside it) and no connector is one of them: no route can change, so the page
+            // is not opened again for it
+            let glue_touched = || {
+                let mut touched: Vec<String> = changed.clone();
+                for id in &changed {
+                    match editor.subtree_ids(id) {
+                        Ok(inside) => touched.extend(inside),
+                        // a shape the editor does not know (written new by this edit): cannot tell
+                        Err(_) => return true,
+                    }
+                }
+                connects.iter().any(|connect| touched.contains(&connect.from_sheet) || touched.contains(&connect.to_sheet))
+            };
+            if reroute && !connects.is_empty() && glue_touched() {
                 let editor = match &self.import_state {
                     Some(state) => state.open_editor(package, &moved, page),
                     None => GroupEditor::open(&moved, page),
