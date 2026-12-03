@@ -4153,9 +4153,16 @@ pub(crate) fn gradient_value(
             .iter()
             .find(|section| section.name == section_name)
     });
-    let section = sections
-        .iter()
-        .find(|section| section.name == section_name)?;
+    let Some(section) = sections.iter().find(|section| section.name == section_name) else {
+        // A line whose gradient is enabled but has no stops of its own is drawn white by Visio, whatever the line colour and the stops of
+        // its style are (measured in Visio with a red `LineColor` and a themed style, docs/04)
+        return (section_name == "LineGradient").then(|| {
+            json!({
+                "angle": angle.unwrap_or(0.0),
+                "stops": [{"color": "#ffffff", "opacity": 1.0, "position": 0.0}, {"color": "#ffffff", "opacity": 1.0, "position": 1.0}],
+            })
+        });
+    };
     let style_rows: &[crate::shapes::SectionRow] = style_section
         .map(|style| style.rows.as_slice())
         .unwrap_or(&[]);

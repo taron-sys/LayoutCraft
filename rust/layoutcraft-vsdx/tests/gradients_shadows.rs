@@ -139,3 +139,14 @@ fn fill_patterns_oblique_shadows_and_bevels_import() {
     assert!((bevel.width - 9.6).abs() < 0.2);
     assert!((bevel.height - 4.8).abs() < 0.2);
 }
+
+#[test]
+fn a_line_gradient_without_stops_is_a_white_line() {
+    // Visio draws it white whatever the line colour is
+    let package = Package::open(corpus("line-gradient-shadow.vsdx")).unwrap();
+    let document = import_document(&package).unwrap();
+    let shape = &document.pages[0].shapes[0];
+    let gradient = shape.parts.iter().find_map(|part| part.stroke_gradient.as_ref()).expect("the enabled gradient makes the stroke a gradient");
+    let stops = gradient["stops"].as_array().unwrap();
+    assert!(stops.iter().all(|stop| stop["color"] == "#ffffff"), "{stops:?}");
+}
