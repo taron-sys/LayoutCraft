@@ -167,6 +167,22 @@ fn decompose(m: [[f64; 2]; 2]) -> (f64, bool) {
     }
 }
 
+/// The value of a formula that is a plain share of the width or height (`Width`, `0.5*Width`, `Height*0.25`), in the units of `size`.
+fn scaled_share(formula: &str, size: (f64, f64)) -> Option<f64> {
+    let formula: String = formula.chars().filter(|c| !c.is_whitespace()).collect();
+    let parts: Vec<&str> = formula.split('*').collect();
+    let mut value = 1.0;
+    let mut extent = None;
+    for part in parts {
+        match part {
+            "Width" if extent.is_none() => extent = Some(size.0),
+            "Height" if extent.is_none() => extent = Some(size.1),
+            number => value *= number.parse::<f64>().ok()?,
+        }
+    }
+    extent.map(|extent| extent * value)
+}
+
 fn frame_of(node: &ResolvedShape) -> Result<Frame> {
     frame_ignoring_flip(node)
 }
@@ -1294,12 +1310,18 @@ impl GroupEditor {
         let node = chain[chain.len() - 1];
         let frame = frame_of(node).ok()?;
         let cell = |name: &str| row.cells.get(name).and_then(|c| c.value.as_deref()).and_then(|v| v.parse::<f64>().ok());
+        // A point whose formula is a plain share of the width or height follows the shape's own size: a converted .vdx can keep the
+        // master's value on a resized instance (Aspose), which Visio evaluates again.
+        let sized = |name: &str, fallback: Option<f64>| {
+            let Some(formula) = row.cells.get(name).and_then(|c| c.formula.as_deref()) else { return fallback };
+            scaled_share(formula, frame.size).or(fallback)
+        };
         // A flipped shape mirrors its connection points inside its box (Visio's FlipX/FlipY): the point at x is
         // where w - x was, and the direction across the flipped axis reverses (probed in Visio: a diamond's right
         // point sits on its left after FlipX, and a glued connector loops around the shape).
         let flip_x = num(node, "FlipX").unwrap_or(0.0) != 0.0;
         let flip_y = num(node, "FlipY").unwrap_or(0.0) != 0.0;
-        let (x, y) = (cell("X")?, cell("Y")?);
+        let (x, y) = (sized("X", cell("X"))?, sized("Y", cell("Y"))?);
         let _ = (flip_x, flip_y);
         // Outward direction in the shape's own axes: the row's DirX/DirY point into the shape
         // (the Rectangle master's bottom point has DirY = 1, and Visio's routes leave downward),
