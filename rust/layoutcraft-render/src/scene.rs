@@ -1802,12 +1802,13 @@ impl Bounds {
         // centred text in a tight box). Include a font-sized margin so the
         // viewport does not clip titles that sit at the top of the page.
         // A shape that paints nothing and holds only text is exported by Visio as the text itself,
-        // not as its (empty) box.
+        // not as its (empty) box. A fill that is fully transparent still
+        // counts as a fill: the box of an Aspose watermark (solid fill, 100 % transparent) is exported whole.
         let text_only = shape.rot.abs() < 1e-9
             && shape.image.is_none()
             && shape.shadow.is_none()
             && (shape.text.is_some() || !shape.texts.is_empty())
-            && !shape.parts.iter().any(part_paints);
+            && !shape.parts.iter().any(|part| part_paints(part) || part.fill != "none");
         if text_only {
             for text in shape.text.iter().chain(shape.texts.iter()) {
                 if text.rot.abs() > 1e-6 || shape.text_rot.abs() > 1e-6 {
