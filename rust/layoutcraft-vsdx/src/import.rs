@@ -2976,6 +2976,14 @@ fn convert_shape(
         }
     }
 
+    // a member part with the group's own radius needs no radius of its own
+    let group_rounding = rounding_value(node).unwrap_or(0.0);
+    let mut parts = parts;
+    for part in &mut parts {
+        if part.rounding.is_some_and(|radius| (radius - group_rounding).abs() < 0.01) {
+            part.rounding = None;
+        }
+    }
     let mut shape = Shape {
         id: None,
         visio_id: Some(node.id.clone()),
@@ -3868,6 +3876,7 @@ fn geometry_parts(
                 bottom_edge: None,
                 begin_arrow: None,
                 end_arrow: None,
+                rounding: None,
                 source: None,
                 extra: Default::default(),
             });
@@ -3885,6 +3894,7 @@ fn geometry_parts(
                 bottom_edge: None,
                 begin_arrow: None,
                 end_arrow: None,
+                rounding: None,
                 source: None,
                 extra: Default::default(),
             });
@@ -3936,6 +3946,7 @@ fn geometry_parts(
             bottom_edge: None,
             begin_arrow: None,
             end_arrow: None,
+            rounding: None,
             source: None,
             extra: Default::default(),
         });
@@ -4526,6 +4537,7 @@ fn list_band_part(node: &ResolvedShape, w: f64, h: f64) -> Option<ShapePart> {
         bottom_edge: None,
         begin_arrow: None,
         end_arrow: None,
+        rounding: None,
         source: None,
         extra: Default::default(),
     })

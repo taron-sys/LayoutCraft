@@ -293,13 +293,16 @@ fn render_shape(out: &mut String, shape: &SceneShape, index: usize) {
             out.push_str(&soft_edge_defs(edge, index));
         }
         let rounding = shape.rounding.max(0.0);
-        let rounded = rounding > 0.1 && !shape.parts.is_empty();
+        // a member part with a radius of its own (a rounded frame around a star that stays sharp) is rounded by itself
+        let part_rounded = shape.parts.iter().any(|part| part.rounding.is_some_and(|radius| radius > 0.1));
+        let rounded = (rounding > 0.1 || part_rounded) && !shape.parts.is_empty();
         // Several closed polygons that are not the box itself (the three stacked pages of a "Page
         // group") each get their own rounded corners; one clip to the box would cut them away.
-        let round_each = rounded
+        let round_each = (rounded
             && shape.parts.len() > 1
             && shape.parts.iter().all(|part| polygon_points(&part.d).is_some())
-            && shape.parts.iter().any(|part| part.d != shape.parts[0].d);
+            && shape.parts.iter().any(|part| part.d != shape.parts[0].d))
+            || part_rounded;
         // A line that leaves the box (a cable bracket on a box of zero width) would be cut away by that clip: its own
         // corners are rounded instead.
         let round_each = round_each || (rounded && shape.parts.iter().any(|part| path_leaves_box(&part.d, shape.w, shape.h)));
@@ -354,7 +357,12 @@ fn render_shape(out: &mut String, shape: &SceneShape, index: usize) {
             }
             out.push_str(&format!(
                 r#"<path d="{}"{}"#,
-                escape(&if round_each { round_polygon(&round_open_line(&part.d, rounding), rounding) } else { part.d.clone() }),
+                escape(&if round_each {
+                    let radius = part.rounding.unwrap_or(rounding);
+                    if radius > 0.1 { round_polygon(&round_open_line(&part.d, radius), radius) } else { part.d.clone() }
+                } else {
+                    part.d.clone()
+                }),
                 paint_attrs(
                     &fill,
                     part.fill_opacity,
