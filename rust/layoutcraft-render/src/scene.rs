@@ -1754,6 +1754,9 @@ fn rich_paragraphs(rich: &Value, fallback_align: &Option<String>, spacing: &[[f6
 const SLIVER_INK_RATIO: f64 = 0.75;
 /// Along one axis, a shape whose ink covers less than this share of its box is exported by its ink.
 const SLIVER_AXIS_RATIO: f64 = 0.5;
+/// Along the vertical axis the ink of a shape is the extent when it covers less than this share of the box (the group boxes of the GIT
+/// sequence diagrams are drawn 6 % shorter than their frame, and Visio's picture ends with the box).
+const SLIVER_Y_RATIO: f64 = 0.97;
 
 /// Padding (in ems) Visio leaves around the text of a shape that paints nothing.
 const TEXT_INK_PAD_X: f64 = 0.5;
@@ -1902,7 +1905,7 @@ impl Bounds {
                     if x1 - x0 <= SLIVER_AXIS_RATIO * shape.w {
                         (box_x0, box_x1) = (shape.x + x0, shape.x + x1);
                     }
-                    if y1 - y0 <= SLIVER_AXIS_RATIO * shape.h {
+                    if y1 - y0 <= SLIVER_Y_RATIO * shape.h {
                         (box_y0, box_y1) = (shape.y + y0, shape.y + y1);
                     }
                 }
