@@ -207,6 +207,7 @@ pub fn import_document_with(
             None => base_theme,
         };
         theme.legacy_shadow_offset = page.shadow_offset;
+        theme.page_without_theme = page.theme_index.is_none() && theme.present;
         let stated = page.height.or_else(|| page_height_inches(package, &page.part).ok());
         without_height.push(stated.is_none().then(|| page.name.clone()));
         let page_height = stated.unwrap_or(ASSUMED_PAGE_HEIGHT);
@@ -1825,6 +1826,11 @@ fn resolve_style(node: &ResolvedShape, ctx: &StyleContext, theme: &Theme) -> Pai
         if let Some(color) = style_cell(&ctx.line_styles, "LineColor").and_then(|cell| cached_cell_color(theme, cell)) {
             stroke = Some(color);
         }
+    }
+    // A plain connector (bare `THEMEVAL()`, no quick style) on a page that states no theme: the line style's own colour (0 = black), as Visio draws it.
+    if stroke.is_none() && connector && theme.page_without_theme && !foreign_theme_index(node) && line_color.is_some_and(is_bare_themed)
+        && quick_line.is_some_and(|value| (100.0..=106.0).contains(&value)) {
+        stroke = style_cell(&ctx.line_styles, "LineColor").and_then(|cell| cached_cell_color(theme, cell));
     }
     let quick_line = quick_line.filter(|value| *value != 100.0 && *value != 0.0);
     if stroke.is_none() {
