@@ -379,6 +379,7 @@ pub struct VariationStyle {
     pub fill_idx: usize,
     pub line_idx: usize,
     pub effect_idx: usize,
+    pub font_idx: usize,
 }
 
 #[derive(Debug, Clone, Default)]
@@ -463,6 +464,9 @@ pub struct Theme {
     /// `variationStyleSchemeLst`; variant matrices 100-103 select a
     /// `fillIdx`/`lineIdx`/`effectIdx` from the active variation's entry.
     pub variation_style_schemes: Vec<VariationStyleScheme>,
+    /// The `style` bits (Character.Style: 1 bold, 2 italic, 4 underline) of the theme's `vt:fontStyles` entries, which the
+    /// variants' `fontIdx` select.
+    pub font_styles: Vec<u32>,
     /// Active theme embellishment (2 for Sequence, 3 for Linear themes).
     pub embellishment: f64,
     /// `a:fontScheme` latin typefaces of the theme part: the body (minor) and heading (major) fonts
@@ -606,6 +610,7 @@ impl Theme {
             theme.connector_line_styles.clear();
             theme.effect_styles.clear();
             theme.variation_style_schemes.clear();
+            theme.font_styles.clear();
             theme.read_extras(&theme_doc, package);
         }
 
@@ -741,6 +746,18 @@ impl Theme {
         }
         if self.variation_style_schemes.is_empty() {
             self.variation_style_schemes = read_variation_style_schemes(doc);
+        }
+        if self.font_styles.is_empty() {
+            self.font_styles = doc
+                .descendants()
+                .find(|n| n.is_element() && n.tag_name().name() == "fontStyles")
+                .map(|list| {
+                    list.children()
+                        .filter(|n| n.is_element() && n.tag_name().name() == "fontProps")
+                        .map(|props| props.attribute("style").and_then(|value| value.parse::<u32>().ok()).unwrap_or(0))
+                        .collect()
+                })
+                .unwrap_or_default();
         }
         if let Some(bg) = doc
             .descendants()
@@ -1222,6 +1239,23 @@ impl Theme {
         None
     }
 
+    /// The Character.Style bits the theme gives text through its font matrix (`QuickStyleFontMatrix`): variants 100-103
+    /// select the active variation's `fontIdx`, 1-6 the entry of `vt:fontStyles` directly (counted from 1, like the fill and line
+    /// indices). Visio reports 17 (bold) for the text of a shape whose theme lists `[0, 0, 0, 17, 0, 17]` and whose active variants
+    /// name `fontIdx` 6.
+    pub fn font_style_bits(&self, matrix: Option<f64>) -> Option<u32> {
+        let value = matrix?.round();
+        let index = if (1.0..=6.0).contains(&value) {
+            value as usize - 1
+        } else if (100.0..=103.0).contains(&value) {
+            let scheme_index = self.active_variation.min(self.variation_style_schemes.len().saturating_sub(1));
+            self.variation_style_schemes.get(scheme_index)?.variants.get(value as usize - 100)?.font_idx.saturating_sub(1)
+        } else {
+            return None;
+        };
+        self.font_styles.get(index).copied()
+    }
+
     pub fn quick_fill_paint(&self, matrix: Option<f64>, color: Option<f64>) -> Option<QuickPaint> {
         let style = self.quick_style(matrix, "fill")?;
         let ph = color
@@ -1479,6 +1513,7 @@ fn office_theme_with_colors(colors: BTreeMap<String, String>) -> Theme {
         connector_line_weights_pt: Vec::new(),
         effect_styles: Vec::new(),
         variation_style_schemes: Vec::new(),
+        font_styles: Vec::new(),
         embellishment: 3.0,
         minor_font: None,
         major_font: None,
@@ -1699,6 +1734,7 @@ fn read_variation_style_schemes(doc: &roxmltree::Document<'_>) -> Vec<VariationS
                             .attribute("effectIdx")
                             .and_then(|value| value.parse::<usize>().ok())
                             .unwrap_or(1),
+                        font_idx: variant.attribute("fontIdx").and_then(|value| value.parse::<usize>().ok()).unwrap_or(0),
                     })
                     .collect(),
                 fill_styles: list("fillStyleLst")

@@ -2252,6 +2252,24 @@ fn text_fit(node: &ResolvedShape) -> Option<Value> {
     (width || height).then(|| json!({ "width": width, "height": height }))
 }
 
+/// The Character.Style bits of a style cell: its number, or for a themed cell (`Themed`, `THEMEVAL()`) the style the theme gives
+/// the text through the shape's QuickStyleFontMatrix (a Visio-checked 17, bold, on the HR flowchart boxes).
+fn character_style_bits(cell: &Cell, node: &ResolvedShape, ctx: &StyleContext, theme: &Theme) -> u32 {
+    if let Some(value) = numeric_cell(Some(cell)) {
+        return value.round() as u32;
+    }
+    if !is_bare_themed(cell) || !theme.present {
+        return 0;
+    }
+    let matrix = numeric_cell(find_chain(&node.cells, "QuickStyleFontMatrix").or_else(|| {
+        find_extra(
+            "QuickStyleFontMatrix",
+            &[ctx.text_styles.as_slice(), ctx.fill_styles.as_slice(), ctx.line_styles.as_slice()],
+        )
+    }));
+    theme.font_style_bits(matrix).unwrap_or(0)
+}
+
 fn run_style(
     node: &ResolvedShape,
     ctx: &StyleContext,
@@ -2322,7 +2340,7 @@ fn run_style(
         out.insert("textColor".to_string(), json!(color));
     }
     if let Some(style) = pick("Style").or_else(|| node.cells.get("Char.Style")) {
-        let value = numeric_cell(Some(style)).unwrap_or(0.0).round() as u32;
+        let value = character_style_bits(style, node, ctx, theme);
         out.insert("bold".to_string(), json!(value & 1 != 0));
         out.insert("italic".to_string(), json!(value & 2 != 0));
         out.insert("underline".to_string(), json!(value & 4 != 0));
@@ -2662,9 +2680,7 @@ fn resolve_text(
 
     let style = pick("Style")
         .or_else(|| node.cells.get("Char.Style"))
-        .and_then(|cell| numeric_cell(Some(cell)))
-        .unwrap_or(0.0)
-        .round() as u32;
+        .map_or(0, |cell| character_style_bits(cell, node, ctx, theme));
     let font = pick("Font").or_else(|| node.cells.get("Char.Font"));
     let font_family = font
         .and_then(|cell| cell.value.as_deref())
