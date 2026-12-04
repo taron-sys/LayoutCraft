@@ -1,6 +1,6 @@
 //! Where a paragraph begins and which formatting row it takes (measured in Visio, docs/04). Drawings made here.
 use layoutcraft_engine::Engine;
-use layoutcraft_vsdx::{writer::write_package_edit, Package};
+use layoutcraft_vsdx::{import_document, write_fresh_document, writer::write_package_edit, Package};
 
 /// The paragraphs, as (text, alignment), of a shape whose text element holds `text`; row 0 aligns left, row 1 right.
 fn paragraphs(text: &str) -> Vec<(String, String)> {
@@ -40,9 +40,15 @@ fn a_row_named_after_a_line_break_is_the_new_paragraphs_and_the_next_ones_keep_i
     assert_eq!(paragraphs("<pp IX='0'/>aaa <pp IX='1'/>bbb\nccc"), list(&[("aaa bbb", "left"), ("ccc", "left")]));
 }
 
-/// The baseline of each word drawn on a page with top-aligned 2.2 x 3 in boxes side by side, one for each text, after a save and
-/// reopen when `round_trip`.
-fn baselines(texts: &[&str], round_trip: bool) -> Vec<(String, f64)> {
+/// The label and the number of paragraphs of each shape of a drawing.
+fn texts_of(bytes: &[u8]) -> Vec<(String, usize)> {
+    let document = import_document(&Package::from_bytes(bytes).unwrap()).unwrap();
+    document.pages[0].shapes.iter().map(|shape| (shape.label.clone(), shape.rich.as_ref().map_or(0, |rich| rich["paragraphs"].as_array().unwrap().len()))).collect()
+}
+
+/// The baseline of each word drawn on a page with 2.2 x 3 in boxes side by side, one for each text, after a save and reopen when
+/// `round_trip`. `align` is the VerticalAlign cell: 0 top, 2 bottom.
+fn baselines(texts: &[&str], align: u8, round_trip: bool) -> Vec<(String, f64)> {
     let mut blank = Engine::new();
     blank.new_blank(8.0, 6.0, false, "Page-1").unwrap();
     let package = Package::from_bytes(blank.export().unwrap()).unwrap();
@@ -52,7 +58,7 @@ fn baselines(texts: &[&str], round_trip: bool) -> Vec<(String, f64)> {
         .enumerate()
         .map(|(index, text)| {
             let x = 1.5 + 2.5 * index as f64;
-            let cells: String = [("PinX", x), ("PinY", 3.0), ("Width", 2.2), ("Height", 3.0), ("LocPinX", 1.1), ("LocPinY", 1.5), ("VerticalAlign", 0.0)]
+            let cells: String = [("PinX", x), ("PinY", 3.0), ("Width", 2.2), ("Height", 3.0), ("LocPinX", 1.1), ("LocPinY", 1.5), ("VerticalAlign", f64::from(align))]
                 .iter()
                 .map(|(n, v)| format!("<Cell N='{n}' V='{v}'/>"))
                 .collect();
@@ -61,6 +67,11 @@ fn baselines(texts: &[&str], round_trip: bool) -> Vec<(String, f64)> {
         .collect();
     let page = format!("<?xml version='1.0' encoding='utf-8'?><PageContents xmlns='http://schemas.microsoft.com/office/visio/2012/main'><Shapes>{shapes}</Shapes></PageContents>");
     let bytes = write_package_edit(&package, [(part, page.into_bytes())].into(), &[]).unwrap();
+    if round_trip {
+        // a drawing written anew from the model reads back with the same lines
+        let document = import_document(&Package::from_bytes(&bytes).unwrap()).unwrap();
+        assert_eq!(texts_of(&write_fresh_document(&document).unwrap()), texts_of(&bytes));
+    }
     let mut engine = Engine::new();
     engine.open(bytes).unwrap();
     if round_trip {
@@ -87,7 +98,7 @@ fn baseline(lines: &[(String, f64)], word: &str) -> f64 {
 fn empty_lines_at_the_start_of_a_text_push_it_down() {
     // #108: Visio draws FOURTH on the fourth line of the block, three line heights below FIRST
     for round_trip in [false, true] {
-        let lines = baselines(&["\n\n\nFOURTH", "FIRST", "one\ntwo\nthree\nfour"], round_trip);
+        let lines = baselines(&["\n\n\nFOURTH", "FIRST", "one\ntwo\nthree\nfour"], 0, round_trip);
         let fourth = baseline(&lines, "FOURTH");
         assert!(fourth > baseline(&lines, "FIRST"), "{lines:?}");
         assert!((fourth - baseline(&lines, "four")).abs() < 0.01, "on the fourth line: {lines:?}");
@@ -97,7 +108,18 @@ fn empty_lines_at_the_start_of_a_text_push_it_down() {
 #[test]
 fn an_empty_line_in_the_middle_of_a_text_takes_its_room() {
     for round_trip in [false, true] {
-        let lines = baselines(&["A\n\nB", "one\ntwo\nthree"], round_trip);
+        let lines = baselines(&["A\n\nB", "one\ntwo\nthree"], 0, round_trip);
         assert!((baseline(&lines, "B") - baseline(&lines, "three")).abs() < 0.01, "B on the third line: {lines:?}");
+    }
+}
+
+#[test]
+fn only_the_last_line_break_of_a_text_adds_no_line() {
+    // #108: measured in Visio with bottom-aligned boxes, B followed by n line breaks sits n - 1 lines above a plain B
+    for round_trip in [false, true] {
+        let lines = baselines(&["ONE\n", "TWO\n\n", "THREE\n\n\n", "plain", "up\nx", "higher\nx\nx"], 2, round_trip);
+        for (word, like) in [("ONE", "plain"), ("TWO", "up"), ("THREE", "higher")] {
+            assert!((baseline(&lines, word) - baseline(&lines, like)).abs() < 0.01, "{word} like {like}: {lines:?}");
+        }
     }
 }

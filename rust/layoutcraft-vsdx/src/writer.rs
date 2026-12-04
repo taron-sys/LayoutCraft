@@ -993,7 +993,7 @@ pub(crate) fn new_connector_xml(connector: &NewConnector, page_height: f64) -> S
         num_text(height)
     ));
     if !connector.label.is_empty() {
-        out.push_str(&format!("<Text>{}</Text>", escape_text(&connector.label)));
+        out.push_str(&format!("<Text>{}</Text>", text_data(&connector.label)));
     }
     out.push_str("</Shape>");
     out
@@ -1366,6 +1366,10 @@ pub(crate) fn patch_rich_text(shape: &str, rich: &Value) -> String {
             if paragraph_index + 1 < items.len() {
                 text.push('\n');
             }
+        }
+        // an empty last paragraph is a line of its own only when one more line break follows it (`text_data`)
+        if items.len() > 1 && items.last().and_then(|last| last.get("runs")).and_then(Value::as_array).is_none_or(|runs| runs.is_empty()) {
+            text.push('\n');
         }
     }
 
@@ -2777,6 +2781,13 @@ pub(crate) fn escape_attr(value: &str) -> String {
         .replace('"', "&quot;")
         .replace('<', "&lt;")
         .replace('>', "&gt;")
+}
+
+/// The `<Text>` data of a label of the model. Reading a file drops the last line break of a text (#108), so a label that ends with
+/// an empty line is written with one more.
+pub(crate) fn text_data(label: &str) -> String {
+    let last = if label.ends_with('\n') { "\n" } else { "" };
+    format!("{}{last}", escape_text(label))
 }
 
 fn escape_text(value: &str) -> String {

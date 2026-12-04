@@ -2585,11 +2585,11 @@ fn rich_text(
         }
     }
     paragraphs.push(current);
-    // the line breaks that end the text add no lines (the label drops them too)
-    while paragraphs.last().is_some_and(|paragraph| !paragraph_has_content(paragraph)) {
+    // the last line break of a text adds no line, every one before it does (#108; the label does the same)
+    if paragraphs.last().is_some_and(|paragraph| !paragraph_has_content(paragraph)) {
         paragraphs.pop();
     }
-    if paragraphs.is_empty() {
+    if !paragraphs.iter().any(paragraph_has_content) {
         return None;
     }
 

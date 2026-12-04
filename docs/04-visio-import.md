@@ -265,7 +265,7 @@ model; ordinary single-run labels still use only `label`/style fields.
 - converts Visio U+2028/U+2029 line separators to `\n`
 - normalizes non-breaking spaces
 - collapses spaces/tabs
-- trims the blanks before the first line and all whitespace at the end; empty lines at the start stay
+- drops the last line break of the text, then trims the blanks before the first line and after the last character; empty lines stay
 
 `richTextOf` parses the `<Text>` children into `shape.rich.paragraphs[]`:
 
@@ -278,9 +278,11 @@ model; ordinary single-run labels still use only `label`/style fields.
 - `<fld IX>` becomes a field run with its `Field` row formula, format and
   cached value
 - plain text nodes become runs; CRLF/U+2028 split paragraphs. A line break ends a paragraph even when it is empty: an empty
-  line at the start or in the middle of the text is an empty paragraph that takes a line's height, only the line breaks at
-  the end of the text add none (#108: the reporter's Visio 2021 picture of a top-aligned box with `\n\n\nFOURTH` draws
-  the word on the fourth line, three line heights below `FIRST` in the box beside it)
+  paragraph takes a line's height wherever it is, and only the last line break of the text adds none (#108). Measured in
+  Visio 16.0 through COM (2.2 x 3 in boxes, Arial 14 pt, page exported at 144 px per inch): `\n\n\nFOURTH` sits three lines
+  below `FIRST` when top-aligned; with bottom alignment, `B` followed by 1, 2 and 3 line breaks sits 0, 1 and 2 lines above
+  a plain `B`. A file we saved after an edit showed the same text and rows in Visio. A writer that makes `<Text>` from the
+  model therefore adds one break to a label that ends with an empty line
 
 Text background (`TextBkgnd`): the cell holds `#rrggbb` or a number, where 0 is none and n + 1 is colour index n (2 is white);
 `TextBkgndTrans` of 100 % hides it. It is kept for a group's label, which Visio draws over the members with the whole text block

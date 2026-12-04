@@ -445,8 +445,10 @@ fn shape_text(node: Node<'_, '_>) -> Option<String> {
     while value.contains("  ") {
         value = value.replace("  ", " ");
     }
-    // empty lines at the start take their room in the block (#108): only the blanks before the first line go
-    let value = value.trim_end().trim_start_matches(|c: char| c.is_whitespace() && c != '\n');
+    // Empty lines take their room in the block (#108): only the last line break of the text adds no line, and the blanks before the
+    // first line and after the last character go.
+    let blank = |c: char| c.is_whitespace() && c != '\n';
+    let value = value.strip_suffix('\n').unwrap_or(&value).trim_end_matches(blank).trim_start_matches(blank);
     if value.trim().is_empty() {
         None
     } else {

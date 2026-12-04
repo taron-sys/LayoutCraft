@@ -5,7 +5,7 @@ use std::io::{Cursor, Write};
 
 use layoutcraft_model::{Connector, Document, Endpoint, Shape};
 
-use crate::writer::{new_connector_xml, patch_rich_text, NewConnector};
+use crate::writer::{new_connector_xml, patch_rich_text, text_data, NewConnector};
 use crate::Result;
 
 pub fn write_fresh_document(document: &Document) -> Result<Vec<u8>> {
@@ -547,7 +547,7 @@ fn shape_xml(
     let label = if shape.label.is_empty() {
         String::new()
     } else {
-        format!("<Text>{}</Text>", escape_text(&shape.label))
+        format!("<Text>{}</Text>", text_data(&shape.label))
     };
     out.push_str(&label);
     out.push_str("</Shape>");
@@ -616,7 +616,7 @@ fn picture_shape_xml(
         shape.label.clone()
     };
     if !label.is_empty() {
-        out.push_str(&format!("<Text>{}</Text>", escape_text(&label)));
+        out.push_str(&format!("<Text>{}</Text>", text_data(&label)));
     }
     out.push_str("</Shape>");
     out
