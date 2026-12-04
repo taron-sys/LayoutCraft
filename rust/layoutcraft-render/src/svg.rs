@@ -2132,8 +2132,10 @@ fn plain_arrow_corners(from: Point, tip: Point, stroke_width: f64) -> Option<[(f
         return None;
     }
     let (ux, uy) = (dx / len, dy / len);
-    let size = (stroke_width * 4.0).max(6.0);
-    let half = size * 0.45;
+    // Measured in Visio's export (Quick Draw connectors, medium size, 0.75 pt line): about 8.8 px long and 9.5 px wide, the size of the
+    // gallery's medium line end (`arrow_size_px`) on a line of this weight.
+    let size = arrow_size_px(2, stroke_width * 0.75);
+    let half = size * 0.54;
     let (base_x, base_y) = (tip.x - ux * size, tip.y - uy * size);
     Some([(base_x - uy * half, base_y + ux * half), (base_x + uy * half, base_y - ux * half)])
 }
