@@ -1808,8 +1808,7 @@ impl Bounds {
         // not as its (empty) box. A fill that is fully transparent still
         // counts as a fill: the box of an Aspose watermark (solid fill, 100 % transparent) is exported whole.
         // A shadow follows the paint: one a text-only shape inherits from its theme style (the heading of the HR flowchart) casts nothing.
-        let text_only = shape.rot.abs() < 1e-9
-            && shape.image.is_none()
+        let text_only = shape.image.is_none()
             && (shape.text.is_some() || !shape.texts.is_empty())
             && !shape.parts.iter().any(|part| part_paints(part) || part.fill != "none");
         if text_only {
@@ -1822,8 +1821,13 @@ impl Bounds {
                 // Visio pads the exported text by about half an em at the sides, a quarter em above
                 // and a little over half an em below (measured on 8 pt and 12 pt blocks).
                 let em = text.glyph_size();
-                self.add(x0 - em * TEXT_INK_PAD_X, y0 - em * TEXT_INK_PAD_TOP);
-                self.add(x1 + em * TEXT_INK_PAD_X, y1 + em * TEXT_INK_PAD_BOTTOM);
+                let (x0, y0, x1, y1) = (x0 - em * TEXT_INK_PAD_X, y0 - em * TEXT_INK_PAD_TOP, x1 + em * TEXT_INK_PAD_X, y1 + em * TEXT_INK_PAD_BOTTOM);
+                // a turned shape turns its text with it: the corners of the padded ink turn about the shape's centre
+                let (cx, cy, angle) = (shape.x + shape.w / 2.0, shape.y + shape.h / 2.0, shape.rot * PI / 180.0);
+                for (x, y) in [(x0, y0), (x1, y0), (x1, y1), (x0, y1)] {
+                    let (dx, dy) = (x - cx, y - cy);
+                    self.add(cx + dx * angle.cos() - dy * angle.sin(), cy + dx * angle.sin() + dy * angle.cos());
+                }
             }
             return;
         }
