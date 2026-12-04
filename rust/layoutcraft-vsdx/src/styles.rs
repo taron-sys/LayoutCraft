@@ -437,6 +437,9 @@ pub struct QuickEffects {
 pub struct Theme {
     /// PageSheet `ShdwOffsetX/Y` (inches): where a legacy `ShdwPattern` shadow falls on this page.
     pub legacy_shadow_offset: Option<(f64, f64)>,
+    /// The page states no theme (no ThemeIndex cell on its sheet) although the drawing holds a theme part: Visio draws the plain connectors of such a page
+    /// in their line style's own colour, not the theme's connector colour.
+    pub page_without_theme: bool,
     pub colors: BTreeMap<String, String>,
     pub slots: BTreeMap<String, String>,
     pub variations: Vec<BTreeMap<String, String>>,
@@ -1498,6 +1501,7 @@ fn office_theme_with_colors(colors: BTreeMap<String, String>) -> Theme {
     }
     Theme {
         legacy_shadow_offset: None,
+        page_without_theme: false,
         colors,
         slots,
         variations,
