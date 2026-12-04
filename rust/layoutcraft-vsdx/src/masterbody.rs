@@ -749,9 +749,12 @@ pub fn body_parts(
                 // In a turned chain the block sits where the chain carries its centre, and turns
                 // with it (net angle = chain angle + TxtAngle, usually 0 for such labels).
                 let mut chain_centre = None;
+                // A child inside a sub-group has its pins in the sub-group's space: its text block sits where the chain carries it, turned or
+                // not (the "S" of the GIT actor icon, in the circle group of the master).
+                let inside_subgroup = child.parent.as_deref().is_some_and(|parent| Some(parent) != nested.top_id.as_deref());
                 if let Some(chain) = chain_transform
                     .or(master_chain)
-                    .filter(|chain| chain.b.atan2(chain.a).abs() > 1e-9)
+                    .filter(|chain| inside_subgroup || chain.b.atan2(chain.a).abs() > 1e-9)
                 {
                     // The block turns by TxtAngle about its text pin (y up here).
                     let (sin, cos) = text_value("TxtAngle").unwrap_or(0.0).sin_cos();
