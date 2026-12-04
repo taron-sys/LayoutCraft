@@ -1807,9 +1807,9 @@ impl Bounds {
         // A shape that paints nothing and holds only text is exported by Visio as the text itself,
         // not as its (empty) box. A fill that is fully transparent still
         // counts as a fill: the box of an Aspose watermark (solid fill, 100 % transparent) is exported whole.
+        // A shadow follows the paint: one a text-only shape inherits from its theme style (the heading of the HR flowchart) casts nothing.
         let text_only = shape.rot.abs() < 1e-9
             && shape.image.is_none()
-            && shape.shadow.is_none()
             && (shape.text.is_some() || !shape.texts.is_empty())
             && !shape.parts.iter().any(|part| part_paints(part) || part.fill != "none");
         if text_only {
