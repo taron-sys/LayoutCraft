@@ -1754,6 +1754,8 @@ fn rich_paragraphs(rich: &Value, fallback_align: &Option<String>, spacing: &[[f6
 const SLIVER_INK_RATIO: f64 = 0.75;
 /// Along one axis, a shape whose ink covers less than this share of its box is exported by its ink.
 const SLIVER_AXIS_RATIO: f64 = 0.5;
+/// A label whose ink ends this far (in em) below its shape is not hanging below it.
+const HANG_TOLERANCE_EM: f64 = 0.1;
 /// Along the vertical axis the ink of a shape is the extent when it covers less than this share of the box (the group boxes of the GIT
 /// sequence diagrams are drawn 6 % shorter than their frame, and Visio's picture ends with the box).
 const SLIVER_Y_RATIO: f64 = 0.97;
@@ -2112,7 +2114,8 @@ impl Bounds {
             }
             // A label that hangs below the shape (a bus's "W1") is exported with the same room
             // under its ink as a text-only shape gets.
-            if y1 > shape.y + shape.h + 1.0 {
+            // (a glyph that only overshoots the box by a tenth of its size, like the "S" of an actor icon, does not hang)
+            if y1 > shape.y + shape.h + (text.glyph_size() * HANG_TOLERANCE_EM).max(1.0) {
                 self.add(x1, y1 + text.glyph_size() * TEXT_INK_PAD_BOTTOM);
             }
             // Likewise a label that sticks out to the side or above (the "C" beside an ALARM
