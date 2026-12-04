@@ -3032,7 +3032,7 @@ fn convert_shape(
         z: Some(z as f64),
         parts,
         sub_texts,
-        shadow: shadow_value(node, theme),
+        shadow: shadow_value(node, theme, &style),
         bevel: bevel_value(node),
         glow: glow_value(node, theme),
         soft_edge: soft_edge_value(node),
@@ -4274,7 +4274,7 @@ pub(crate) fn gradient_value(
 /// Resolve an outer drop shadow from `ShapeShdw*` cells. `ShdwPattern` 0 is
 /// Visio's "no shadow paint" and is the common cached value on shapes with a
 /// dormant shadow type.
-fn shadow_value(node: &ResolvedShape, theme: &Theme) -> Option<layoutcraft_model::Shadow> {
+fn shadow_value(node: &ResolvedShape, theme: &Theme, ctx: &StyleContext) -> Option<layoutcraft_model::Shadow> {
     let kind = cell_num(node, "ShapeShdwType").unwrap_or(0.0);
     let pattern = cell_num(node, "ShdwPattern").unwrap_or(0.0);
     let show = cell_num(node, "ShapeShdwShow").unwrap_or(1.0);
@@ -4282,8 +4282,13 @@ fn shadow_value(node: &ResolvedShape, theme: &Theme) -> Option<layoutcraft_model
     // ShapeShdw cells on the shape. `ShdwPattern` 0 is the "no shadow paint"
     // state that leaves the quick-style effect in charge.
     if pattern == 0.0 {
-        let matrix = cell_num(node, "QuickStyleEffectsMatrix");
-        let shadow_color = cell_num(node, "QuickStyleShadowColor");
+        // A shape that names neither (the Process box of a flowchart master) takes them from its style chain: Visio reports a
+        // shadow with transparency 0.78 for it, from the effect of the theme style's matrix 100.
+        let from_styles = |name: &str| {
+            numeric_cell(find_extra(name, &[ctx.fill_styles.as_slice(), ctx.line_styles.as_slice()]))
+        };
+        let matrix = cell_num(node, "QuickStyleEffectsMatrix").or_else(|| from_styles("QuickStyleEffectsMatrix"));
+        let shadow_color = cell_num(node, "QuickStyleShadowColor").or_else(|| from_styles("QuickStyleShadowColor"));
         if let Some(shadow) = theme
             .quick_effect_paint(matrix, shadow_color)
             .and_then(|effects| effects.shadow)
