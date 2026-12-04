@@ -213,8 +213,8 @@ mod snap_tests {
     }
 }
 
-/// The answer of `Engine::preview_move` (`[{"id", "route": [[x, y] ..]}]`, page inches, y up) as (connector id, route in scene px).
-fn routes_from_preview(json: &str, page_height_in: f64) -> Vec<(String, Vec<egui::Pos2>)> {
+/// The answer of `Engine::preview_move` (`[{"id", "route": [[x, y] ..]}]`, page inches, y up) as (connector id, route in scene px, `px_per_inch` of them to the inch: 96 on a page that is not drawn to a scale).
+fn routes_from_preview(json: &str, page_height_in: f64, px_per_inch: f64) -> Vec<(String, Vec<egui::Pos2>)> {
     let Ok(value) = serde_json::from_str::<serde_json::Value>(json) else {
         return Vec::new();
     };
@@ -228,7 +228,7 @@ fn routes_from_preview(json: &str, page_height_in: f64) -> Vec<(String, Vec<egui
                         .get("route")?
                         .as_array()?
                         .iter()
-                        .filter_map(|p| Some(egui::pos2((p.get(0)?.as_f64()? * DPI) as f32, ((page_height_in - p.get(1)?.as_f64()?) * DPI) as f32)))
+                        .filter_map(|p| Some(egui::pos2((p.get(0)?.as_f64()? * px_per_inch) as f32, ((page_height_in - p.get(1)?.as_f64()?) * px_per_inch) as f32)))
                         .collect();
                     (points.len() >= 2).then_some((id, points))
                 })
@@ -244,11 +244,11 @@ mod preview_tests {
 
     #[test]
     fn a_preview_route_is_flipped_to_scene_pixels() {
-        let routes = routes_from_preview(r#"[{"id":"7","route":[[1.0,2.0],[3.0,2.0]]},{"id":"8","route":[[0.0,0.0]]}]"#, 8.5);
+        let routes = routes_from_preview(r#"[{"id":"7","route":[[1.0,2.0],[3.0,2.0]]},{"id":"8","route":[[0.0,0.0]]}]"#, 8.5, super::DPI);
         assert_eq!(routes.len(), 1, "a route needs two points");
         assert_eq!(routes[0].0, "7");
         assert_eq!(routes[0].1, vec![pos2(96.0, (8.5 - 2.0) as f32 * 96.0), pos2(288.0, (8.5 - 2.0) as f32 * 96.0)]);
-        assert!(routes_from_preview("nonsense", 8.5).is_empty());
+        assert!(routes_from_preview("nonsense", 8.5, super::DPI).is_empty());
     }
 }
 
@@ -4322,6 +4322,54 @@ label"), 0.0, 0.0, 0.0, 0.0, 0).unwrap();
         assert!(driver.app.armed_master.as_ref().is_some_and(|(.., name)| *name == master), "{}", driver.app.status);
     }
 
+    /// A page drawn to a scale (1 in of paper to 1 ft) shows its shapes at a twelfth of their size in the scene; the engine still counts in the inches
+    /// of the drawing. Moves and drops once went by scene px as if they were drawing px: a shape moved a twelfth of the way the pointer went.
+    fn scaled_driver() -> (Driver, Vec<String>) {
+        let (mut driver, ids) = Driver::new();
+        driver.app.engine.page_op(15, 0, 0, "1,in,1,ft").unwrap();
+        driver.app.build_page(&driver.ctx.clone(), true);
+        driver.frames(4);
+        assert!(driver.app.page_paper < 0.5, "the page is drawn to a scale: {}", driver.app.page_paper);
+        (driver, ids)
+    }
+
+    #[test]
+    fn a_shape_follows_the_pointer_on_a_page_drawn_to_a_scale() {
+        let (mut driver, ids) = scaled_driver();
+        // selecting the shape can change the room the drawing has, so the pointer positions are taken after it
+        driver.click(driver.middle_of(&ids[0]), Modifiers::NONE);
+        driver.frames(3);
+        let centre = |driver: &Driver| LayoutCraftApp::shape_scene_rect(driver.app.scene_shape(&ids[0]).expect("the shape is drawn")).center();
+        let (from, scene_before) = (driver.middle_of(&ids[0]), centre(&driver));
+        let to = from + vec2(90.0, 40.0);
+        driver.drag(from, to);
+        // the shape moved as far as the pointer, on the screen (the scene is counted in paper px, the engine in drawing inches)
+        let moved = (centre(&driver) - scene_before) * driver.app.view_scale();
+        assert!((moved - (to - from)).length() < 4.0, "the shape moved {moved:?} on the screen, the pointer {:?}: {}", to - from, driver.app.status);
+    }
+
+    #[test]
+    fn a_shape_dropped_from_the_panel_lands_under_the_pointer_on_a_page_drawn_to_a_scale() {
+        let (mut driver, _ids) = scaled_driver();
+        driver.app.stencils.clear();
+        driver.app.open_builtin_stencil();
+        driver.frames(4);
+        let name = driver.app.stencils[0].masters[0].1.clone();
+        let cell = driver.texts(&name).into_iter().max_by(|a, b| a.top().total_cmp(&b.top())).expect("the shape is listed");
+        driver.click(cell.center(), Modifiers::NONE);
+        driver.frames(3);
+        let image = driver.app.image_rect(driver.app.last_viewport);
+        let target = pos2(image.left() + image.width() * 0.6, image.top() + image.height() * 0.3);
+        driver.click(target, Modifiers::NONE);
+        driver.frames(3);
+        let placed = driver.app.selected.clone().expect("the placed shape is selected");
+        let middle = driver.middle_of(&placed);
+        // the stencil's master is a shape of some size: its pin is under the pointer, so the pointer is within the shape
+        let shape = driver.app.scene_shape(&placed).map(LayoutCraftApp::shape_scene_rect).expect("the shape is drawn");
+        let on_screen = driver.app.scene_rect_to_screen(shape, image).expand(3.0);
+        assert!(on_screen.contains(target), "the shape is at {middle:?} ({on_screen:?}), the click was at {target:?}");
+    }
+
     #[test]
     fn a_placed_shape_is_kept_under_recently_used() {
         let (mut driver, _ids) = Driver::new();
@@ -5812,6 +5860,9 @@ struct LayoutCraftApp {
     baseline: Option<Document>,
     page_index: usize,
     page_height_in: f64,
+    /// The page's drawing scale as paper per drawing inch (1.0 unless the page is drawn to a scale: 1/12 for one inch of paper to a foot). The scene is in paper px,
+    /// the engine in drawing inches.
+    page_paper: f64,
     page_width_in: f64,
     scene: Option<Scene>,
     texture: Option<egui::TextureHandle>,
@@ -6061,6 +6112,7 @@ impl LayoutCraftApp {
             baseline: None,
             page_index: 0,
             page_height_in: 11.0,
+            page_paper: 1.0,
             page_width_in: 8.5,
             scene: None,
             texture: None,
@@ -6459,6 +6511,7 @@ impl LayoutCraftApp {
                 self.page_width_in = page.width.unwrap_or(8.5);
             }
         }
+        self.page_paper = document.pages.get(self.page_index).map_or(1.0, |page| page.scale).max(1e-6);
         let scene_timer = Timer::new("  scene_from_document", 0.0);
         let scene = match self.page_scene(document) {
             Ok(scene) => scene,
@@ -6672,6 +6725,12 @@ impl LayoutCraftApp {
         egui::Rect::from_center_size(viewport.center() + self.pan, size)
     }
 
+    /// Scene px to the inch of the drawing: 96, or less on a page drawn to a scale (`page_paper`). Every conversion between a scene px and an
+    /// inch the engine takes goes through this.
+    fn ppi(&self) -> f64 {
+        DPI * self.page_paper
+    }
+
     fn view_scale(&self) -> f32 {
         (self.zoom * self.raster_scale as f32).max(1e-6)
     }
@@ -6745,7 +6804,7 @@ impl LayoutCraftApp {
                             .iter()
                             .filter_map(|point| {
                                 let (x, y) = (point.get(0)?.as_f64()?, point.get(1)?.as_f64()?);
-                                Some(egui::pos2((x * DPI) as f32, ((page_h - y) * DPI) as f32))
+                                Some(egui::pos2((x * self.ppi()) as f32, ((page_h - y) * self.ppi()) as f32))
                             })
                             .collect();
                         (points.len() >= 2).then_some((id, points))
@@ -7050,8 +7109,8 @@ impl LayoutCraftApp {
                     return None;
                 }
                 let r = Self::selection_scene_rect(shape);
-                let x = (f64::from(r.min.x) / DPI, f64::from(r.max.x) / DPI);
-                let y = (page_h - f64::from(r.max.y) / DPI, page_h - f64::from(r.min.y) / DPI);
+                let x = (f64::from(r.min.x) / self.ppi(), f64::from(r.max.x) / self.ppi());
+                let y = (page_h - f64::from(r.max.y) / self.ppi(), page_h - f64::from(r.min.y) / self.ppi());
                 Some((x, y))
             })
             .collect()
@@ -7059,7 +7118,7 @@ impl LayoutCraftApp {
 
     /// How near (page inches) something must come to be pulled: the snap strength, which is a distance on screen.
     fn snap_threshold(&self) -> f64 {
-        f64::from(self.snap_reach_px) / (DPI * f64::from(self.view_scale().max(0.01)))
+        f64::from(self.snap_reach_px) / (self.ppi() * f64::from(self.view_scale().max(0.01)))
     }
 
     fn snapping_on(&self) -> bool {
@@ -7073,10 +7132,10 @@ impl LayoutCraftApp {
         }
         let page_h = self.page_height_in;
         let (xs, ys) = self.snap_targets();
-        let box_in = (f64::from(start.min.x) / DPI, page_h - f64::from(start.max.y) / DPI, f64::from(start.max.x) / DPI, page_h - f64::from(start.min.y) / DPI);
+        let box_in = (f64::from(start.min.x) / self.ppi(), page_h - f64::from(start.max.y) / self.ppi(), f64::from(start.max.x) / self.ppi(), page_h - f64::from(start.min.y) / self.ppi());
         let threshold = self.snap_threshold();
         let grid = if self.snap_grid { self.grid_step } else { 0.0 };
-        let raw = (f64::from(delta.x) / DPI, -f64::from(delta.y) / DPI);
+        let raw = (f64::from(delta.x) / self.ppi(), -f64::from(delta.y) / self.ppi());
         let (mut dx, mut dy, mut gx, mut gy) = snap_move(box_in, raw.0, raw.1, grid, &xs, &ys, threshold);
         // equal spacing between two neighbours wins over the grid and edges when it is within reach
         if self.snap_shapes {
@@ -7090,7 +7149,7 @@ impl LayoutCraftApp {
                 (dy, gy) = (raw.1 + shift, Some(centre));
             }
         }
-        (egui::vec2((dx * DPI) as f32, (-dy * DPI) as f32), (gx.map(|x| (x * DPI) as f32), gy.map(|y| ((page_h - y) * DPI) as f32)))
+        (egui::vec2((dx * self.ppi()) as f32, (-dy * self.ppi()) as f32), (gx.map(|x| (x * self.ppi()) as f32), gy.map(|y| ((page_h - y) * self.ppi()) as f32)))
     }
 
     /// While shapes are moved: a line (screen px) across each of two equal gaps between the moved box and its neighbours,
@@ -7100,12 +7159,12 @@ impl LayoutCraftApp {
             return Vec::new();
         };
         let page_h = self.page_height_in;
-        let x = (f64::from(rect.min.x) / DPI, f64::from(rect.max.x) / DPI);
-        let y = (page_h - f64::from(rect.max.y) / DPI, page_h - f64::from(rect.min.y) / DPI);
+        let x = (f64::from(rect.min.x) / self.ppi(), f64::from(rect.max.x) / self.ppi());
+        let y = (page_h - f64::from(rect.max.y) / self.ppi(), page_h - f64::from(rect.min.y) / self.ppi());
         let others = self.other_boxes();
         let swapped: Vec<(Span, Span)> = others.iter().map(|(x, y)| (*y, *x)).collect();
         // page inches (y up) to the screen
-        let at = |x: f64, y: f64| self.scene_to_screen(egui::pos2((x * DPI) as f32, ((page_h - y) * DPI) as f32), image_rect);
+        let at = |x: f64, y: f64| self.scene_to_screen(egui::pos2((x * self.ppi()) as f32, ((page_h - y) * self.ppi()) as f32), image_rect);
         let mut marks = Vec::new();
         if let Some(gaps) = equal_gap_marks(x, y, &others) {
             let middle = (y.0 + y.1) / 2.0;
@@ -7127,9 +7186,9 @@ impl LayoutCraftApp {
         let threshold = self.snap_threshold();
         let grid = if self.snap_grid { self.grid_step } else { 0.0 };
         let page_h = self.page_height_in;
-        let x = snap_axis(&[f64::from(point.x) / DPI], &xs, grid, threshold).map_or(point.x, |(d, _)| point.x + (d * DPI) as f32);
-        let y_up = page_h - f64::from(point.y) / DPI;
-        let y = snap_axis(&[y_up], &ys, grid, threshold).map_or(point.y, |(d, _)| point.y - (d * DPI) as f32);
+        let x = snap_axis(&[f64::from(point.x) / self.ppi()], &xs, grid, threshold).map_or(point.x, |(d, _)| point.x + (d * self.ppi()) as f32);
+        let y_up = page_h - f64::from(point.y) / self.ppi();
+        let y = snap_axis(&[y_up], &ys, grid, threshold).map_or(point.y, |(d, _)| point.y - (d * self.ppi()) as f32);
         egui::pos2(x, y)
     }
 
@@ -7147,16 +7206,16 @@ impl LayoutCraftApp {
         let mut guides = (None, None);
         if fx != 0.5 {
             let edge = if fx == 0.0 { &mut min.x } else { &mut max.x };
-            if let Some((delta, at)) = snap_axis(&[f64::from(*edge) / DPI], &xs, grid, threshold) {
-                *edge += (delta * DPI) as f32;
-                guides.0 = Some((at * DPI) as f32);
+            if let Some((delta, at)) = snap_axis(&[f64::from(*edge) / self.ppi()], &xs, grid, threshold) {
+                *edge += (delta * self.ppi()) as f32;
+                guides.0 = Some((at * self.ppi()) as f32);
             }
         }
         if fy != 0.5 {
             let edge = if fy == 0.0 { &mut min.y } else { &mut max.y };
-            if let Some((delta, at)) = snap_axis(&[page_h - f64::from(*edge) / DPI], &ys, grid, threshold) {
-                *edge -= (delta * DPI) as f32;
-                guides.1 = Some(((page_h - at) * DPI) as f32);
+            if let Some((delta, at)) = snap_axis(&[page_h - f64::from(*edge) / self.ppi()], &ys, grid, threshold) {
+                *edge -= (delta * self.ppi()) as f32;
+                guides.1 = Some(((page_h - at) * self.ppi()) as f32);
             }
         }
         if max.x - min.x < MIN_SHAPE_PX || max.y - min.y < MIN_SHAPE_PX {
@@ -7190,7 +7249,7 @@ impl LayoutCraftApp {
                 value.as_array().map_or_else(Vec::new, |points| {
                     points
                         .iter()
-                        .filter_map(|p| Some((p["n"].as_u64()? as usize, egui::pos2((p["x"].as_f64()? * DPI) as f32, ((page_h - p["y"].as_f64()?) * DPI) as f32))))
+                        .filter_map(|p| Some((p["n"].as_u64()? as usize, egui::pos2((p["x"].as_f64()? * self.ppi()) as f32, ((page_h - p["y"].as_f64()?) * self.ppi()) as f32))))
                         .collect()
                 })
             })
@@ -7521,9 +7580,9 @@ impl LayoutCraftApp {
                 self.last_live_delta = delta;
                 let ids = self.whole(&self.all_selected());
                 let page = self.page_index;
-                let (dx, dy) = (f64::from(delta.x) / DPI, -f64::from(delta.y) / DPI);
+                let (dx, dy) = (f64::from(delta.x) / self.ppi(), -f64::from(delta.y) / self.ppi());
                 if let Ok(json) = self.engine.preview_move(page, &ids, (dx, dy)) {
-                    self.live_routes = routes_from_preview(&json, self.page_height_in);
+                    self.live_routes = routes_from_preview(&json, self.page_height_in, self.ppi());
                 }
                 let had = !self.joining.is_empty();
                 let targets = self.engine.drop_targets(page, &ids, dx, dy);
@@ -7618,7 +7677,7 @@ impl LayoutCraftApp {
         let target = self.connect_target(end);
         let result = match &target {
             Some((shape, _, site)) => self.engine.move_connector_end(page, connector, begin, Some((shape.as_str(), *site)), (0.0, 0.0)),
-            None => self.engine.move_connector_end(page, connector, begin, None, (f64::from(end.x) / DPI, self.page_height_in - f64::from(end.y) / DPI)),
+            None => self.engine.move_connector_end(page, connector, begin, None, (f64::from(end.x) / self.ppi(), self.page_height_in - f64::from(end.y) / self.ppi())),
         };
         let verb = match &target {
             Some((shape, _, _)) => format!("Glued the {} of the connector to shape {shape}", if begin { "start" } else { "end" }),
@@ -7675,7 +7734,7 @@ impl LayoutCraftApp {
     /// with the edge opposite to the handle held fixed.
     fn commit_resize(&mut self, ctx: &egui::Context, id: &str, rect: egui::Rect, handle: Handle) {
         let (fx, fy) = handle.fractions();
-        let (w, h) = (f64::from(rect.width()) / DPI, f64::from(rect.height()) / DPI);
+        let (w, h) = (f64::from(rect.width()) / self.ppi(), f64::from(rect.height()) / self.ppi());
         // the fixed point as fractions of the shape's own box, y UP: dragging the left edge keeps the right one, the top edge keeps the bottom one
         let ax = if fx == 0.0 { 1.0 } else if fx == 1.0 { 0.0 } else { 0.5 };
         let ay = if fy == 0.0 { 0.0 } else if fy == 1.0 { 1.0 } else { 0.5 };
@@ -7692,7 +7751,7 @@ impl LayoutCraftApp {
             return;
         }
         let page_h = self.page_height_in;
-        let inch = |p: egui::Pos2| (p.x as f64 / DPI, page_h - p.y as f64 / DPI);
+        let inch = |p: egui::Pos2| (p.x as f64 / self.ppi(), page_h - p.y as f64 / self.ppi());
         let ((x0, y0), (x1, y1)) = if is_line { (inch(start), inch(end)) } else { (inch(rect.left_bottom()), inch(rect.right_top())) };
         let page = self.page_index;
         match self.engine.draw(page, kind, x0, y0, x1, y1) {
@@ -7722,7 +7781,7 @@ impl LayoutCraftApp {
         }
         if !resized {
             if let Some(old) = self.selection_rect(visio_id) {
-                let (dx, dy) = ((rect.min.x - old.min.x) as f64 / DPI, -((rect.min.y - old.min.y) as f64) / DPI);
+                let (dx, dy) = ((rect.min.x - old.min.x) as f64 / self.ppi(), -((rect.min.y - old.min.y) as f64) / self.ppi());
                 let page = self.page_index;
                 let edit_timer = Timer::new("  engine.edit (move)", 0.0);
                 let mut everyone = self.all_selected();
@@ -7749,16 +7808,16 @@ impl LayoutCraftApp {
                 return;
             }
         }
-        let width = rect.width() as f64 / DPI;
-        let height = rect.height() as f64 / DPI;
+        let width = rect.width() as f64 / self.ppi();
+        let height = rect.height() as f64 / self.ppi();
         let metrics = self.shape_metrics(visio_id).unwrap_or(ShapeMetrics {
             loc_ratio_x: 0.5,
             loc_ratio_y: 0.5,
             text: None,
         });
-        let pin_x = rect.min.x as f64 / DPI + metrics.loc_ratio_x * width;
+        let pin_x = rect.min.x as f64 / self.ppi() + metrics.loc_ratio_x * width;
         let pin_y =
-            self.page_height_in + metrics.loc_ratio_y * height - height - rect.min.y as f64 / DPI;
+            self.page_height_in + metrics.loc_ratio_y * height - height - rect.min.y as f64 / self.ppi();
         let mut patch = ShapeCellPatch::new(visio_id)
             .set("PinX", number(pin_x))
             .set("PinY", number(pin_y))
@@ -9112,7 +9171,7 @@ impl LayoutCraftApp {
         let image = self.image_rect(self.last_viewport);
         let over = ctx.pointer_latest_pos().filter(|at| image.contains(*at) && self.last_viewport.contains(*at));
         let at = self.screen_to_scene(over.unwrap_or_else(|| image.center()), image);
-        let (x, y) = (at.x as f64 / DPI, self.page_height_in - at.y as f64 / DPI);
+        let (x, y) = (at.x as f64 / self.ppi(), self.page_height_in - at.y as f64 / self.ppi());
         let page = self.page_index;
         let placed = fs::read(path).map_err(|error| error.to_string()).and_then(|bytes| self.engine.place_picture(page, &bytes, x, y));
         match placed {
@@ -10185,7 +10244,7 @@ impl LayoutCraftApp {
     /// The page point (inches, y up) under a screen point.
     fn page_point(&self, pointer: egui::Pos2, image_rect: egui::Rect) -> (f64, f64) {
         let scene = self.screen_to_scene(pointer, image_rect);
-        (f64::from(scene.x) / DPI, self.page_height_in - f64::from(scene.y) / DPI)
+        (f64::from(scene.x) / self.ppi(), self.page_height_in - f64::from(scene.y) / self.ppi())
     }
 
     /// The guide within a few screen px of the pointer, when guides are shown.
@@ -10241,7 +10300,7 @@ impl LayoutCraftApp {
         let dragged = self.guide_drag.as_ref();
         let resting = self.guides.iter().filter(|guide| dragged.and_then(|drag| drag.id.as_ref()) != Some(&guide.0)).map(|guide| (guide.1, guide.2, self.selected_guide.as_ref() == Some(&guide.0)));
         for (vertical, at, selected) in resting.chain(dragged.map(|drag| (drag.vertical, drag.at, true))) {
-            let scene = egui::pos2((at * DPI) as f32, ((self.page_height_in - at) * DPI) as f32);
+            let scene = egui::pos2((at * self.ppi()) as f32, ((self.page_height_in - at) * self.ppi()) as f32);
             let screen = self.scene_to_screen(scene, image_rect);
             let ends = if vertical { [egui::pos2(screen.x, canvas.top()), egui::pos2(screen.x, canvas.bottom())] } else { [egui::pos2(canvas.left(), screen.y), egui::pos2(canvas.right(), screen.y)] };
             let stroke = egui::Stroke::new(if selected { 2.5 } else { 1.0 }, egui::Color32::from_rgb(20, 110, 220));
@@ -11628,7 +11687,7 @@ impl eframe::App for LayoutCraftApp {
                     } else if image_rect.contains(at_screen) {
                         let at = self.screen_to_scene(at_screen, image_rect);
                         let page = self.page_index;
-                        let (x, y) = (at.x as f64 / DPI, self.page_height_in - at.y as f64 / DPI);
+                        let (x, y) = (at.x as f64 / self.ppi(), self.page_height_in - at.y as f64 / self.ppi());
                         match self.engine.stencil_drop(page, index, &master, x, y) {
                             Ok(id) => {
                                 self.finish_edit(&ctx, Ok(()), &format!("Placed \"{name}\""), Some(id));
@@ -11648,7 +11707,7 @@ impl eframe::App for LayoutCraftApp {
                             let at = self.screen_to_scene(pointer, image_rect);
                             if let Some((index, master, name)) = self.armed_master.take() {
                                 let page = self.page_index;
-                                let (x, y) = (at.x as f64 / DPI, self.page_height_in - at.y as f64 / DPI);
+                                let (x, y) = (at.x as f64 / self.ppi(), self.page_height_in - at.y as f64 / self.ppi());
                                 match self.engine.stencil_drop(page, index, &master, x, y) {
                                     Ok(id) => {
                                         self.finish_edit(&ctx, Ok(()), &format!("Placed \"{name}\""), Some(id));
@@ -11767,15 +11826,15 @@ impl eframe::App for LayoutCraftApp {
                     let stroke = egui::Stroke::new(1.0, egui::Color32::from_rgba_unmultiplied(120, 150, 190, 90));
                     let mut x = step;
                     while x < page_w {
-                        let a = self.scene_to_screen(egui::pos2((x * DPI) as f32, 0.0), image_rect);
-                        let b = self.scene_to_screen(egui::pos2((x * DPI) as f32, (self.page_height_in * DPI) as f32), image_rect);
+                        let a = self.scene_to_screen(egui::pos2((x * self.ppi()) as f32, 0.0), image_rect);
+                        let b = self.scene_to_screen(egui::pos2((x * self.ppi()) as f32, (self.page_height_in * self.ppi()) as f32), image_rect);
                         painter.line_segment([a, b], stroke);
                         x += step;
                     }
                     let mut y = step;
                     while y < self.page_height_in {
-                        let a = self.scene_to_screen(egui::pos2(0.0, (y * DPI) as f32), image_rect);
-                        let b = self.scene_to_screen(egui::pos2((page_w * DPI) as f32, (y * DPI) as f32), image_rect);
+                        let a = self.scene_to_screen(egui::pos2(0.0, (y * self.ppi()) as f32), image_rect);
+                        let b = self.scene_to_screen(egui::pos2((page_w * self.ppi()) as f32, (y * self.ppi()) as f32), image_rect);
                         painter.line_segment([a, b], stroke);
                         y += step;
                     }
