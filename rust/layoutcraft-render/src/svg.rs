@@ -1523,10 +1523,11 @@ pub(crate) fn text_ink_extent(text: &SceneText) -> (f64, f64, f64, f64) {
     };
     let (mut left, mut right) = (f64::INFINITY, f64::NEG_INFINITY);
     for paragraph in &text.paragraphs {
-        for line in wrap_paragraph(paragraph, text) {
+        let (lines, hangs) = wrap_paragraph_hanging(paragraph, text);
+        for (line, hang) in lines.into_iter().zip(hangs) {
             let width: f64 = line.iter().map(|run| run_width(run, text)).sum();
             let (x0, x1) = match paragraph.align.as_str() {
-                "left" | "start" => (text.x + paragraph.indent, text.x + paragraph.indent + width),
+                "left" | "start" => (text.x + paragraph.indent, text.x + paragraph.indent + width + hang),
                 "right" | "end" => (text.x + text.w - width, text.x + text.w),
                 _ => {
                     let centre = text.x + paragraph.indent + (text.w - paragraph.indent) / 2.0;
@@ -1586,10 +1587,12 @@ fn paragraph_geometry(paragraph: &SceneParagraph, text: &SceneText) -> Option<Pa
 }
 
 /// A stretch of a paragraph no line breaks inside, as the parts of the runs it spans; `joined` when it follows the one
-/// before without a space (after a hyphen or a slash).
+/// before without a space (after a hyphen or a slash). `gap` is the number of blanks in front of it (a run of blanks takes
+/// the room of that many spaces when the line is filled, as in Visio's labels padded with spaces).
 struct Word<'a> {
     parts: Vec<(&'a SceneRun, &'a str)>,
     joined: bool,
+    gap: usize,
 }
 
 /// The words of a paragraph in order, `None` standing for a line break. A word is what stands between white space, over
@@ -1597,10 +1600,10 @@ struct Word<'a> {
 /// does, docs/04).
 fn words(runs: &[SceneRun]) -> Vec<Option<Word<'_>>> {
     let mut out = Vec::new();
-    let mut word = Word { parts: Vec::new(), joined: false };
+    let mut word = Word { parts: Vec::new(), joined: false, gap: 1 };
     fn end<'a>(word: &mut Word<'a>, out: &mut Vec<Option<Word<'a>>>, joined: bool) {
         if !word.parts.is_empty() {
-            out.push(Some(std::mem::replace(word, Word { parts: Vec::new(), joined })));
+            out.push(Some(std::mem::replace(word, Word { parts: Vec::new(), joined, gap: 1 })));
         } else {
             word.joined = joined;
         }
@@ -1623,6 +1626,10 @@ fn words(runs: &[SceneRun]) -> Vec<Option<Word<'_>>> {
                     if word.parts.last().is_some_and(|(_, before)| before.ends_with(breaks_after)) {
                         end(&mut word, &mut out, true);
                     }
+                    if word.parts.is_empty() {
+                        let start = part.as_ptr() as usize - segment.as_ptr() as usize;
+                        word.gap = segment[..start].chars().rev().take_while(|c| c.is_whitespace()).count().max(1);
+                    }
                     word.parts.push((run, piece));
                 }
             }
@@ -1636,6 +1643,12 @@ fn words(runs: &[SceneRun]) -> Vec<Option<Word<'_>>> {
 }
 
 fn wrap_paragraph(paragraph: &SceneParagraph, text: &SceneText) -> Vec<Vec<SceneRun>> {
+    wrap_paragraph_hanging(paragraph, text).0
+}
+
+/// The lines of a paragraph, and for each the width of the blanks that hang at its end when the next word did not fit (Visio
+/// does not draw them, but its picture reaches to the end of them: a label padded with runs of blanks).
+fn wrap_paragraph_hanging(paragraph: &SceneParagraph, text: &SceneText) -> (Vec<Vec<SceneRun>>, Vec<f64>) {
     let geometry = paragraph_geometry(paragraph, text);
     let rest_width = if text.fit_line { f64::INFINITY } else { (text.w - paragraph.indent).max(10.0) };
     let mut max_width = if text.fit_line {
@@ -1644,6 +1657,7 @@ fn wrap_paragraph(paragraph: &SceneParagraph, text: &SceneText) -> Vec<Vec<Scene
         geometry.as_ref().map_or(rest_width, |g| (text.w - g.first_x).max(10.0))
     };
     let mut lines: Vec<Vec<SceneRun>> = Vec::new();
+    let mut hangs: Vec<f64> = Vec::new();
     let mut current: Vec<SceneRun> = Vec::new();
     let mut width = 0.0;
     let default_run = SceneRun {
@@ -1669,8 +1683,9 @@ fn wrap_paragraph(paragraph: &SceneParagraph, text: &SceneText) -> Vec<Vec<Scene
         current.push(run);
     }
     for item in words(&paragraph.runs) {
-        let Some(Word { parts: word, joined }) = item else {
+        let Some(Word { parts: word, joined, gap }) = item else {
             lines.push(std::mem::take(&mut current));
+            hangs.push(0.0);
             max_width = rest_width;
             width = 0.0;
             continue;
@@ -1680,9 +1695,10 @@ fn wrap_paragraph(paragraph: &SceneParagraph, text: &SceneText) -> Vec<Vec<Scene
             text_width(value, family, run_size(run, text), run_bold(run, text), run.italic.unwrap_or(text.italic))
         };
         let word_width: f64 = word.iter().map(|(run, part)| measured(run, part)).sum();
-        let space_width = if joined { 0.0 } else { word.first().map_or(0.0, |(run, _)| measured(run, " ")) };
+        let space_width = if joined { 0.0 } else { gap as f64 * word.first().map_or(0.0, |(run, _)| measured(run, " ")) };
         if !current.is_empty() && width + space_width + word_width > max_width {
             lines.push(std::mem::take(&mut current));
+            hangs.push(space_width);
             max_width = rest_width;
             width = 0.0;
         }
@@ -1706,6 +1722,7 @@ fn wrap_paragraph(paragraph: &SceneParagraph, text: &SceneText) -> Vec<Vec<Scene
                             pieces.push(chunk);
                         }
                         lines.push(std::mem::take(&mut pieces));
+                        hangs.push(0.0);
                         max_width = rest_width;
                         done = 0.0;
                         piece.push(ch);
@@ -1732,11 +1749,13 @@ fn wrap_paragraph(paragraph: &SceneParagraph, text: &SceneText) -> Vec<Vec<Scene
     }
     if !current.is_empty() {
         lines.push(current);
+        hangs.push(0.0);
     }
     if lines.is_empty() {
         lines.push(Vec::new());
+        hangs.push(0.0);
     }
-    lines
+    (lines, hangs)
 }
 
 /// The size the glyphs of the block are drawn at (the font size, smaller for sub- and superscript text).
