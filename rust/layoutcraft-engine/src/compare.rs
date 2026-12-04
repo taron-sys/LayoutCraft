@@ -66,7 +66,8 @@ fn label(s: &Value) -> String {
     if text.is_empty() {
         format!("shape {}", visio_id(s))
     } else {
-        let first = text.split('\n').next().unwrap_or("");
+        // the first line with text: a label can begin with empty lines that push it down the box (#108)
+        let first = text.split('\n').find(|line| !line.trim().is_empty()).unwrap_or("");
         let units: Vec<u16> = first.encode_utf16().take(30).collect();
         format!("\"{}\"", String::from_utf16_lossy(&units))
     }
