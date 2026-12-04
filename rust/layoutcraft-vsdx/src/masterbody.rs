@@ -142,6 +142,8 @@ pub fn body_parts(
     let large = instance_w * DPI * instance_h * DPI > 60000.0;
     let mut parts = Vec::new();
     let mut texts = Vec::new();
+    // for each text: how many parts were drawn when it was, and whether its child has geometry that is all hidden by NoShow
+    let mut text_drawn_after: Vec<(usize, bool)> = Vec::new();
     let taken_out = deleted_master_shapes(node);
     for child in &node.master_children {
         // What the instance deleted is not drawn, nor is anything the master holds inside it.
@@ -526,11 +528,14 @@ pub fn body_parts(
         let mut stroke_path = String::new();
         let mut tint_fill_path = String::new();
         let mut tint_nofill_path = String::new();
+        let (mut any_geometry, mut all_geometry_hidden) = (false, true);
         for section in geometry_sections {
             let section = resolved_section(section, scope_id, &nested);
+            any_geometry = true;
             if section_hidden(&section, nested.children.get(&child.id), &nested.parent, nested.top_id.as_deref()) {
                 continue;
             }
+            all_geometry_hidden = false;
             let no_fill = paint.fill == "none" || section_value(&section, "NoFill") != 0.0;
             let no_line = section_value(&section, "NoLine") != 0.0;
             let close = !no_fill;
@@ -805,6 +810,7 @@ pub fn body_parts(
                     .filter(|formula| *formula != "Inh")
                     .or_else(|| child.cells.get("TxtWidth").and_then(|cell| cell.formula.as_deref()))
                     .is_some_and(crate::import::formula_fits_text_line);
+                text_drawn_after.push((parts.len(), any_geometry && all_geometry_hidden));
                 texts.push(SubText {
                     x: x * DPI,
                     y: y * DPI,
@@ -827,7 +833,66 @@ pub fn body_parts(
             }
         }
     }
+    // Children are drawn in order: the opaque fill of a later child hides the text of an earlier child whose own geometry is all hidden by
+    // NoShow (the "Sheet" text of the first child of the GIT actor boxes lies under the box that follows it; Visio's export does not show
+    // it). Hidden geometry alone does not hide a text: the chart curve's "Text" is drawn.
+    let mut index = 0;
+    texts.retain(|text| {
+        let (after, hidden_geometry) = text_drawn_after[index];
+        index += 1;
+        let (cx, cy) = (text.x + text.w / 2.0, text.y + text.h / 2.0);
+        !hidden_geometry || !parts[after..].iter().any(|part| {
+            let opaque = part.fill.as_deref().is_some_and(|fill| fill != "none") && part.fill_opacity.map_or(true, |opacity| opacity >= 0.99);
+            opaque && simple_bounds(&part.d).is_some_and(|(x0, y0, x1, y1)| cx > x0 && cx < x1 && cy > y0 && cy < y1)
+        })
+    });
     (parts, texts)
+}
+
+/// The box of a path made of lines, curves and arcs (the control points of a curve included), or `None` without points.
+fn simple_bounds(d: &str) -> Option<(f64, f64, f64, f64)> {
+    let mut points: Vec<(f64, f64)> = Vec::new();
+    let mut numbers: Vec<f64> = Vec::new();
+    let mut command = ' ';
+    let flush = |command: char, numbers: &mut Vec<f64>, points: &mut Vec<(f64, f64)>| {
+        if matches!(command, 'A' | 'a') {
+            for group in numbers.chunks(7) {
+                if group.len() == 7 {
+                    points.push((group[5], group[6]));
+                }
+            }
+        } else if matches!(command, 'M' | 'L' | 'Q' | 'C' | 'm' | 'l' | 'q' | 'c') {
+            for pair in numbers.chunks(2) {
+                if pair.len() == 2 {
+                    points.push((pair[0], pair[1]));
+                }
+            }
+        }
+        numbers.clear();
+    };
+    let mut token = String::new();
+    for ch in d.chars().chain(std::iter::once(' ')) {
+        if ch.is_ascii_digit() || ch == '.' || (ch == '-' && token.is_empty()) || ((ch == 'e' || ch == 'E') && !token.is_empty()) {
+            token.push(ch);
+            continue;
+        }
+        if !token.is_empty() {
+            if let Ok(value) = token.parse::<f64>() {
+                numbers.push(value);
+            }
+            token.clear();
+        }
+        if ch.is_ascii_alphabetic() {
+            flush(command, &mut numbers, &mut points);
+            command = ch;
+        }
+        if ch == '-' {
+            token.push(ch);
+        }
+    }
+    flush(command, &mut numbers, &mut points);
+    let first = *points.first()?;
+    Some(points.iter().fold((first.0, first.1, first.0, first.1), |(x0, y0, x1, y1), (x, y)| (x0.min(*x), y0.min(*y), x1.max(*x), y1.max(*y))))
 }
 
 /// Character style of a master-body child, used for its own text.
