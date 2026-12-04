@@ -5253,9 +5253,17 @@ fn window_icon() -> Option<egui::IconData> {
     Some(egui::IconData { rgba: image.into_raw(), width, height })
 }
 
+/// The graphics backends the window may use. On Windows: DirectX 12, with OpenGL as the fallback, not Vulkan: the Vulkan driver of some Intel
+/// graphics (igvk64.dll 30.0.101.1122) crashes the process when the window opens. `WGPU_BACKEND` (`vulkan`, `dx12`, `opengl`) still decides when it is set.
+/// `None` leaves the choice to the graphics library (every other system).
+fn preferred_backends(windows: bool, chosen_by_user: bool) -> Option<eframe::egui_wgpu::wgpu::Backends> {
+    use eframe::egui_wgpu::wgpu::Backends;
+    (windows && !chosen_by_user).then_some(Backends::DX12 | Backends::GL)
+}
+
 fn main() -> eframe::Result {
     let initial = std::env::args().nth(1);
-    let options = eframe::NativeOptions {
+    let mut options = eframe::NativeOptions {
         viewport: {
             let viewport = egui::ViewportBuilder::default().with_inner_size([1280.0, 860.0]).with_min_inner_size([720.0, 480.0]).with_title("LayoutCraft")
                 // on Wayland the desktop shows the icon of the desktop entry whose name is the app id (the window icon is X11 and
@@ -5270,11 +5278,30 @@ fn main() -> eframe::Result {
         },
         ..Default::default()
     };
+    if let Some(backends) = preferred_backends(cfg!(windows), std::env::var_os("WGPU_BACKEND").is_some()) {
+        if let eframe::egui_wgpu::WgpuSetup::CreateNew(setup) = &mut options.wgpu_options.wgpu_setup {
+            setup.instance_descriptor.backends = backends;
+        }
+    }
     eframe::run_native(
         "LayoutCraft",
         options,
         Box::new(move |cc| Ok(Box::new(LayoutCraftApp::new(cc, initial)))),
     )
+}
+
+#[cfg(test)]
+mod backend_tests {
+    use super::preferred_backends;
+    use eframe::egui_wgpu::wgpu::Backends;
+
+    #[test]
+    fn windows_asks_for_directx_and_not_vulkan_unless_the_user_chose() {
+        let asked = preferred_backends(true, false).expect("Windows states its backends");
+        assert!(asked.contains(Backends::DX12) && !asked.contains(Backends::VULKAN));
+        assert!(preferred_backends(true, true).is_none(), "WGPU_BACKEND decides when it is set");
+        assert!(preferred_backends(false, false).is_none(), "other systems keep the library's choice");
+    }
 }
 
 #[cfg(windows)]
