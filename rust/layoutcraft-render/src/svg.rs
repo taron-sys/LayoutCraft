@@ -378,7 +378,14 @@ fn render_shape(out: &mut String, shape: &SceneShape, index: usize) {
         if let Some(shadow) = shape.shadow.as_ref().filter(|shadow| shadow.kind == 3) {
             out.push_str(&inner_shadow_overlay(shape, shadow, index));
         }
-        if let Some(bevel) = &shape.bevel {
+        // A bevel shapes the paint of the shape: geometry with neither fill nor line (a heading with only text) has none.
+        let painted = shape.parts.iter().any(|part| {
+            (part.fill != "none" && part.fill_opacity > 0.0)
+                || (part.stroke != "none" && part.stroke_width > 0.0 && part.stroke_opacity > 0.0)
+                || part.fill_gradient.is_some()
+                || part.fill_pattern.is_some()
+        });
+        if let Some(bevel) = shape.bevel.as_ref().filter(|_| painted) {
             out.push_str(&bevel_overlay(shape, bevel, index));
         }
         out.push_str("</g>"); 
