@@ -172,6 +172,8 @@ struct Converter {
     clips: usize,
     path: Option<String>,
     path_open: bool,
+    /// Set by an EMF+ GetDC record: the page transform alone, until the GDI records that follow state their own world transform.
+    getdc_page: Option<Xf>,
 }
 
 impl Converter {
@@ -646,6 +648,7 @@ pub fn emf_to_svg_at(bytes: &[u8], display_width_px: Option<f64>) -> Option<EmfS
         clips: 0,
         path: None,
         path_open: false,
+        getdc_page: None,
     };
 
     // GDI+ pictures: play the EMF+ records when we can play all of them (the GDI records of
@@ -708,6 +711,11 @@ fn process(c: &mut Converter, kind: u32, rec: &[u8]) -> Option<()> {
             restore_dc(&mut c.stack, &mut c.dc, i32_at(rec, 8)?);
         }
         35 | 36 => {
+            // The GDI records after a GetDC replay the world transform GDI+ held (a Visio picture: the digit of a numbered circle sits at the
+            // transform's translation, stated once as a ModifyWorldTransform): starting from the EMF+ world as well would apply it twice.
+            if let Some(page) = c.getdc_page.take() {
+                c.dc.world = page;
+            }
             let xf = Xf {
                 a: f32_at(rec, 8)? as f64,
                 b: f32_at(rec, 12)? as f64,
@@ -1159,6 +1167,7 @@ pub fn wmf_to_svg_at(bytes: &[u8], display_width_px: Option<f64>) -> Option<EmfS
         clips: 0,
         path: None,
         path_open: false,
+        getdc_page: None,
     };
     // Logical units -> viewBox units through the window mapping. The viewport is
     // the positive viewBox with its origin at 0,0, so a negative window extent

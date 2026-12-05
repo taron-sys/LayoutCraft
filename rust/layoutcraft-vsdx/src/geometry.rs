@@ -890,6 +890,30 @@ struct PolylineParsed {
     points: Vec<Point>,
 }
 
+/// The points along the curve of a `NURBSTo` row (in the units of the shape's own geometry), from `start` to the end of the row: a
+/// connector Visio draws curved stores its path this way. None when the row has no usable curve.
+pub(crate) fn nurbs_row_points(row: &SectionRow, start: (f64, f64), w: f64, h: f64) -> Option<Vec<(f64, f64)>> {
+    let end = Point { x: row_num(row, "X")?, y: row_num(row, "Y")? };
+    let parsed = parse_nurbs_formula(cell_text(row, "E").as_deref());
+    let curve = nurbs_curve(
+        parsed.as_ref(),
+        Point { x: start.0, y: start.1 },
+        end,
+        row_num(row, "C").unwrap_or(0.0),
+        row_num(row, "A").unwrap_or(0.0),
+        row_num(row, "D").unwrap_or(1.0),
+        row_num(row, "B").unwrap_or(1.0),
+        w,
+        h,
+    );
+    if curve.controls.len() <= 2 {
+        return None;
+    }
+    let per_span = ((96.0 / (curve.controls.len() - 1) as f64).round() as usize).clamp(8, 24);
+    let points = sample_spline(&curve.controls, curve.degree, curve.knots.as_deref(), per_span);
+    Some(points.into_iter().map(|p| (p.x, p.y)).collect())
+}
+
 fn parse_nurbs_formula(text: Option<&str>) -> Option<NurbsParsed> {
     let text = text?;
     let start = text.find('(')?;
