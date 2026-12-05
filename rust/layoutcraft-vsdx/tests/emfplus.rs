@@ -206,6 +206,47 @@ fn a_metafile_image_inside_a_gdi_plus_picture_is_drawn() {
     assert!(svg.contains("<image") && svg.contains("data:image/svg+xml;base64,"), "the nested picture is missing: {svg}");
 }
 
+/// An EMF+ image object that holds a placeable WMF (metafile type 2, as Visio's Cloud stencil does) and the drawing of it.
+#[test]
+fn a_wmf_picture_inside_a_gdi_plus_picture_is_drawn() {
+    fn wmf_rec(func: u16, params: &[i16]) -> Vec<u8> {
+        let mut out = ((3 + params.len()) as u32).to_le_bytes().to_vec();
+        out.extend(func.to_le_bytes());
+        for p in params {
+            out.extend(p.to_le_bytes());
+        }
+        out
+    }
+    let mut wmf = Vec::new();
+    wmf.extend(0x9AC6_CDD7u32.to_le_bytes()); // placeable header
+    wmf.extend(0u16.to_le_bytes());
+    for v in [0i16, 0, 100, 100] {
+        wmf.extend(v.to_le_bytes());
+    }
+    wmf.extend(96u16.to_le_bytes());
+    wmf.extend(0u32.to_le_bytes());
+    wmf.extend(0u16.to_le_bytes());
+    for v in [1u16, 9, 0x0300] {
+        wmf.extend(v.to_le_bytes());
+    }
+    wmf.extend([0u8; 12]);
+    wmf.extend(wmf_rec(0x020B, &[0, 0]));
+    wmf.extend(wmf_rec(0x020C, &[100, 100]));
+    wmf.extend(wmf_rec(0x02FC, &[0, 0x00ff, 0, 0]));
+    wmf.extend(wmf_rec(0x012D, &[0]));
+    wmf.extend(wmf_rec(0x041B, &[80, 80, 20, 20]));
+    wmf.extend(wmf_rec(0, &[]));
+    let mut data = Vec::new();
+    data.extend(0xDBC0_1002u32.to_le_bytes());
+    data.extend(2u32.to_le_bytes()); // image type: metafile
+    data.extend(2u32.to_le_bytes()); // metafile type: placeable WMF
+    data.extend((wmf.len() as u32).to_le_bytes());
+    data.extend(&wmf);
+    let object = plus(0x4008, (5 << 8) | 1, &data);
+    let svg = emf_to_svg_at(&picture(vec![object, draw_image_points(1, [0.0, 0.0, 100.0, 100.0], [10.0, 10.0, 60.0, 10.0, 10.0, 60.0])]), None).unwrap().svg;
+    assert!(svg.contains("<image") && svg.contains("data:image/svg+xml;base64,"), "the nested WMF is missing: {svg}");
+}
+
 /// GDI+ hands the drawing to GDI with GetDC; the GDI records that follow state the world transform GDI+ held (a ModifyWorldTransform), so the shift
 /// is applied once, not once from the EMF+ state and once from the record (the digit of a Visio numbered circle fell off the picture).
 #[test]
@@ -221,6 +262,8 @@ fn gdi_records_after_getdc_that_state_the_world_transform_shift_by_it_once() {
     let svg = emf_to_svg_at(&emf, None).unwrap().svg;
     assert!(svg.contains("M10.00 20.00"), "the polygon corner moves by the stated transform once: {svg}");
     assert!(!svg.contains("M20.00 40.00"), "shifted twice: {svg}");
+}
+
 /// A raw 32-bit bitmap image object (`width` x `height`, blue pixels), the object bytes as a whole.
 fn bitmap_object_bytes(width: u32, height: u32) -> Vec<u8> {
     let mut data = Vec::new();
