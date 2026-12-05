@@ -172,3 +172,18 @@ fn truncated_and_hostile_records_do_not_panic() {
         let _ = wmf_to_svg_at(&wmf[..cut], None);
     }
 }
+
+/// Visio's Cloud stencil has two stray zero bytes between the placeable header and the metafile header; the picture still draws.
+#[test]
+fn two_stray_bytes_after_the_placeable_header_are_skipped() {
+    let mut body = window((0, 0), (100, 100));
+    body.extend(red_brush_selected());
+    body.extend(rec(0x041B, &[80, 80, 20, 20]));
+    body.extend(eof());
+    let mut wmf = placeable(0, 0, 100, 100, 96);
+    wmf.extend([0u8, 0]);
+    wmf.extend(header());
+    wmf.extend(body);
+    let svg = wmf_to_svg_at(&wmf, None).expect("drawn").svg;
+    assert!(svg.contains("<path"), "{svg}");
+}
