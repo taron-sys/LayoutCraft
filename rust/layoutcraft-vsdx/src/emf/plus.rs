@@ -504,11 +504,13 @@ pub(super) fn handle_comment(conv: &mut Converter, st: &mut Plus, rec: &[u8]) {
         let data = rec.get(at + 12..(at + 12 + data_size).min(end)).unwrap_or(&[]);
         saw_plus = true;
         st.gdi_live = false;
+        conv.getdc_page = None;
         let _ = play(conv, st, kind, flags, data);
         if kind == 0x4004 {
             // GetDC: GDI records that follow are drawn in the current EMF+ space.
             conv.dc = super::Dc::new();
             conv.dc.world = st.device_xf();
+            conv.getdc_page = Some(st.page_xf());
             conv.stack.clear();
             st.gdi_live = true;
         }
