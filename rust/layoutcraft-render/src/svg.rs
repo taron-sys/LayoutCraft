@@ -296,6 +296,10 @@ fn render_shape(out: &mut String, shape: &SceneShape, index: usize) {
         // a member part with a radius of its own (a rounded frame around a star that stays sharp) is rounded by itself
         let part_rounded = shape.parts.iter().any(|part| part.rounding.is_some_and(|radius| radius > 0.1));
         let rounded = (rounding > 0.1 || part_rounded) && !shape.parts.is_empty();
+        // Geometry that draws its own rounded corners (arcs or flattened arcs, and no point of it on a corner of the box) has no square corner for the
+        // shape's `Rounding` to round: a stencil's Rounded Rectangle keeps its arcs whatever radius the instance states, where the clip would
+        // turn the box into an oval.
+        let rounded = rounded && (part_rounded || !draws_own_corners(&shape.parts.iter().map(|part| part.d.as_str()).collect::<Vec<_>>(), shape.w, shape.h));
         // Several closed polygons that are not the box itself (the three stacked pages of a "Page
         // group") each get their own rounded corners; one clip to the box would cut them away.
         let round_each = (rounded
@@ -2566,6 +2570,63 @@ fn path_encloses_area(d: &str) -> bool {
 
 /// True when the path is a single axis-aligned rectangle that covers the whole `w` x `h` box.
 /// Whether some point of the path lies at (or within half a pixel of) a corner of the `w` x `h` box.
+/// True when the parts span the box and no part has a point on a corner of the (0,0)-(w,h) box: the outline cuts its own corners, with arcs or with the short
+/// segments the importer flattens them into.
+fn draws_own_corners(parts: &[&str], w: f64, h: f64) -> bool {
+    let ends: Vec<(f64, f64)> = parts.iter().flat_map(|d| path_end_points(d)).collect();
+    // an outline that stays inside the box (a frame inset by its line) does not reach its edges: it is rounded by itself
+    let reaches = |edge: f64, axis: usize| ends.iter().any(|p| ((if axis == 0 { p.0 } else { p.1 }) - edge).abs() < 0.5);
+    let spans_box = reaches(0.0, 0) && reaches(w, 0) && reaches(0.0, 1) && reaches(h, 1);
+    spans_box && !parts.iter().any(|d| path_has_point_at_corner(d, w, h))
+}
+
+/// Does a path (M, L, C, Q, A, Z commands, absolute) have an end point on a corner of the (0,0)-(w,h) box?
+fn path_has_point_at_corner(d: &str, w: f64, h: f64) -> bool {
+    let near = |v: f64, edge: f64| v.abs() < 0.5 || (v - edge).abs() < 0.5;
+    path_end_points(d).iter().any(|&(x, y)| near(x, w) && near(y, h))
+}
+
+/// The end points of the commands of a path (M, L, C, Q, A, Z, absolute).
+fn path_end_points(d: &str) -> Vec<(f64, f64)> {
+    let mut command = 'M';
+    let mut numbers: Vec<f64> = Vec::new();
+    let mut token = String::new();
+    let mut ends: Vec<(f64, f64)> = Vec::new();
+    let mut flush = |command: char, numbers: &mut Vec<f64>| {
+        let arity = match command {
+            'M' | 'L' => 2,
+            'C' => 6,
+            'Q' => 4,
+            'A' => 7,
+            _ => 0,
+        };
+        if arity > 0 {
+            for chunk in numbers.chunks(arity).filter(|chunk| chunk.len() == arity) {
+                ends.push((chunk[arity - 2], chunk[arity - 1]));
+            }
+        }
+        numbers.clear();
+    };
+    for c in d.chars().chain(std::iter::once('Z')) {
+        if c.is_ascii_digit() || c == '.' || c == '-' {
+            token.push(c);
+            continue;
+        }
+        if !token.is_empty() {
+            if let Ok(value) = token.parse::<f64>() {
+                numbers.push(value);
+            }
+            token.clear();
+        }
+        if c.is_ascii_alphabetic() {
+            flush(command, &mut numbers);
+            command = c;
+        }
+    }
+    flush(command, &mut numbers);
+    ends
+}
+
 fn path_reaches_box_corner(d: &str, w: f64, h: f64) -> bool {
     let numbers: Vec<f64> = d
         .split(|c: char| !(c.is_ascii_digit() || c == '.' || c == '-'))
