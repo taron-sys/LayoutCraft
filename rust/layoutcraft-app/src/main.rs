@@ -2811,6 +2811,21 @@ label"), 0.0, 0.0, 0.0, 0.0, 0).unwrap();
     }
 
     #[test]
+    fn the_text_editor_keeps_the_empty_lines_of_a_text_at_its_start_and_end() {
+        let (mut driver, ids) = Driver::new();
+        // #108: the empty lines take their room in the shape; an edit must not write them away
+        driver.app.engine.edit(0, 8, &format!("{}\n\n\nlabel\n", ids[0]), 0.0, 0.0, 0.0, 0.0, 0).unwrap();
+        driver.app.build_page(&driver.ctx.clone(), false);
+        driver.app.selected = Some(ids[0].clone());
+        driver.frames(2);
+        driver.key(Key::F2, Modifiers::NONE);
+        assert_eq!(driver.app.text_editor.as_ref().map(|editor| editor.text.clone()), Some("\n\nlabel\n".to_string()), "{}", driver.app.status);
+        driver.key(Key::Enter, CTRL);
+        let lines = |driver: &Driver| driver.app.doc_shape(&ids[0]).and_then(|shape| shape.rich.as_ref().map(|rich| rich["paragraphs"].as_array().map_or(0, Vec::len)));
+        assert_eq!(lines(&driver), Some(4), "two empty lines, the text, one empty line: {}", driver.app.status);
+    }
+
+    #[test]
     fn typing_on_a_selected_shape_edits_its_text() {
         let (mut driver, ids) = Driver::new();
         let first = driver.middle_of(&ids[0]);
@@ -8120,7 +8135,7 @@ impl LayoutCraftApp {
         }
         let text = self
             .scene_shape(&id)
-            .and_then(shape_text)
+            .and_then(editor_text)
             .unwrap_or_else(|| shape.label.clone());
         let (bold, italic, underline) = (shape.bold.unwrap_or(false), shape.italic.unwrap_or(false), shape.underline.unwrap_or(false));
         // the model keeps the size in px (96 per inch); the editor shows points
@@ -12995,6 +13010,15 @@ enum Action {
 
 fn number(value: f64) -> String {
     format!("{value:.6}")
+}
+
+/// The text the editor opens with: one line for each paragraph, the empty ones at the start and the end too (they take their room in the
+/// shape, and a save writes back what the editor holds), and without the 160 characters limit of the inspector's line.
+fn editor_text(shape: &SceneShape) -> Option<String> {
+    let text = shape.text.as_ref()?;
+    let lines: Vec<String> = text.paragraphs.iter().map(|paragraph| paragraph.runs.iter().map(|run| run.text.as_str()).collect()).collect();
+    let out = lines.join("\n");
+    (!out.trim().is_empty()).then_some(out)
 }
 
 fn shape_text(shape: &SceneShape) -> Option<String> {

@@ -1628,7 +1628,7 @@ fn patch_shape_text(shape: &str, text: &str) -> String {
             return format!(
                 "{}<Text>{}</Text>{}",
                 &shape[..start],
-                escape_text(text),
+                text_data(text),
                 &shape[content_end + "</Text>".len()..]
             );
         }
@@ -1639,7 +1639,7 @@ fn patch_shape_text(shape: &str, text: &str) -> String {
     format!(
         "{}<Text>{}</Text>{}",
         &shape[..insert],
-        escape_text(text),
+        text_data(text),
         &shape[insert..]
     )
 }
@@ -2786,8 +2786,17 @@ pub(crate) fn escape_attr(value: &str) -> String {
 /// The `<Text>` data of a label of the model. Reading a file drops the last line break of a text (#108), so a label that ends with
 /// an empty line is written with one more.
 pub(crate) fn text_data(label: &str) -> String {
-    let last = if label.ends_with('\n') { "\n" } else { "" };
-    format!("{}{last}", escape_text(label))
+    escape_text(&file_text(label))
+}
+
+/// The text of a `<Text>` element for a text of the model: with one more line break when it ends with one (see `text_data`). The engine's
+/// text edit (op 8) takes the text of the model, the writer's `edit_text` the text of the file.
+pub fn file_text(label: &str) -> String {
+    if label.ends_with('\n') {
+        format!("{label}\n")
+    } else {
+        label.to_string()
+    }
 }
 
 fn escape_text(value: &str) -> String {

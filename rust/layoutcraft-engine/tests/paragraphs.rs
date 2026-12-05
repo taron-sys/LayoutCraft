@@ -46,9 +46,8 @@ fn texts_of(bytes: &[u8]) -> Vec<(String, usize)> {
     document.pages[0].shapes.iter().map(|shape| (shape.label.clone(), shape.rich.as_ref().map_or(0, |rich| rich["paragraphs"].as_array().unwrap().len()))).collect()
 }
 
-/// The baseline of each word drawn on a page with 2.2 x 3 in boxes side by side, one for each text, after a save and reopen when
-/// `round_trip`. `align` is the VerticalAlign cell: 0 top, 2 bottom.
-fn baselines(texts: &[&str], align: u8, round_trip: bool) -> Vec<(String, f64)> {
+/// A drawing with 2.2 x 3 in boxes side by side, one for each text. `align` is the VerticalAlign cell: 0 top, 2 bottom.
+fn drawing(texts: &[&str], align: u8) -> Vec<u8> {
     let mut blank = Engine::new();
     blank.new_blank(8.0, 6.0, false, "Page-1").unwrap();
     let package = Package::from_bytes(blank.export().unwrap()).unwrap();
@@ -66,7 +65,17 @@ fn baselines(texts: &[&str], align: u8, round_trip: bool) -> Vec<(String, f64)> 
         })
         .collect();
     let page = format!("<?xml version='1.0' encoding='utf-8'?><PageContents xmlns='http://schemas.microsoft.com/office/visio/2012/main'><Shapes>{shapes}</Shapes></PageContents>");
-    let bytes = write_package_edit(&package, [(part, page.into_bytes())].into(), &[]).unwrap();
+    write_package_edit(&package, [(part, page.into_bytes())].into(), &[]).unwrap()
+}
+
+/// The baseline of each word drawn on a page with 2.2 x 3 in boxes side by side, one for each text, after a save and reopen when
+/// `round_trip`. `align` is the VerticalAlign cell: 0 top, 2 bottom.
+fn baselines(texts: &[&str], align: u8, round_trip: bool) -> Vec<(String, f64)> {
+    baselines_of(drawing(texts, align), round_trip, |_| {})
+}
+
+/// The same for a drawing, after `edit` has worked on its engine.
+fn baselines_of(bytes: Vec<u8>, round_trip: bool, edit: impl Fn(&mut Engine)) -> Vec<(String, f64)> {
     if round_trip {
         // a drawing written anew from the model reads back with the same lines
         let document = import_document(&Package::from_bytes(&bytes).unwrap()).unwrap();
@@ -74,6 +83,7 @@ fn baselines(texts: &[&str], align: u8, round_trip: bool) -> Vec<(String, f64)> 
     }
     let mut engine = Engine::new();
     engine.open(bytes).unwrap();
+    edit(&mut engine);
     if round_trip {
         let saved = engine.export().unwrap().to_vec();
         engine = Engine::new();
@@ -121,5 +131,28 @@ fn only_the_last_line_break_of_a_text_adds_no_line() {
         for (word, like) in [("ONE", "plain"), ("TWO", "up"), ("THREE", "higher")] {
             assert!((baseline(&lines, word) - baseline(&lines, like)).abs() < 0.01, "{word} like {like}: {lines:?}");
         }
+    }
+}
+
+/// What the text editor of the app holds for shape `id`: one line for each paragraph, the empty ones too.
+fn editor_text(engine: &Engine, id: &str) -> String {
+    let shape = engine.document().unwrap().pages[0].shapes.iter().find(|shape| shape.visio_id.as_deref() == Some(id)).unwrap();
+    let lines: Vec<String> = shape.rich.as_ref().unwrap()["paragraphs"].as_array().unwrap().iter().map(|p| p["runs"].as_array().unwrap().iter().filter_map(|run| run["text"].as_str()).collect()).collect();
+    lines.join("\n")
+}
+
+#[test]
+fn editing_a_text_keeps_its_empty_lines() {
+    // #108: the editor shows a last empty line as a line break at the end, and a save must write it back as the one more break the file needs
+    for round_trip in [false, true] {
+        let bytes = drawing(&["ONE x\n\n", "TWO x\n\n", "\n\nHEAD", "\n\nLEAD"], 2);
+        let lines = baselines_of(bytes, round_trip, |engine| {
+            for (id, from, to) in [("1", "ONE x", "ONE y"), ("3", "HEAD", "HEADS")] {
+                let text = editor_text(engine, id);
+                engine.edit(0, 8, &format!("{id}\n{}", text.replace(from, to)), 0.0, 0.0, 0.0, 0.0, 0).unwrap();
+            }
+        });
+        assert!((baseline(&lines, "ONE y") - baseline(&lines, "TWO x")).abs() < 0.01, "the empty last line is kept: {lines:?}");
+        assert!((baseline(&lines, "HEADS") - baseline(&lines, "LEAD")).abs() < 0.01, "the empty first lines are kept: {lines:?}");
     }
 }
