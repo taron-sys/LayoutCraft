@@ -245,6 +245,8 @@ fn a_wmf_picture_inside_a_gdi_plus_picture_is_drawn() {
     let object = plus(0x4008, (5 << 8) | 1, &data);
     let svg = emf_to_svg_at(&picture(vec![object, draw_image_points(1, [0.0, 0.0, 100.0, 100.0], [10.0, 10.0, 60.0, 10.0, 10.0, 60.0])]), None).unwrap().svg;
     assert!(svg.contains("<image") && svg.contains("data:image/svg+xml;base64,"), "the nested WMF is missing: {svg}");
+}
+
 /// GDI+ hands the drawing to GDI with GetDC; the GDI records that follow state the world transform GDI+ held (a ModifyWorldTransform), so the shift
 /// is applied once, not once from the EMF+ state and once from the record (the digit of a Visio numbered circle fell off the picture).
 #[test]
@@ -260,6 +262,8 @@ fn gdi_records_after_getdc_that_state_the_world_transform_shift_by_it_once() {
     let svg = emf_to_svg_at(&emf, None).unwrap().svg;
     assert!(svg.contains("M10.00 20.00"), "the polygon corner moves by the stated transform once: {svg}");
     assert!(!svg.contains("M20.00 40.00"), "shifted twice: {svg}");
+}
+
 /// A raw 32-bit bitmap image object (`width` x `height`, blue pixels), the object bytes as a whole.
 fn bitmap_object_bytes(width: u32, height: u32) -> Vec<u8> {
     let mut data = Vec::new();
