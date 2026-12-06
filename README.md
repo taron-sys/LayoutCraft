@@ -14,9 +14,10 @@ For Windows, macOS and Linux.
 
 </div>
 
-<img width="3008" height="1948" alt="image" src="https://github.com/user-attachments/assets/92554674-1c3f-487c-a9d6-6404d8e02347" />
+<img width="2486" height="1680" alt="image" src="https://github.com/user-attachments/assets/dc388ed4-1241-4ef2-b548-d46f48f8a2ee" />
 
-*Example for stencil fidelity on LayoutCraft 0.1.0*
+
+*Example for stencil fidelity on LayoutCraft 0.1.5*
 
 > **Early preview.** LayoutCraft is young. Some drawings will not look or behave exactly as they did in the program that made
 > them, so keep a copy of important files. See [known gaps](docs/07-known-gaps.md).
