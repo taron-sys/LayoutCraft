@@ -25,6 +25,7 @@ version="$(lc_version)"
 pkgver="$(lc_pkg_version "$version")"
 bin="${LC_BIN_DIR:-${CARGO_TARGET_DIR:-$LC_ROOT/rust/target}/$triple/release}"
 base="LayoutCraft-$version-linux-$arch"
+appimage_name="LayoutCraft-$version-$arch.AppImage" # the AppImage catalog rejects "linux" in the name of an AppImage
 summary="Diagram editor that opens .vsdx files"
 work="$(mktemp -d)"
 trap 'rm -rf "$work"' EXIT
@@ -134,12 +135,30 @@ make_appimage() {
   sha_var="APPIMAGE_RUNTIME_SHA256_${arch^^}"
   lc_download "https://github.com/AppImage/type2-runtime/releases/download/$APPIMAGE_RUNTIME_VERSION/runtime-$arch" "${!sha_var}" "$runtime"
   cp -a "$root" "$appdir"
-  ln -s usr/bin/layoutcraft-app "$appdir/AppRun"
+  # The programs load libxkbcommon (and, on an X11 session, libxkbcommon-x11) with dlopen when they start, and a minimal system has neither (the
+  # AppImage catalog test failed on exactly this). They are bundled, with the XCB library they need; the window system, OpenGL and fontconfig still
+  # come from the host. Only x86_64: this machine has no aarch64 copies of the libraries.
+  if [ "$arch" = x86_64 ]; then
+    mkdir -p "$appdir/usr/lib/layoutcraft"
+    for lib in libxkbcommon.so.0 libxkbcommon-x11.so.0 libxcb-xkb.so.1; do
+      path="$(ldconfig -p | awk -v l="$lib" '$1 == l && /x86-64/ { print $NF }')"
+      path="${path%%$'\n'*}"
+      [ -n "$path" ] || lc_die "$lib is not installed here, so it cannot go into the AppImage (apt: libxkbcommon0 libxkbcommon-x11-0 libxcb-xkb1)"
+      cp -L "$path" "$appdir/usr/lib/layoutcraft/$lib"
+    done
+  fi
+  cat > "$appdir/AppRun" << 'APPRUN_END'
+#!/bin/sh
+here="$(dirname "$(readlink -f "$0")")"
+export LD_LIBRARY_PATH="$here/usr/lib/layoutcraft${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}"
+exec "$here/usr/bin/layoutcraft-app" "$@"
+APPRUN_END
+  chmod 755 "$appdir/AppRun"
   cp "$here/layoutcraft.desktop" "$appdir/layoutcraft.desktop"
   cp "$LC_ROOT/rust/resources/layoutcraft-256.png" "$appdir/layoutcraft.png"
   cp "$LC_ROOT/rust/resources/layoutcraft-256.png" "$appdir/.DirIcon"
   # APPIMAGE_EXTRACT_AND_RUN: the tool is itself an AppImage and the runners have no FUSE
-  ARCH="$arch" VERSION="$version" APPIMAGE_EXTRACT_AND_RUN=1 "$tool" --no-appstream --runtime-file "$runtime" "$appdir" "$LC_DIST/$base.AppImage" > "$work/appimagetool.log" 2>&1 \
+  ARCH="$arch" VERSION="$version" APPIMAGE_EXTRACT_AND_RUN=1 "$tool" --no-appstream --runtime-file "$runtime" "$appdir" "$LC_DIST/$appimage_name" > "$work/appimagetool.log" 2>&1 \
     || { cat "$work/appimagetool.log" >&2; lc_die "appimagetool failed"; }
 }
 

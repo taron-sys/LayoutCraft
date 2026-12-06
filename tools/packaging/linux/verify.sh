@@ -10,7 +10,9 @@ set -euo pipefail
 arch="${1:?usage: verify.sh x86_64|aarch64}"
 version="$(lc_version)"
 base="$LC_DIST/LayoutCraft-$version-linux-$arch"
-for ext in tar.gz deb rpm AppImage; do [ -s "$base.$ext" ] || lc_die "$base.$ext is missing"; done
+appimage="$LC_DIST/LayoutCraft-$version-$arch.AppImage" # no "linux" in the name: the AppImage catalog rejects it
+for ext in tar.gz deb rpm; do [ -s "$base.$ext" ] || lc_die "$base.$ext is missing"; done
+[ -s "$appimage" ] || lc_die "$appimage is missing"
 
 want_files='usr/bin/layoutcraft-app usr/bin/layoutcraft-mcp usr/share/applications/layoutcraft.desktop usr/share/mime/packages/layoutcraft.xml usr/share/icons/hicolor/256x256/apps/layoutcraft.png usr/share/doc/layoutcraft/THIRD-PARTY-NOTICES.txt usr/share/doc/layoutcraft/LICENSE-MIT usr/share/doc/layoutcraft/LICENSE-APACHE usr/share/doc/layoutcraft/PROVENANCE.md'
 
@@ -31,7 +33,7 @@ listing=$(tar -tzf "$base.tar.gz")
 grep -q '/layoutcraft-mcp$' <<<"$listing" || lc_die "the tarball has no layoutcraft-mcp"
 
 lc_log ".AppImage header"
-file "$base.AppImage"
+file "$appimage"
 
 if [ "$arch" = "$(uname -m)" ]; then
   lc_log "install the .deb"
@@ -43,8 +45,8 @@ if [ "$arch" = "$(uname -m)" ]; then
 
   lc_log "unpack the AppImage"
   scratch="$(mktemp -d)"
-  (cd "$scratch" && "$base.AppImage" --appimage-extract > /dev/null)
+  (cd "$scratch" && "$appimage" --appimage-extract > /dev/null)
   "$LC_ROOT/tools/packaging/smoke-mcp.sh" "$scratch/squashfs-root/usr/bin/layoutcraft-mcp"
-  [ -L "$scratch/squashfs-root/AppRun" ] || lc_die "the AppImage has no AppRun"
+  [ -x "$scratch/squashfs-root/AppRun" ] || lc_die "the AppImage has no AppRun"
 fi
 lc_log "packages of $arch are fine"
