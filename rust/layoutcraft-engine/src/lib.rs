@@ -523,7 +523,8 @@ impl Engine {
             // characters are replaced so the formatting runs stay.
             8 => {
                 let (target, text) = id.split_once('\n').unwrap_or((id.as_str(), ""));
-                Ok::<_, layoutcraft_vsdx::Error>(vec![layoutcraft_vsdx::writer::ShapeCellPatch::new(target).edit_text(text)])
+                // the text of the model: a last empty line is a line break at its end, the file has one more (`file_text`)
+                Ok::<_, layoutcraft_vsdx::Error>(vec![layoutcraft_vsdx::writer::ShapeCellPatch::new(target).edit_text(layoutcraft_vsdx::writer::file_text(text))])
             }
             // Op 13 formats a RANGE of a shape's text: the id parameter is "<id> NEWLINE <json>" with
             // `{"start", "end", "cells": {"Strikethru": "1", ...}, "set": bits, "clear": bits, "para": {"HorzAlign": "2", ...}}`

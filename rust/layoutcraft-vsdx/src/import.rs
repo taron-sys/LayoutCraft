@@ -2017,19 +2017,17 @@ fn paragraph_has_content(paragraph: &ParagraphAccum) -> bool {
     })
 }
 
+/// A line break ends the paragraph even when it is empty: Visio gives an empty line its height, so text after empty lines at the
+/// start or in the middle of a block sits that many lines lower (#108).
 fn start_paragraph(paragraphs: &mut Vec<ParagraphAccum>, current: &mut ParagraphAccum, pp: &str) {
-    if paragraph_has_content(current) {
-        let finished = std::mem::replace(
-            current,
-            ParagraphAccum {
-                pp: pp.to_string(),
-                runs: Vec::new(),
-            },
-        );
-        paragraphs.push(finished);
-    } else {
-        current.pp = pp.to_string();
-    }
+    let finished = std::mem::replace(
+        current,
+        ParagraphAccum {
+            pp: pp.to_string(),
+            runs: Vec::new(),
+        },
+    );
+    paragraphs.push(finished);
 }
 
 fn section_row<'a>(sections: &'a [Section], name: &str, ix: &str) -> Option<&'a crate::SectionRow> {
@@ -2586,10 +2584,12 @@ fn rich_text(
             }
         }
     }
-    if paragraph_has_content(&current) {
-        paragraphs.push(current);
+    paragraphs.push(current);
+    // the last line break of a text adds no line, every one before it does (#108; the label does the same)
+    if paragraphs.last().is_some_and(|paragraph| !paragraph_has_content(paragraph)) {
+        paragraphs.pop();
     }
-    if paragraphs.is_empty() {
+    if !paragraphs.iter().any(paragraph_has_content) {
         return None;
     }
 

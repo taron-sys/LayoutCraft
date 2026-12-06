@@ -65,11 +65,12 @@ fn visio_id(value: &Value) -> String {
     }
 }
 
-/// `"first line"` (at most 30 UTF-16 units, as JavaScript's `slice`) or `shape <id>`.
+/// `"first line"` (at most 30 UTF-16 units, as JavaScript's `slice`) or `shape <id>`. The first line is the first one with text: a
+/// label can begin with empty lines that push it down the box (#108).
 fn name(shape: &Value) -> String {
     match text(shape, "label") {
         Some(label) => {
-            let first = label.split('\n').next().unwrap_or("");
+            let first = label.split('\n').find(|line| !line.trim().is_empty()).unwrap_or("");
             let units: Vec<u16> = first.encode_utf16().take(30).collect();
             format!("\"{}\"", String::from_utf16_lossy(&units))
         }
@@ -335,6 +336,13 @@ mod tests {
         let issues = check_page(&m, 0, None, false);
         assert_eq!(kinds(&issues), ["loose end", "not connected"]);
         assert_eq!(issues[1].message, format!("\"{}\" is not connected to anything", "x".repeat(30)));
+    }
+
+    #[test]
+    fn a_label_that_begins_with_empty_lines_is_named_by_its_first_line_with_text() {
+        let m = model(vec![rect("1", 0.0, 0.0, 50.0, 50.0, "#fff", "\n\nLonely\nbox"), rect("2", 100.0, 0.0, 50.0, 50.0, "#fff", "B")], vec![connector("9", Some("2"), None)]);
+        let issues = check_page(&m, 0, None, false);
+        assert_eq!(issues[1].message, "\"Lonely\" is not connected to anything");
     }
 
     #[test]
