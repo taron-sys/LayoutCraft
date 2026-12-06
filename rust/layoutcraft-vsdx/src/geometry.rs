@@ -834,6 +834,11 @@ fn elliptical_arc_points(
     } else {
         ccw_span <= cw_span
     };
+    // A mid point beyond the end point (the three points almost on one line) would make the arc run the long way round an ellipse far larger than the chord:
+    // a drawn arc is never that, so the short way is taken.
+    let chord = ((ue - us).powi(2) + (ve - vs).powi(2)).sqrt();
+    let long_way = if ccw { ccw_span } else { cw_span };
+    let ccw = if long_way > PI * 1.8 && a > 3.0 * chord { !ccw } else { ccw };
     let span = if ccw { ccw_span } else { -cw_span };
     if span.abs() < 1e-9 {
         return None;
@@ -1136,4 +1141,23 @@ pub(crate) fn has_open_subpath(d: &str) -> bool {
         let (first, last) = ((numbers[0], numbers[1]), (numbers[numbers.len() - 2], numbers[numbers.len() - 1]));
         (first.0 - last.0).abs() > 0.01 || (first.1 - last.1).abs() > 0.01
     })
+}
+
+#[cfg(test)]
+mod near_straight_arc_tests {
+    use super::*;
+
+    /// A legacy PDA outline: the arc's middle point lies beyond its end point, nearly on one line with the start. The ellipse through them is ten times
+    /// the chord and only the short way round belongs to the shape.
+    #[test]
+    fn an_arc_whose_middle_point_lies_beyond_its_end_stays_near_its_chord() {
+        let start = Point { x: 0.065628212, y: 0.082481238 };
+        let mid = Point { x: 0.046503154, y: 0.673396197 };
+        let end = Point { x: 0.046401692, y: 0.620778197 };
+        let points = elliptical_arc_points(start, end, mid, -std::f64::consts::PI, 1.1534074).expect("an arc");
+        let chord = ((end.x - start.x).powi(2) + (end.y - start.y).powi(2)).sqrt();
+        for point in &points {
+            assert!((point.x - start.x).abs() < 3.0 * chord && (point.y - start.y).abs() < 3.0 * chord, "{point:?} is far from the chord");
+        }
+    }
 }
