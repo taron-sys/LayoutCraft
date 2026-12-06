@@ -1398,11 +1398,14 @@ impl GroupEditor {
                     }
                 }
             }
-            // Our router is simpler than Visio's: where Visio stored a longer route (a detour round the shapes) and only the ends moved
-            // a little, the stored route keeps its shape and its ends follow, as in Visio (measured on a converted Z80 schematic: a 0.1 in
-            // move of the chip left every wrap-around route as it was).
+            // A connector the file says Visio must not reroute (ConFixedCode 2, never) or reroute only when it would cross a shape (3,
+            // on crossover) keeps the shape of its stored route when its glued ends move: its ends follow and the points next to them slide
+            // (documented values; a 1.5 in move of a converted Z80 schematic left every wrap-around route as it was in Visio). Connectors with
+            // the default 0 / 6 are routed by the router as before (the private Visio route sweeps use 6).
             let route = match stored_base_route(node) {
-                Some((stored, _, _)) if stored.len() > route.len() => keep_stored_route(&stored.iter().map(|p| (p.0 + off.0, p.1 + off.1)).collect::<Vec<_>>(), begin.point, end.point).unwrap_or(route),
+                Some((stored, _, _)) if matches!(num(node, "ConFixedCode").map(|code| code.round() as i32), Some(2 | 3)) => {
+                    keep_stored_route(&stored.iter().map(|p| (p.0 + off.0, p.1 + off.1)).collect::<Vec<_>>(), begin.point, end.point).unwrap_or(route)
+                }
                 _ => route,
             };
             // Leave connectors alone whose stored route is already this one.
@@ -3049,19 +3052,11 @@ fn without_inherited_tail(node: &ResolvedShape, mut rows: Vec<GeometryRow>) -> V
 
 /// The stored right-angle route `stored` (page inches) with its two ends moved to `begin` and `end`: the points next to an end slide
 /// so that their segments stay horizontal or vertical. `None` when the route is not right-angled, has fewer than three points, or the
-/// move would turn or collapse the first or last segment, or an end moves more than half an inch (then the route is a new one and the
-/// router decides).
+/// move would turn or collapse the first or last segment (then the route is a new one and the router decides).
 fn keep_stored_route(stored: &[(f64, f64)], begin: (f64, f64), end: (f64, f64)) -> Option<Vec<(f64, f64)>> {
     const TOL: f64 = 1e-6;
-    /// How far (inches) an end may move for the route to keep its shape.
-    const MAX_MOVE: f64 = 0.5;
     let n = stored.len();
     if n < 3 || stored.windows(2).any(|w| (w[0].0 - w[1].0).abs() > TOL && (w[0].1 - w[1].1).abs() > TOL) {
-        return None;
-    }
-    // a big move is a new situation: Visio routes it again (its sweeps of 1.5 in and more match our router, not the old route)
-    let far = |a: (f64, f64), b: (f64, f64)| (a.0 - b.0).hypot(a.1 - b.1) > MAX_MOVE;
-    if far(stored[0], begin) || far(stored[n - 1], end) {
         return None;
     }
     let mut points = stored.to_vec();
@@ -3802,13 +3797,6 @@ mod keep_stored_route_tests {
         assert!(keep_stored_route(&detour(), (3.0, 1.0), (1.0, 2.0)).is_none());
         // the end pin reaches its corner: the last segment would vanish
         assert!(keep_stored_route(&detour(), (2.0, 1.0), (0.5, 2.0)).is_none());
-    }
-
-    #[test]
-    fn a_move_of_more_than_half_an_inch_is_left_to_the_router() {
-        assert!(keep_stored_route(&detour(), (2.0, 1.0), (1.0, 2.0)).is_some());
-        assert!(keep_stored_route(&detour(), (2.0, 1.6), (1.0, 2.0)).is_none());
-        assert!(keep_stored_route(&detour(), (2.0, 1.0), (1.0, 2.6)).is_none());
     }
 
     #[test]
