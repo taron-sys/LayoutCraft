@@ -421,14 +421,15 @@ fn read_region(data: &[u8]) -> Region {
 
 fn read_image(data: &[u8]) -> Option<Obj> {
     if u32_at(data, 4)? == 2 {
-        // A metafile image: an EMF (or EMF+) picture nested in the object; drawn as an SVG image.
+        // A metafile image: an EMF, EMF+ or WMF picture nested in the object; drawn as an SVG image.
         let kind = u32_at(data, 8)?;
         let size = u32_at(data, 12)? as usize;
-        if !matches!(kind, 3 | 4 | 5) {
+        // 1 and 2: a WMF (with the placeable header or without); 3, 4 and 5: an EMF or EMF+
+        if !matches!(kind, 1..=5) {
             return None;
         }
         let nested = data.get(16..16usize.checked_add(size)?)?;
-        let svg = super::emf_to_svg(nested)?;
+        let svg = super::metafile_to_svg_at(nested, None)?;
         return Some(Obj::Image { uri: format!("data:image/svg+xml;base64,{}", super::base64(svg.svg.as_bytes())), width: svg.width_px, height: svg.height_px, metafile: true });
     }
     if u32_at(data, 4)? != 1 {
