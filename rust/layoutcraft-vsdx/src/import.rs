@@ -208,6 +208,7 @@ pub fn import_document_with(
         };
         theme.legacy_shadow_offset = page.shadow_offset;
         theme.page_without_theme = page.theme_index.is_none() && theme.present;
+        theme.parts_ambiguous = !uniform_parts && theme_parts.len() > 1;
         let stated = page.height.or_else(|| page_height_inches(package, &page.part).ok());
         without_height.push(stated.is_none().then(|| page.name.clone()));
         let page_height = stated.unwrap_or(ASSUMED_PAGE_HEIGHT);
