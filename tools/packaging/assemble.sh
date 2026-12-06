@@ -14,8 +14,8 @@ expected=(
   "$p-windows-x64-portable.zip" "$p-windows-x64.msi"
   "$p-windows-arm64-portable.zip" "$p-windows-arm64.msi"
   "$p-macos-universal.dmg" "$p-macos-universal.tar.gz"
-  "$p-linux-x86_64.tar.gz" "$p-linux-x86_64.deb" "$p-linux-x86_64.rpm" "$p-linux-x86_64.AppImage"
-  "$p-linux-aarch64.tar.gz" "$p-linux-aarch64.deb" "$p-linux-aarch64.rpm" "$p-linux-aarch64.AppImage"
+  "$p-linux-x86_64.tar.gz" "$p-linux-x86_64.deb" "$p-linux-x86_64.rpm" "$p-x86_64.AppImage"
+  "$p-linux-aarch64.tar.gz" "$p-linux-aarch64.deb" "$p-linux-aarch64.rpm" "$p-aarch64.AppImage"
   "$p-web.zip"
 )
 
