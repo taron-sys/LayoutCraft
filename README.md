@@ -35,7 +35,7 @@ For Windows, macOS and Linux.
 | Older Visio files (`.vsd`, `.vdx`) | `████████████░░░░░░░░` | 60 % |
 | Export (PDF, SVG, DXF, draw.io, Excalidraw, web page) | `█████████████████░░░` | 85 % |
 
-<sub>As of 27 November 2026 (0.1.0-rc.4 and later). The two command rows are counted from the
+<sub>As of 6 December 2026 (version 0.1.5). The two command rows are counted from the
 [comparison table](docs/43-ui-parity.md) (a command that is only partly there counts half); the other rows are the maintainers'
 estimates. What is still missing is listed under [known gaps](docs/07-known-gaps.md).</sub>
 
@@ -62,9 +62,9 @@ the newest version).
 | macOS (Apple silicon and Intel) | `macos-universal.dmg` |
 | Debian, Ubuntu | `linux-x86_64.deb` |
 | Fedora, openSUSE, RHEL | `linux-x86_64.rpm` |
-| Other Linux | `linux-x86_64.AppImage` or `linux-x86_64.tar.gz` |
+| Other Linux | `x86_64.AppImage` or `linux-x86_64.tar.gz` |
 
-For Linux on ARM, pick the matching `linux-aarch64` file.
+For Linux on ARM, pick the matching `aarch64` file.
 
 ### The first start
 
