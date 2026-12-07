@@ -51,7 +51,7 @@ if [ "$arch" = "$(uname -m)" ]; then
   desktop-file-validate /usr/share/applications/layoutcraft.desktop
 
   lc_log "the AppImage reports where it updates from"
-  APPIMAGE_EXTRACT_AND_RUN=1 "$appimage" --appimage-updateinformation | grep "^gh-releases-zsync|.*|LayoutCraft-\*-$arch\.AppImage\.zsync$" || lc_die "the update information is wrong"
+  "$appimage" --appimage-updateinformation | grep "^gh-releases-zsync|.*|LayoutCraft-\*-$arch\.AppImage\.zsync$" || lc_die "the update information is wrong"
 
   lc_log "unpack the AppImage"
   scratch="$(mktemp -d)"
