@@ -53,6 +53,7 @@ pub mod draw;
 pub mod pageops;
 pub mod repair;
 pub mod stencil;
+pub mod stencil_write;
 pub mod validate;
 pub mod styleedit;
 pub mod styles;

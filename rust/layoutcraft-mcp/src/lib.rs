@@ -558,6 +558,37 @@ impl Server {
                 }
                 Ok(pretty(&answer))
             }
+            "save_to_stencil" => {
+                let p = self.page(a)?;
+                let full = self.inside(a.get("path"))?;
+                let ending = full.extension().and_then(|e| e.to_str()).map(str::to_ascii_lowercase).unwrap_or_default();
+                if ending != "vssx" && ending != "vssm" {
+                    return Err("the file name must end in .vssx".into());
+                }
+                let ids: Vec<String> = a.get("ids").and_then(Value::as_array).map(|list| list.iter().map(id_text).collect()).unwrap_or_default();
+                let name = a.get("name").and_then(Value::as_str).unwrap_or("Master");
+                let opened = if full.exists() {
+                    let bytes = std::fs::read(&full).map_err(|e| e.to_string())?;
+                    // an old binary or XML stencil is converted when read; it is never written over
+                    if !bytes.is_empty() && !bytes.starts_with(b"PK") {
+                        return Err("this stencil is in an old format; give the new .vssx file another name".into());
+                    }
+                    self.engine.stencil_open(bytes)?
+                } else {
+                    self.engine.stencil_new()?
+                };
+                let opened: Value = serde_json::from_str(&opened).map_err(|e| e.to_string())?;
+                let index = opened["index"].as_u64().ok_or("no such stencil")? as usize;
+                let added = self.engine.stencil_add_master(index, p, &ids, name).and_then(|added| Ok((added, self.engine.stencil_export(index)?)));
+                self.engine.stencil_close(index);
+                let (added, bytes) = added?;
+                if let Some(dir) = full.parent() {
+                    std::fs::create_dir_all(dir).map_err(|e| e.to_string())?;
+                }
+                craft_atomic::atomic_write(&full, &bytes).map_err(|e| e.to_string())?;
+                let added: Value = serde_json::from_str(&added).map_err(|e| e.to_string())?;
+                Ok(pretty(&json!({ "saved": a["path"], "master": added["id"], "name": added["name"], "masters": added["masters"].as_array().map_or(0, Vec::len) })))
+            }
             "drop_master" => {
                 let p = self.page(a)?;
                 let stencil = a.get("stencil").and_then(Value::as_u64).ok_or("no such stencil")? as usize;
@@ -788,7 +819,7 @@ mod tests {
         let got = s.handle(&json!({"jsonrpc":"2.0","id":1,"method":"tools/list"})).unwrap()["result"].clone();
         let want: Value = serde_json::from_str(TOOLS_LIST).unwrap();
         assert_eq!(got, want);
-        assert_eq!(want["tools"].as_array().unwrap().len(), 51);
+        assert_eq!(want["tools"].as_array().unwrap().len(), 52);
     }
 
     fn call(s: &mut Server, name: &str, args: Value) -> (bool, String) {
@@ -906,6 +937,28 @@ mod tests {
     }
 
     /// Open and Repair opens a repaired copy, leaves the file as it was, and reads only below the root.
+    #[test]
+    fn save_to_stencil_makes_a_stencil_adds_to_it_and_stays_below_the_root() {
+        let root = std::env::temp_dir().join(format!("layoutcraft-mcp-stencil-{}", std::process::id()));
+        std::fs::create_dir_all(&root).unwrap();
+        let mut s = Server::new(root.clone());
+        assert!(!call(&mut s, "new_drawing", json!({})).0);
+        let (err, text) = call(&mut s, "draw_shape", json!({"kind":"rectangle","x0":1,"y0":1,"x1":3,"y1":2}));
+        assert!(!err, "{text}");
+        let id: Value = serde_json::from_str(&text).unwrap_or(Value::String(text.clone()));
+        let id = id.get("id").map(id_text).unwrap_or_else(|| id_text(&id));
+        for expected in ["Box", "Box.2"] {
+            let (err, text) = call(&mut s, "save_to_stencil", json!({"path":"own.vssx","ids":[id],"name":"Box"}));
+            assert!(!err, "{text}");
+            assert_eq!(serde_json::from_str::<Value>(&text).unwrap()["name"], expected, "{text}");
+        }
+        let (err, text) = call(&mut s, "open_stencil", json!({"path":"own.vssx"}));
+        assert!(!err && text.contains("Box.2"), "{text}");
+        assert!(call(&mut s, "save_to_stencil", json!({"path":"../out.vssx","ids":[id]})).0, "outside the root");
+        assert!(call(&mut s, "save_to_stencil", json!({"path":"own.vsdx","ids":[id]})).0, "not a stencil name");
+        std::fs::remove_dir_all(&root).ok();
+    }
+
     #[test]
     fn open_and_repair_opens_a_repaired_copy_and_leaves_the_file_alone() {
         let root = std::env::temp_dir().join(format!("lcmcp-repair-{}", std::process::id()));

@@ -1438,7 +1438,7 @@ impl Engine {
         if bytes.is_empty() {
             // Visio opens a 0-byte stencil as an empty one (Documents.OpenEx on a 0-byte .vssx and .vss: type stencil, no masters,
             // no error; measured 2026-12-07, docs/53). Its own "Favorites" file is one when nothing was favoured.
-            let blank = layoutcraft_vsdx::write_blank_document(&layoutcraft_vsdx::BlankOptions { width_in: 11.0, height_in: 8.5, metric: false, name: "Page-1".into() }).map_err(|e| e.to_string())?;
+            let blank = layoutcraft_vsdx::stencil_write::new_stencil().map_err(|e| e.to_string())?;
             let package = Package::from_bytes(&blank).map_err(|e| e.to_string())?;
             self.stencils.push(Some(package));
             return Ok(serde_json::json!({ "index": self.stencils.len() - 1, "masters": [], "empty": true }).to_string());
@@ -1459,6 +1459,56 @@ impl Engine {
             answer["converted"] = conversion.message().into();
         }
         Ok(answer.to_string())
+    }
+
+    /// A new stencil without shapes, open next to the drawing. JSON like `stencil_open`.
+    pub fn stencil_new(&mut self) -> Result<String, String> {
+        let bytes = layoutcraft_vsdx::stencil_write::new_stencil().map_err(|e| e.to_string())?;
+        self.stencils.push(Some(Package::from_bytes(&bytes).map_err(|e| e.to_string())?));
+        Ok(serde_json::json!({ "index": self.stencils.len() - 1, "masters": [], "empty": true }).to_string())
+    }
+
+    /// Stencil `index`, when shapes can be added to it: one that was read from (or made as) a stencil package, not the built-in one.
+    fn writable_stencil(&self, index: usize) -> Result<&Package, String> {
+        if index == DOCUMENT_STENCIL || self.builtin_stencil == Some(index) {
+            return Err("shapes cannot be added to this stencil; make a new stencil".to_string());
+        }
+        let package = self.stencils.get(index).and_then(|s| s.as_ref()).ok_or("no such stencil")?;
+        let stencil_type = package.text("[Content_Types].xml").is_ok_and(|types| types.contains("ms-visio.stencil.main") || types.contains("ms-visio.stencil.macroEnabled"));
+        if !stencil_type {
+            return Err("this file is a drawing or a template, not a stencil; make a new stencil".to_string());
+        }
+        Ok(package)
+    }
+
+    /// Add the shapes `ids` of `page` to stencil `index` as one master called `name` (the drawing is not changed). JSON
+    /// `{id, name, masters: [..]}`; the name gets a number when the stencil has it already.
+    pub fn stencil_add_master(&mut self, index: usize, page: usize, ids: &[String], name: &str) -> Result<String, String> {
+        let ids = self.with_contents(page, ids);
+        let stencil = self.writable_stencil(index)?;
+        let (bytes, id, name) = layoutcraft_vsdx::stencil_write::add_master_from_shapes(stencil, self.package_ref()?, page, &ids, name).map_err(|e| e.to_string())?;
+        let package = Package::from_bytes(&bytes).map_err(|e| e.to_string())?;
+        let masters = layoutcraft_vsdx::stencil::master_list(&package).map_err(|e| e.to_string())?;
+        self.stencils[index] = Some(package);
+        Ok(serde_json::json!({ "id": id, "name": name, "masters": masters }).to_string())
+    }
+
+    /// Whether shapes can be added to stencil `index` and it can be saved.
+    pub fn stencil_writable(&self, index: usize) -> bool {
+        self.writable_stencil(index).is_ok()
+    }
+
+    /// The package bytes of stencil `index`, to be saved as a `.vssx` file (`.vssm` when it holds macros, see `stencil_extension`).
+    pub fn stencil_export(&self, index: usize) -> Result<Vec<u8>, String> {
+        let package = self.writable_stencil(index)?;
+        // parts nothing changed are copied as they are
+        layoutcraft_vsdx::writer::write_package_edit(package, Default::default(), &[]).map_err(|e| e.to_string())
+    }
+
+    /// The file name ending stencil `index` is saved with.
+    pub fn stencil_extension(&self, index: usize) -> &'static str {
+        let macros = self.stencils.get(index).and_then(|s| s.as_ref()).is_some_and(|p| p.contains("visio/vbaProject.bin"));
+        if macros { "vssm" } else { "vssx" }
     }
 
     /// Open the built-in "Basic shapes" stencil the first time and answer with it every time (JSON like `stencil_open`).

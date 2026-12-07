@@ -27,6 +27,7 @@ mod print;
 mod ribbon;
 mod settings;
 mod staging;
+mod stencilsave;
 #[cfg(any(test, all(unix, not(target_os = "macos"))))]
 mod system_theme;
 
@@ -4399,6 +4400,36 @@ label"), 0.0, 0.0, 0.0, 0.0, 0).unwrap();
     }
 
     #[test]
+    fn the_selection_becomes_a_shape_of_a_new_stencil_which_is_saved_and_asks_before_closing() {
+        let (mut driver, ids) = Driver::new();
+        driver.app.shapes_open = true;
+        driver.app.selected = Some(ids[0].clone());
+        driver.frames(3);
+        driver.app.begin_master();
+        driver.frames(3);
+        // the name field has the keyboard, so Enter adds the shape
+        driver.key(egui::Key::Enter, Modifiers::NONE);
+        driver.frames(3);
+        let index = driver.app.open_stencil_shown.expect("the new stencil is shown");
+        let entry = driver.app.stencils.iter().find(|s| s.index == index).unwrap();
+        assert_eq!(entry.masters.len(), 1, "{}", driver.app.status);
+        assert!(driver.app.stencil_title(entry).ends_with('*'));
+        driver.app.close_stencil(index);
+        driver.frames(3);
+        assert_eq!(driver.texts("Save the stencil?").len(), 1);
+        driver.key(egui::Key::Escape, Modifiers::NONE);
+        driver.frames(3);
+        assert!(driver.app.stencils.iter().any(|s| s.index == index), "Esc keeps it open");
+        let path = std::env::temp_dir().join(format!("layoutcraft-app-stencil-{}.vssx", std::process::id()));
+        assert!(driver.app.write_stencil(index, path.clone()), "{}", driver.app.status);
+        driver.app.close_stencil(index);
+        assert!(driver.app.stencils.iter().all(|s| s.index != index), "a saved stencil closes without a question");
+        driver.app.open_stencil_path(path.clone());
+        assert_eq!(driver.app.stencils.last().unwrap().masters.len(), 1, "{}", driver.app.status);
+        std::fs::remove_file(path).ok();
+    }
+
+    #[test]
     fn a_command_found_by_searching_runs_and_closes_the_list() {
         let (mut driver, ids) = Driver::new();
         driver.app.selected = Some(ids[0].clone());
@@ -6079,6 +6110,8 @@ struct TextEditor {
 }
 
 struct LayoutCraftApp {
+    /// New masters and unsaved stencils (`stencilsave.rs`).
+    stencil_ui: stencilsave::State,
     path_input: String,
     loaded_path: Option<PathBuf>,
     engine: Engine,
@@ -6448,6 +6481,7 @@ impl LayoutCraftApp {
             links_cache: std::cell::RefCell::new(None),
             show_grid: false,
             pane_drag: None,
+            stencil_ui: stencilsave::State::default(),
             pending_drop: None,
             shape_search: String::new(),
             snap_grid: false,
@@ -7890,6 +7924,11 @@ impl LayoutCraftApp {
         }
         if let DragMode::Draw(kind) = drag.mode {
             self.commit_draw(ctx, kind, drag.start_pointer, drag.end_pointer, rect);
+            return;
+        }
+        // shapes dragged onto the Shapes panel go into a stencil and stay where they were on the page
+        if drag.mode == DragMode::Move && ctx.pointer_latest_pos().is_some_and(|at| self.stencil_ui.pane.is_some_and(|pane| pane.contains(at))) {
+            self.begin_master();
             return;
         }
         let changed = (rect.min - drag.start_rect.min).length() > 0.4
@@ -11591,6 +11630,7 @@ impl eframe::App for LayoutCraftApp {
                 self.restore_stencils();
             }
         }
+        self.stencil_ui.pane = None;
         // minimised, the panel is a narrow column with the button that brings it back
         if self.shapes_open && self.shapes_minimised && !self.full_screen {
             egui::Panel::left("shapes-minimised").resizable(false).default_size(80.0).show(ui, |ui| {
@@ -11603,10 +11643,11 @@ impl eframe::App for LayoutCraftApp {
             let mut open_stencil = false;
             let mut my_shape: Option<PathBuf> = None;
             let mut builtin = false;
+            let mut new_stencil = false;
             let mut close = None;
             let mut replace: Option<(usize, String, String)> = None;
             let can_replace = self.selected.is_some();
-            egui::Panel::left("shapes").default_size(250.0).resizable(true).show(ui, |ui| {
+            let pane = egui::Panel::left("shapes").default_size(250.0).resizable(true).show(ui, |ui| {
                 ui.horizontal(|ui| {
                     ui.heading("Shapes");
                     ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
@@ -11621,6 +11662,10 @@ impl eframe::App for LayoutCraftApp {
                 ui.menu_button("More shapes \u{25b8}", |ui| {
                     if ui.button("Open stencil file\u{2026}").clicked() {
                         open_stencil = true;
+                        ui.close();
+                    }
+                    if ui.button("New stencil").clicked() {
+                        new_stencil = true;
                         ui.close();
                     }
                     if ui.button("Add the basic shapes").clicked() {
@@ -11665,7 +11710,7 @@ impl eframe::App for LayoutCraftApp {
                 // the open stencils, one line each; the one whose shapes are listed below is filled and in strong type
                 ui.with_layout(egui::Layout::top_down_justified(egui::Align::Min), |ui| {
                     for si in 0..self.stencils.len() {
-                        let (name, index, count) = (self.stencils[si].name.clone(), self.stencils[si].index, self.stencils[si].masters.len());
+                        let (name, index, count) = (self.stencil_title(&self.stencils[si]), self.stencils[si].index, self.stencils[si].masters.len());
                         let shown = self.open_stencil_shown == Some(index) || self.also_shown.contains(&index);
                         let text = if shown { fonts::bold(name) } else { egui::RichText::new(name) };
                         let row = ui.selectable_label(shown, text).on_hover_text(if index == layoutcraft_engine::DOCUMENT_STENCIL { format!("{count} shapes made from this drawing's own shapes") } else { format!("{count} shapes; right-click to close the stencil") });
@@ -11673,14 +11718,28 @@ impl eframe::App for LayoutCraftApp {
                             let together = ui.input(|input| input.modifiers.command);
                             self.open_stencil_shown = stencil_clicked_with(self.open_stencil_shown, &mut self.also_shown, index, together);
                         }
+                        if self.stencil_ui.dirty.contains(&index) {
+                            name_control(ui, &row, &format!("{}, unsaved changes", self.stencils[si].name));
+                        }
                         row.context_menu(|ui| {
+                            if self.engine.stencil_writable(index) {
+                                if ui.button("Save stencil").clicked() {
+                                    self.save_stencil(index, false);
+                                    ui.close();
+                                }
+                                if ui.button("Save stencil as&").clicked() {
+                                    self.save_stencil(index, true);
+                                    ui.close();
+                                }
+                            }
                             if index != layoutcraft_engine::DOCUMENT_STENCIL && ui.button("Close this stencil").clicked() {
-                                close = Some(si);
+                                close = Some(index);
                                 ui.close();
                             }
                         });
                     }
                 });
+                self.stencil_buttons(ui);
                 ui.separator();
                 if self.change_shape {
                     ui.add(egui::Label::new(egui::RichText::new("Change Shape: click the new shape (Esc cancels).").small()).wrap());
@@ -11764,14 +11823,12 @@ impl eframe::App for LayoutCraftApp {
                 self.change_shape = false;
                 self.change_selected_shapes(&ctx, index as i32, &master, &name);
             }
-            if let Some(si) = close {
-                let index = self.stencils[si].index;
-                self.engine.stencil_close(index);
-                self.stencils.remove(si);
-                self.recent_masters.retain(|(other, ..)| *other != index);
-                self.also_shown.retain(|other| *other != index);
-                self.remember_stencils();
-                self.stencil_textures.retain(|(i, _), _| *i != index);
+            self.stencil_ui.pane = Some(pane.response.rect);
+            if let Some(index) = close {
+                self.close_stencil(index);
+            }
+            if new_stencil {
+                self.new_stencil();
             }
             if open_stencil {
                 self.open_stencil_dialog();
@@ -12014,6 +12071,10 @@ impl eframe::App for LayoutCraftApp {
                             ui.separator();
                             pick(ui, "Edit text", true, Action::EditText);
                             ui.separator();
+                            if ui.button("Add to stencil&").clicked() {
+                                self.begin_master();
+                                ui.close();
+                            }
                             pick(ui, "Style settings", true, Action::StyleSettings);
                             // opens the window; it stays as it is when it is open already
                             if ui.button("Shape Fields").clicked() {
@@ -12907,6 +12968,7 @@ impl eframe::App for LayoutCraftApp {
         }
         self.draw_find(&ctx);
         self.draw_links(&ctx);
+        self.draw_stencil_dialogs(&ctx);
         self.draw_snap_window(&ctx);
         self.draw_styles_window(&ctx);
         self.draw_zoom_window(&ctx);
