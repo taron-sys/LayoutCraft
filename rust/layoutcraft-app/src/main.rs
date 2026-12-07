@@ -16,6 +16,7 @@ mod appearance;
 mod connectors;
 mod connpoints;
 mod filepage;
+mod fonts;
 mod gallery;
 mod styles;
 mod titlebar;
@@ -1139,8 +1140,7 @@ fn shape_tile(ui: &egui::Ui, rect: egui::Rect, response: &egui::Response, pictur
 
 /// A ribbon tab: its name, with a line under the chosen one (not a filled box).
 fn ribbon_tab(ui: &mut egui::Ui, name: &str, chosen: bool) -> egui::Response {
-    let text = egui::RichText::new(name);
-    let text = if chosen { text.strong() } else { text };
+    let text = if chosen { fonts::bold(name) } else { egui::RichText::new(name) };
     let response = ui.add(egui::Button::new(text).frame(false).min_size(egui::vec2(36.0, 24.0)));
     ui.ctx().accesskit_node_builder(response.id, |node| node.set_selected(chosen));
     let line = if chosen {
@@ -5503,7 +5503,12 @@ fn main() -> eframe::Result {
     eframe::run_native(
         "LayoutCraft",
         options,
-        Box::new(move |cc| Ok(Box::new(LayoutCraftApp::new(cc, initial)))),
+        Box::new(move |cc| {
+            let app = LayoutCraftApp::new(cc, initial);
+            // not in `new`: the tests keep the toolkit's own font, so their layout is the same on every machine
+            fonts::load_installed(cc.egui_ctx.clone());
+            Ok(Box::new(app))
+        }),
     )
 }
 
@@ -6310,6 +6315,7 @@ struct LayoutCraftApp {
 impl LayoutCraftApp {
     fn new(cc: &eframe::CreationContext<'_>, initial: Option<String>) -> Self {
         appearance::restore(&cc.egui_ctx);
+        fonts::prepare(&cc.egui_ctx);
         let (raster_tx, raster_rx) = spawn_raster_thread();
         let (detail_tx, detail_rx) = spawn_raster_thread();
         let mut app = Self {
@@ -11612,7 +11618,7 @@ impl eframe::App for LayoutCraftApp {
                     for si in 0..self.stencils.len() {
                         let (name, index, count) = (self.stencils[si].name.clone(), self.stencils[si].index, self.stencils[si].masters.len());
                         let shown = self.open_stencil_shown == Some(index) || self.also_shown.contains(&index);
-                        let text = if shown { egui::RichText::new(name).strong() } else { egui::RichText::new(name) };
+                        let text = if shown { fonts::bold(name) } else { egui::RichText::new(name) };
                         let row = ui.selectable_label(shown, text).on_hover_text(if index == layoutcraft_engine::DOCUMENT_STENCIL { format!("{count} shapes made from this drawing's own shapes") } else { format!("{count} shapes; right-click to close the stencil") });
                         if row.clicked() {
                             let together = ui.input(|input| input.modifiers.command);
@@ -12355,7 +12361,7 @@ impl eframe::App for LayoutCraftApp {
                         field.request_focus();
                     }
                     ui.horizontal(|ui| {
-                        ui.toggle_value(&mut editor.bold, egui::RichText::new("B").strong());
+                        ui.toggle_value(&mut editor.bold, fonts::bold("B"));
                         ui.toggle_value(&mut editor.italic, egui::RichText::new("I").italics());
                         ui.toggle_value(&mut editor.underline, egui::RichText::new("U").underline());
                         ui.add(egui::DragValue::new(&mut editor.font_pt).range(1.0..=400.0).speed(0.5).suffix(" pt"));
