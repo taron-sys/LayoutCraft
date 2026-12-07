@@ -157,13 +157,13 @@ impl DocumentStyles {
     }
 
     /// The cells of the style sheets along a TextStyle chain (not their character rows): the text block's own cells, such as `TextBkgnd`.
-    pub fn text_sheet_rows(&self, id: Option<&str>) -> Vec<BTreeMap<String, Cell>> {
+    pub fn text_sheet_rows(&self, id: Option<&str>) -> Vec<&BTreeMap<String, Cell>> {
         let mut rows = Vec::new();
         let mut seen = BTreeSet::new();
         let mut id = id.or(self.default_text_style.as_deref());
         while let Some(current) = id.filter(|current| !current.is_empty() && seen.insert(current.to_string())) {
             let Some(sheet) = self.sheets.get(current) else { break };
-            rows.push(sheet.cells.clone());
+            rows.push(&sheet.cells);
             id = sheet.text_style.as_deref();
         }
         rows
@@ -233,6 +233,16 @@ impl DocumentStyles {
     /// Borrowed fill rows of a FillStyle chain (no copies of the style sheets).
     pub fn fill_row_refs(&self, id: Option<&str>) -> Vec<&BTreeMap<String, Cell>> {
         self.style_row_refs(id, "FillStyle", "Fill", false)
+    }
+
+    /// Borrowed character rows of a TextStyle chain (see `text_rows`).
+    pub fn text_row_refs(&self, id: Option<&str>) -> Vec<&BTreeMap<String, Cell>> {
+        self.style_row_refs(id, "TextStyle", "Character", true)
+    }
+
+    /// Borrowed paragraph rows of a TextStyle chain (see `paragraph_rows`).
+    pub fn paragraph_row_refs(&self, id: Option<&str>) -> Vec<&BTreeMap<String, Cell>> {
+        self.style_row_refs(id, "TextStyle", "Paragraph", true)
     }
 
     /// Borrowed line rows of a LineStyle chain.

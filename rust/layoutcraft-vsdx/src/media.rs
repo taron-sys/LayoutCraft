@@ -262,7 +262,7 @@ fn is_plain_box(d: &str, w: f64, h: f64) -> bool {
     })
 }
 
-pub(crate) fn collect_foreign(nodes: &[ResolvedShape]) -> BTreeMap<String, ImageSource> {
+pub(crate) fn collect_foreign<T: std::borrow::Borrow<ResolvedShape>>(nodes: &[T]) -> BTreeMap<String, ImageSource> {
     let mut out = BTreeMap::new();
     fn walk(nodes: &[ResolvedShape], out: &mut BTreeMap<String, ImageSource>) {
         for node in nodes {
@@ -280,7 +280,9 @@ pub(crate) fn collect_foreign(nodes: &[ResolvedShape]) -> BTreeMap<String, Image
             walk(&node.children, out);
         }
     }
-    walk(nodes, &mut out);
+    for node in nodes {
+        walk(std::slice::from_ref(node.borrow()), &mut out);
+    }
     out
 }
 

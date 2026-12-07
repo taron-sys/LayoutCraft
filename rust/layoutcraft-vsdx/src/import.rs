@@ -5,6 +5,7 @@
 //! Full rich-text layout, rotated-group label placement and native Visio data
 //! graphics are later slices; this module deliberately produces a partial
 //! document for comparison.
+use std::borrow::Cow;
 use serde_json::{json, Map, Value};
 use std::collections::BTreeMap;
 use std::f64::consts::PI;
@@ -287,13 +288,13 @@ pub fn import_document_with(
         // It is only built by an import that has a previous one (an edit): opening a file stays as cheap as it was, the first edit of a page pays for
         // the copies and the following ones profit.
         let keep_cache = reuse.is_some() && page.back_part.is_none() && resolved.len() <= MAX_CACHED_NODES;
-        let mut drawn: Vec<ResolvedShape> = Vec::with_capacity(resolved.len());
+        let mut drawn: Vec<Cow<'_, ResolvedShape>> = Vec::with_capacity(resolved.len());
         let mut node_caches: Vec<std::sync::Arc<NodeCache>> = Vec::with_capacity(resolved.len());
         for (index, node) in resolved.iter().enumerate() {
             if let Some(previous) = old_cache.and_then(|cache| cache.nodes.get(index)).filter(|previous| previous.z_start == z && previous.source == *node) {
                 shapes.extend(previous.shapes.iter().cloned());
                 z = previous.z_end;
-                drawn.push(previous.drawn.clone());
+                drawn.push(Cow::Borrowed(&previous.drawn));
                 node_caches.push(previous.clone());
                 continue;
             }
@@ -312,10 +313,12 @@ pub fn import_document_with(
                 false,
             );
             if keep_cache {
-                node_caches.push(std::sync::Arc::new(NodeCache { source: node.clone(), drawn: drawn_node.clone(), z_start, z_end: z, shapes: shapes[first..].to_vec() }));
+                node_caches.push(std::sync::Arc::new(NodeCache { source: node.clone(), drawn: drawn_node.as_ref().clone(), z_start, z_end: z, shapes: shapes[first..].to_vec() }));
             }
             drawn.push(drawn_node);
         }
+        let foreign = collect_foreign(&drawn);
+        drop(drawn);
         new_page_caches.push(keep_cache.then(|| std::sync::Arc::new(PageCache { key: cache_key, nodes: node_caches })));
         let page_connects = package.connects(&page.part)?;
         let sites = match pristine {
@@ -336,7 +339,6 @@ pub fn import_document_with(
             &theme,
         );
         let page_rels = package.relationships(&page.part)?;
-        let foreign = collect_foreign(&drawn);
         attach_images(
             &mut shapes[foreground_start..],
             &foreign,
@@ -608,6 +610,12 @@ fn collect_groups(resolved: &[ResolvedShape], shapes: &[Shape], page_height: f64
             descendants(child, out);
         }
     }
+    /// The page's shapes looked up once: a page can hold thousands of groups and tens of thousands of shapes, so searching them
+    /// all for each group took most of the time of opening it.
+    struct Index<'a> {
+        members: std::collections::HashMap<&'a str, Vec<&'a str>>,
+        by_id: std::collections::HashMap<&'a str, Vec<&'a Shape>>,
+    }
     #[allow(clippy::too_many_arguments)]
     fn walk(
         nodes: &[ResolvedShape],
@@ -615,7 +623,7 @@ fn collect_groups(resolved: &[ResolvedShape], shapes: &[Shape], page_height: f64
         parent: Option<&str>,
         root: Option<&str>,
         depth: usize,
-        shapes: &[Shape],
+        index: &Index,
         page_height: f64,
         out: &mut Vec<Value>,
     ) {
@@ -630,20 +638,7 @@ fn collect_groups(resolved: &[ResolvedShape], shapes: &[Shape], page_height: f64
             };
             let self_transform = compose(&parent_transform, &local);
             let root_id = root.unwrap_or(&node.id);
-            let mut ids = std::collections::HashSet::new();
-            descendants(node, &mut ids);
-            let members: Vec<&str> = shapes
-                .iter()
-                .filter(|shape| {
-                    shape
-                        .group
-                        .as_ref()
-                        .and_then(|group| group.get("id"))
-                        .and_then(Value::as_str)
-                        == Some(node.id.as_str())
-                })
-                .filter_map(|shape| shape.visio_id.as_deref())
-                .collect();
+            let members: &[&str] = index.members.get(node.id.as_str()).map_or(&[], Vec::as_slice);
 
             // The group's own oriented box, placed like a shape.
             let w_in = cell_num(node, "Width").unwrap_or(0.0);
@@ -660,10 +655,9 @@ fn collect_groups(resolved: &[ResolvedShape], shapes: &[Shape], page_height: f64
                 ));
             }
             if frame.is_none() {
-                let boxes: Vec<&Shape> = shapes
-                    .iter()
-                    .filter(|shape| shape.visio_id.as_ref().is_some_and(|id| ids.contains(id)))
-                    .collect();
+                let mut ids = std::collections::HashSet::new();
+                descendants(node, &mut ids);
+                let boxes: Vec<&Shape> = ids.iter().filter_map(|id| index.by_id.get(id.as_str())).flatten().copied().collect();
                 if !boxes.is_empty() {
                     let x0 = boxes.iter().map(|s| s.x).fold(f64::INFINITY, f64::min);
                     let y0 = boxes.iter().map(|s| s.y).fold(f64::INFINITY, f64::min);
@@ -702,14 +696,22 @@ fn collect_groups(resolved: &[ResolvedShape], shapes: &[Shape], page_height: f64
                 Some(&node.id),
                 Some(root_id),
                 depth + 1,
-                shapes,
+                index,
                 page_height,
                 out,
             );
         }
     }
+    let mut index = Index { members: Default::default(), by_id: Default::default() };
+    for shape in shapes {
+        let Some(id) = shape.visio_id.as_deref() else { continue };
+        index.by_id.entry(id).or_default().push(shape);
+        if let Some(group) = shape.group.as_ref().and_then(|group| group.get("id")).and_then(Value::as_str) {
+            index.members.entry(group).or_default().push(id);
+        }
+    }
     let mut out = Vec::new();
-    walk(resolved, IDENTITY, None, None, 0, shapes, page_height, &mut out);
+    walk(resolved, IDENTITY, None, None, 0, &index, page_height, &mut out);
     out
 }
 
@@ -917,11 +919,15 @@ fn shape_transform_with_flips(node: &ResolvedShape) -> Option<Transform> {
 /// A master-instance group whose master body holds a picture (`ForeignData`: the CyberPower / APC rack units are one EMF each) has no page
 /// child for it, so nothing drew it and the shape came out blank. Give such a group a drawing-only child for each picture of its master
 /// body, with the master's cells scaled to the instance's size (the master is authored at its own size).
-fn add_master_pictures(node: &ResolvedShape) -> ResolvedShape {
+fn add_master_pictures(node: &ResolvedShape) -> Cow<'_, ResolvedShape> {
+    // Copying a shape copies everything below it, so only a branch that can gain a picture is copied (almost none can).
+    if !can_gain_pictures(node) {
+        return Cow::Borrowed(node);
+    }
     let mut out = node.clone();
-    out.children = node.children.iter().map(add_master_pictures).collect();
+    out.children = node.children.iter().map(|child| add_master_pictures(child).into_owned()).collect();
     if node.shape_type.as_deref() != Some("Group") || node.master_id.is_none() || node.master_children.is_empty() {
-        return out;
+        return Cow::Owned(out);
     }
     let value = |cells: &std::collections::BTreeMap<String, crate::shapes::Cell>, name: &str| cells.get(name).and_then(|c| c.value.as_deref()).and_then(|v| v.parse::<f64>().ok());
     let scale = |instance: Option<f64>, master: Option<f64>| match (instance, master) {
@@ -996,7 +1002,12 @@ fn add_master_pictures(node: &ResolvedShape) -> ResolvedShape {
             ..Default::default()
         });
     }
-    out
+    Cow::Owned(out)
+}
+
+/// Whether `add_master_pictures` can add anything at or below `node`: a master group whose master body holds a picture.
+fn can_gain_pictures(node: &ResolvedShape) -> bool {
+    (node.shape_type.as_deref() == Some("Group") && node.master_id.is_some() && node.master_children.iter().any(|child| child.foreign.is_some())) || node.children.iter().any(can_gain_pictures)
 }
 
 fn with_toggled_flip_x(node: &ResolvedShape) -> ResolvedShape {
@@ -1591,23 +1602,24 @@ struct Placement {
     rot: f64,
 }
 
-struct StyleContext {
-    fill_styles: Vec<BTreeMap<String, Cell>>,
-    line_styles: Vec<BTreeMap<String, Cell>>,
-    text_styles: Vec<BTreeMap<String, Cell>>,
-    paragraph_styles: Vec<BTreeMap<String, Cell>>,
+/// What a shape inherits from its style sheets. The rows are borrowed: copying them for every shape was a large part of opening a big page.
+struct StyleContext<'a> {
+    fill_styles: Vec<&'a BTreeMap<String, Cell>>,
+    line_styles: Vec<&'a BTreeMap<String, Cell>>,
+    text_styles: Vec<&'a BTreeMap<String, Cell>>,
+    paragraph_styles: Vec<&'a BTreeMap<String, Cell>>,
     large: bool,
     connector: bool,
     /// Font of the document's root style, used for a `Themed` font when no theme part exists.
     root_font: Option<String>,
 }
 
-fn style_context(node: &ResolvedShape, styles: &DocumentStyles, large: bool) -> StyleContext {
+fn style_context<'a>(node: &ResolvedShape, styles: &'a DocumentStyles, large: bool) -> StyleContext<'a> {
     StyleContext {
-        fill_styles: styles.fill_rows(node.fill_style.as_deref()),
-        line_styles: styles.line_rows(node.line_style.as_deref()),
-        text_styles: styles.text_rows(node.text_style.as_deref()),
-        paragraph_styles: styles.paragraph_rows(node.text_style.as_deref()),
+        fill_styles: styles.fill_row_refs(node.fill_style.as_deref()),
+        line_styles: styles.line_row_refs(node.line_style.as_deref()),
+        text_styles: styles.text_row_refs(node.text_style.as_deref()),
+        paragraph_styles: styles.paragraph_row_refs(node.text_style.as_deref()),
         large,
         connector: styles.is_connector_style(node.line_style.as_deref()),
         root_font: styles.root_font(),
@@ -2050,7 +2062,7 @@ fn first_section_row<'a>(sections: &'a [Section], name: &str) -> Option<&'a crat
 
 fn paragraph_style(
     node: &ResolvedShape,
-    style_rows: &[BTreeMap<String, Cell>],
+    style_rows: &[&BTreeMap<String, Cell>],
     ix: &str,
     fallback_align: Option<&str>,
 ) -> ParagraphStyle {
@@ -2111,7 +2123,7 @@ fn paragraph_style(
     }
 }
 
-fn paragraph_align(node: &ResolvedShape, style_rows: &[BTreeMap<String, Cell>]) -> Option<String> {
+fn paragraph_align(node: &ResolvedShape, style_rows: &[&BTreeMap<String, Cell>]) -> Option<String> {
     let from_style = || {
         let value = style_rows
             .iter()
@@ -2716,7 +2728,7 @@ fn text_background(node: &ResolvedShape, theme: &Theme) -> Option<String> {
 }
 
 /// `text_background`, with the cells of the shape's text style sheets as the fallback for the cells the shape does not have.
-fn text_background_in(node: &ResolvedShape, theme: &Theme, text_styles: &[BTreeMap<String, Cell>]) -> Option<String> {
+fn text_background_in(node: &ResolvedShape, theme: &Theme, text_styles: &[&BTreeMap<String, Cell>]) -> Option<String> {
     // A group's label is drawn over the members and a line's over the line itself. A plain 2-D shape's block lies over its own fill, which
     // the cell's white default (a themed background colour on most styles) leaves unchanged on a white page.
     if node.children.is_empty() && !node.cells.contains_key("BeginX") {
@@ -2764,7 +2776,7 @@ fn find_chain<'a>(cells: &'a BTreeMap<String, Cell>, name: &str) -> Option<&'a C
     cells.get(name)
 }
 
-fn find_extra<'a>(name: &str, groups: &[&'a [BTreeMap<String, Cell>]]) -> Option<&'a Cell> {
+fn find_extra<'a>(name: &str, groups: &[&[&'a BTreeMap<String, Cell>]]) -> Option<&'a Cell> {
     for group in groups {
         for cells in *group {
             if let Some(cell) = cells.get(name) {
@@ -2787,13 +2799,13 @@ fn find_extra<'a>(name: &str, groups: &[&'a [BTreeMap<String, Cell>]]) -> Option
 fn pick_with<'a>(
     cells: &'a BTreeMap<String, Cell>,
     name: &str,
-    extra: &[&'a [BTreeMap<String, Cell>]],
+    extra: &[&[&'a BTreeMap<String, Cell>]],
 ) -> Option<&'a Cell> {
     find_chain(cells, name).or_else(|| find_extra(name, extra))
 }
 
 /// The first cell called `name` in the style chain that holds a real value (not `Themed`).
-fn style_cell<'a>(styles: &'a [BTreeMap<String, Cell>], name: &str) -> Option<&'a Cell> {
+fn style_cell<'a>(styles: &'a [&BTreeMap<String, Cell>], name: &str) -> Option<&'a Cell> {
     styles
         .iter()
         .filter_map(|cells| cells.get(name))
@@ -3461,7 +3473,7 @@ fn arrow_value(
             }
         }
     }
-    for row in styles.line_rows(node.line_style.as_deref()) {
+    for row in styles.line_row_refs(node.line_style.as_deref()) {
         for name in names {
             let Some(cell) = row.get(*name) else {
                 continue;
