@@ -1,6 +1,7 @@
-//! File > Export > DXF: a Rust port of `web/svgdxf.js` (docs/34, step N4.5). The page's SVG (the engine's own drawing) becomes an ASCII DXF of release 12 (AC1009):
-//! outlines as POLYLINE / VERTEX / SEQEND, circles as CIRCLE, text as TEXT; inches, y up, layers from the Visio layers. The same numbers and texts as the web
-//! (`tests/dxf_oracle.rs` compares them on every example drawing).
+//! File > Export > DXF: the one implementation, used by the desktop app, the MCP server and (through `vl_export_dxf`) the web shell. It was ported from `web/svgdxf.js` (docs/34, step N4.5),
+//! which the web shell no longer loads and which has been removed. The page's SVG (the engine's own drawing) becomes an ASCII DXF of release 12 (AC1009):
+//! outlines as POLYLINE / VERTEX / SEQEND, circles as CIRCLE, text as TEXT; inches, y up, layers from the Visio layers. `tests/dxf_oracle.rs` keeps the
+//! numbers and texts that the JavaScript version gave on every example drawing as a regression record.
 use std::collections::HashMap;
 
 use serde_json::Value;
