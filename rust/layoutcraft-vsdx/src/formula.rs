@@ -568,7 +568,7 @@ mod tests {
         assert_eq!(eval("-2^2"), Some(4.0));
         assert_eq!(eval("MOD(-7,3)"), Some(1.0));
         assert_eq!(eval("MOD(7,-3)"), Some(-1.0));
-        assert_eq!(eval("ROUND(3.14159,2)"), Some(3.14));
+        assert_eq!(eval("ROUND(1.23456,2)"), Some(1.23));
         assert_eq!(eval("ROUND(2.5,0)"), Some(3.0));
         assert_eq!(eval("ROUND(-2.5,0)"), Some(-3.0));
         assert_eq!(eval("INT(-1.5)"), Some(-2.0));
