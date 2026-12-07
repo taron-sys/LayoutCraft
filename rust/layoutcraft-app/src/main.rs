@@ -1032,7 +1032,7 @@ fn align_button(ui: &mut egui::Ui, mode: &str, name: &str, enabled: bool, select
     ui.add_enabled_ui(enabled, |ui| {
         let size = egui::vec2(26.0, ui.spacing().interact_size.y.min(26.0));
         let (rect, response) = ui.allocate_exact_size(size, egui::Sense::click());
-        response.widget_info(|| egui::WidgetInfo::selected(egui::WidgetType::Button, enabled, selected, name));
+        response.widget_info(|| egui::WidgetInfo::selected(egui::Role::Button, enabled, selected, name));
         let visuals = ui.style().interact_selectable(&response, selected);
         ui.painter().rect(rect, visuals.corner_radius, visuals.weak_bg_fill, visuals.bg_stroke, egui::StrokeKind::Inside);
         let (left, right) = (rect.center().x - 8.0, rect.center().x + 8.0);
@@ -1057,7 +1057,7 @@ fn v_align_button(ui: &mut egui::Ui, place: &str, name: &str, enabled: bool, sel
     ui.add_enabled_ui(enabled, |ui| {
         let size = egui::vec2(26.0, ui.spacing().interact_size.y.min(26.0));
         let (rect, response) = ui.allocate_exact_size(size, egui::Sense::click());
-        response.widget_info(|| egui::WidgetInfo::selected(egui::WidgetType::Button, enabled, selected, name));
+        response.widget_info(|| egui::WidgetInfo::selected(egui::Role::Button, enabled, selected, name));
         let visuals = ui.style().interact_selectable(&response, selected);
         ui.painter().rect(rect, visuals.corner_radius, visuals.weak_bg_fill, visuals.bg_stroke, egui::StrokeKind::Inside);
         let frame = egui::Rect::from_center_size(rect.center(), egui::vec2(16.0, (rect.height() - 6.0).max(12.0)));
@@ -1132,7 +1132,7 @@ fn large_button(ui: &mut egui::Ui, icon: &egui::TextureHandle, label: &str, enab
         let galley = ui.painter().layout_job(job);
         let width = (galley.size().x + 12.0).max(46.0);
         let (rect, response) = ui.allocate_exact_size(egui::vec2(width, ribbon::ITEMS_HEIGHT), egui::Sense::click());
-        response.widget_info(|| egui::WidgetInfo::selected(egui::WidgetType::Button, enabled, selected, label));
+        response.widget_info(|| egui::WidgetInfo::selected(egui::Role::Button, enabled, selected, label));
         let visuals = ui.style().interact_selectable(&response, selected);
         if selected || response.hovered() || response.has_focus() {
             ui.painter().rect(rect, visuals.corner_radius, visuals.weak_bg_fill, visuals.bg_stroke, egui::StrokeKind::Inside);
@@ -2520,8 +2520,8 @@ mod page_picture_tests {
         engine.draw(0, 0, 1.0, 1.0, 3.0, 2.0).unwrap();
         let scene = layoutcraft_render::scene_from_document(engine.document().unwrap(), 0).unwrap();
         let picture = page_picture(&scene).unwrap();
-        assert!(picture.size[0] > scene.raster_size().0 as usize);
-        assert!(picture.pixels.iter().any(|pixel| *pixel != picture.pixels[0]), "the picture is not one flat colour");
+        assert!(picture.resolution()[0] > scene.raster_size().0 as usize);
+        assert!(picture.pixels().iter().any(|pixel| *pixel != picture.pixels()[0]), "the picture is not one flat colour");
     }
 }
 
@@ -6762,7 +6762,7 @@ impl LayoutCraftApp {
         if keep_view && self.raster_scale > 0.0 && self.texture.is_some() {
             self.zoom = (f64::from(self.zoom) * self.raster_scale / raster_scale) as f32;
         }
-        self.texture_size = texture.size_vec2();
+        self.texture_size = texture.resolution_vec2();
         self.raster_scale = raster_scale;
         self.texture = Some(texture);
         self.scene = Some(scene);
@@ -6850,7 +6850,7 @@ impl LayoutCraftApp {
                     if done.keep_view && self.raster_scale > 0.0 && self.texture.is_some() {
                         self.zoom = (f64::from(self.zoom) * self.raster_scale / done.scale) as f32;
                     }
-                    self.texture_size = texture.size_vec2();
+                    self.texture_size = texture.resolution_vec2();
                     self.raster_scale = done.scale;
                     self.texture = Some(texture);
                     self.last_view_px = self.view_scale() * ctx.pixels_per_point();
@@ -8536,7 +8536,7 @@ impl LayoutCraftApp {
         } else if self.ribbon_peek {
             let below_tabs = ui.cursor().min;
             let width = ctx.content_rect().width() - 16.0;
-            let area = egui::Area::new(egui::Id::new("ribbon-peek")).order(egui::Order::Foreground).fixed_pos(below_tabs).show(&ctx, |ui| {
+            let area = egui::Area::new(egui::Id::unique("ribbon-peek")).order(egui::Order::Foreground).fixed_pos(below_tabs).show(&ctx, |ui| {
                 egui::Frame::popup(ui.style()).show(ui, |ui| {
                     ui.set_width(width);
                     egui::ScrollArea::horizontal().id_salt("ribbon-peek-scroll").show(ui, |ui| self.draw_ribbon_groups(ui, &ctx, &tab, action));
@@ -8558,7 +8558,7 @@ impl LayoutCraftApp {
             return;
         }
         let found = ribbon::search(&self.ribbon, &self.command_search);
-        let area = egui::Area::new(egui::Id::new("command-search")).order(egui::Order::Foreground).pivot(egui::Align2::RIGHT_TOP).fixed_pos(field.right_bottom() + egui::vec2(0.0, 2.0)).show(ctx, |ui| {
+        let area = egui::Area::new(egui::Id::unique("command-search")).order(egui::Order::Foreground).pivot(egui::Align2::RIGHT_TOP).fixed_pos(field.right_bottom() + egui::vec2(0.0, 2.0)).show(ctx, |ui| {
             egui::Frame::popup(ui.style()).show(ui, |ui| {
                 ui.set_width(320.0);
                 if found.is_empty() {
@@ -10852,7 +10852,7 @@ impl LayoutCraftApp {
         };
         match page_picture(scene) {
             Ok(picture) => {
-                let [width, height] = picture.size;
+                let [width, height] = picture.resolution();
                 ctx.copy_image(picture);
                 self.status = format!("Sent a {width} x {height} picture of the page to the clipboard.");
             }
@@ -11967,7 +11967,7 @@ impl eframe::App for LayoutCraftApp {
                 let mut dropped_now = false;
                 if let Some(label) = &self.pane_drag {
                     if let Some(at) = ctx.pointer_latest_pos() {
-                        let ghost = ctx.layer_painter(egui::LayerId::new(egui::Order::Tooltip, egui::Id::new("pane-ghost")));
+                        let ghost = ctx.layer_painter(egui::LayerId::new(egui::Order::Tooltip, egui::Id::unique("pane-ghost")));
                         ghost.text(at + egui::vec2(12.0, 12.0), egui::Align2::LEFT_TOP, format!("+ {label}"), egui::FontId::proportional(13.0), appearance::chrome(ctx.global_style().visuals.dark_mode).warning);
                     }
                 }

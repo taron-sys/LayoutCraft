@@ -64,7 +64,7 @@ impl LayoutCraftApp {
     fn theme_tile(&mut self, ui: &mut egui::Ui, picture: Option<egui::TextureHandle>, name: &str, chosen: bool) -> egui::Response {
         let enabled = ui.is_enabled();
         let (rect, response) = ui.allocate_exact_size(TILE + egui::vec2(6.0, 6.0), egui::Sense::click());
-        response.widget_info(|| egui::WidgetInfo::selected(egui::WidgetType::RadioButton, enabled, chosen, name));
+        response.widget_info(|| egui::WidgetInfo::selected(egui::Role::RadioButton, enabled, chosen, name));
         let visuals = ui.visuals();
         let frame = if chosen {
             egui::Stroke::new(3.0, visuals.selection.stroke.color)
