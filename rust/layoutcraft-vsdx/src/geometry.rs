@@ -834,6 +834,11 @@ fn elliptical_arc_points(
     } else {
         ccw_span <= cw_span
     };
+    // A mid point beyond the end point (the three points almost on one line) would make the arc run the long way round an ellipse far larger than the chord:
+    // a drawn arc is never that, so the short way is taken.
+    let chord = ((ue - us).powi(2) + (ve - vs).powi(2)).sqrt();
+    let long_way = if ccw { ccw_span } else { cw_span };
+    let ccw = if long_way > PI * 1.8 && a > 3.0 * chord { !ccw } else { ccw };
     let span = if ccw { ccw_span } else { -cw_span };
     if span.abs() < 1e-9 {
         return None;
@@ -888,6 +893,30 @@ struct PolylineParsed {
     x_type: bool,
     y_type: bool,
     points: Vec<Point>,
+}
+
+/// The points along the curve of a `NURBSTo` row (in the units of the shape's own geometry), from `start` to the end of the row: a
+/// connector Visio draws curved stores its path this way. None when the row has no usable curve.
+pub(crate) fn nurbs_row_points(row: &SectionRow, start: (f64, f64), w: f64, h: f64) -> Option<Vec<(f64, f64)>> {
+    let end = Point { x: row_num(row, "X")?, y: row_num(row, "Y")? };
+    let parsed = parse_nurbs_formula(cell_text(row, "E").as_deref());
+    let curve = nurbs_curve(
+        parsed.as_ref(),
+        Point { x: start.0, y: start.1 },
+        end,
+        row_num(row, "C").unwrap_or(0.0),
+        row_num(row, "A").unwrap_or(0.0),
+        row_num(row, "D").unwrap_or(1.0),
+        row_num(row, "B").unwrap_or(1.0),
+        w,
+        h,
+    );
+    if curve.controls.len() <= 2 {
+        return None;
+    }
+    let per_span = ((96.0 / (curve.controls.len() - 1) as f64).round() as usize).clamp(8, 24);
+    let points = sample_spline(&curve.controls, curve.degree, curve.knots.as_deref(), per_span);
+    Some(points.into_iter().map(|p| (p.x, p.y)).collect())
 }
 
 fn parse_nurbs_formula(text: Option<&str>) -> Option<NurbsParsed> {
@@ -1136,4 +1165,23 @@ pub(crate) fn has_open_subpath(d: &str) -> bool {
         let (first, last) = ((numbers[0], numbers[1]), (numbers[numbers.len() - 2], numbers[numbers.len() - 1]));
         (first.0 - last.0).abs() > 0.01 || (first.1 - last.1).abs() > 0.01
     })
+}
+
+#[cfg(test)]
+mod near_straight_arc_tests {
+    use super::*;
+
+    /// A legacy PDA outline: the arc's middle point lies beyond its end point, nearly on one line with the start. The ellipse through them is ten times
+    /// the chord and only the short way round belongs to the shape.
+    #[test]
+    fn an_arc_whose_middle_point_lies_beyond_its_end_stays_near_its_chord() {
+        let start = Point { x: 0.065628212, y: 0.082481238 };
+        let mid = Point { x: 0.046503154, y: 0.673396197 };
+        let end = Point { x: 0.046401692, y: 0.620778197 };
+        let points = elliptical_arc_points(start, end, mid, -std::f64::consts::PI, 1.1534074).expect("an arc");
+        let chord = ((end.x - start.x).powi(2) + (end.y - start.y).powi(2)).sqrt();
+        for point in &points {
+            assert!((point.x - start.x).abs() < 3.0 * chord && (point.y - start.y).abs() < 3.0 * chord, "{point:?} is far from the chord");
+        }
+    }
 }

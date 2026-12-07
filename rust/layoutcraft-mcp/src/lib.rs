@@ -638,6 +638,17 @@ impl Server {
                 let rows: Vec<Value> = diffs.iter().map(|d| json!({ "page": d.page, "pageName": d.page_name, "kind": d.kind, "what": d.what, "id": d.id, "label": d.label, "detail": d.detail })).collect();
                 Ok(pretty(&Value::Array(rows)))
             }
+            "open_and_repair" => {
+                let full = self.inside(a.get("path"))?;
+                let bytes = std::fs::read(&full).map_err(|e| e.to_string())?;
+                let extension = full.extension().and_then(|x| x.to_str()).map(str::to_ascii_lowercase);
+                let report: Value = serde_json::from_str(&self.engine.open_repaired(bytes, extension.as_deref())?).map_err(|e| e.to_string())?;
+                Ok(pretty(&report))
+            }            "validate_package" => {
+                let bytes = std::fs::read(self.inside(a.get("path"))?).map_err(|e| e.to_string())?;
+                let report: Value = serde_json::from_str(&Engine::validate_package(&bytes)).map_err(|e| e.to_string())?;
+                Ok(pretty(&report))
+            }
             "inventory" => {
                 let all = a.get("allPages").is_some_and(truthy);
                 let names: Vec<String> = serde_json::from_str(&self.engine.page_names_json()?).map_err(|e| e.to_string())?;
@@ -777,7 +788,7 @@ mod tests {
         let got = s.handle(&json!({"jsonrpc":"2.0","id":1,"method":"tools/list"})).unwrap()["result"].clone();
         let want: Value = serde_json::from_str(TOOLS_LIST).unwrap();
         assert_eq!(got, want);
-        assert_eq!(want["tools"].as_array().unwrap().len(), 49);
+        assert_eq!(want["tools"].as_array().unwrap().len(), 51);
     }
 
     fn call(s: &mut Server, name: &str, args: Value) -> (bool, String) {
@@ -867,5 +878,57 @@ mod tests {
         assert!(s.inside(Some(&json!("a/../../x"))).is_err());
         assert!(s.inside(Some(&json!("a/b.vsdx"))).is_ok());
         assert!(s.inside(None).is_err());
+    }
+
+    /// The package check reads only below the root, changes nothing, and tells a healthy file from a damaged one.
+    #[test]
+    fn validate_package_checks_a_file_below_the_root_and_refuses_one_outside() {
+        let root = std::env::temp_dir().join(format!("lcmcp-validate-{}", std::process::id()));
+        std::fs::create_dir_all(&root).unwrap();
+        let mut s = Server::new(root.clone());
+        assert!(!call(&mut s, "save", json!({"path":"good.vsdx"})).0);
+        let whole = std::fs::read(root.join("good.vsdx")).unwrap();
+        std::fs::write(root.join("cut.vsdx"), &whole[..whole.len() / 2]).unwrap();
+        std::fs::write(root.join("empty.vssx"), []).unwrap();
+
+        let good: Value = serde_json::from_str(&call(&mut s, "validate_package", json!({"path":"good.vsdx"})).1).unwrap();
+        assert_eq!((good["opens"].clone(), good["errors"].clone()), (json!(true), json!(0)), "{good}");
+        let cut: Value = serde_json::from_str(&call(&mut s, "validate_package", json!({"path":"cut.vsdx"})).1).unwrap();
+        assert_eq!(cut["opens"], json!(false));
+        assert!(cut["errors"].as_u64().unwrap() >= 1);
+        let empty: Value = serde_json::from_str(&call(&mut s, "validate_package", json!({"path":"empty.vssx"})).1).unwrap();
+        assert_eq!(empty["diagnostics"][0]["rule"], "zip-empty");
+        // the file is only read
+        assert_eq!(std::fs::read(root.join("good.vsdx")).unwrap(), whole);
+        assert!(call(&mut s, "validate_package", json!({"path":"../good.vsdx"})).0, "outside the root");
+        assert!(call(&mut s, "validate_package", json!({})).0, "a path is required");
+        std::fs::remove_dir_all(&root).ok();
+    }
+
+    /// Open and Repair opens a repaired copy, leaves the file as it was, and reads only below the root.
+    #[test]
+    fn open_and_repair_opens_a_repaired_copy_and_leaves_the_file_alone() {
+        let root = std::env::temp_dir().join(format!("lcmcp-repair-{}", std::process::id()));
+        std::fs::create_dir_all(&root).unwrap();
+        let mut s = Server::new(root.clone());
+        assert!(!call(&mut s, "save", json!({"path":"good.vsdx"})).0);
+        // the same drawing without its [Content_Types].xml (a package Visio refuses)
+        let package = layoutcraft_vsdx::Package::from_bytes(&std::fs::read(root.join("good.vsdx")).unwrap()).unwrap();
+        let broken = layoutcraft_vsdx::writer::write_package_edit(&package, Default::default(), &["[Content_Types].xml".to_string()]).unwrap();
+        std::fs::write(root.join("broken.vsdx"), &broken).unwrap();
+        assert!(!call(&mut s, "new_drawing", json!({})).0);
+
+        let (err, text) = call(&mut s, "open_and_repair", json!({"path":"broken.vsdx"}));
+        assert!(!err, "{text}");
+        let report: Value = serde_json::from_str(&text).unwrap();
+        assert_eq!(report["fixed"][0]["rule"], "repair-content-types-rebuilt");
+        assert_eq!(report["remaining"]["errors"], json!(0));
+        assert!(!call(&mut s, "list_pages", json!({})).0);
+        assert_eq!(std::fs::read(root.join("broken.vsdx")).unwrap(), broken, "the file is not changed");
+        assert!(call(&mut s, "open_and_repair", json!({"path":"../broken.vsdx"})).0, "outside the root");
+        std::fs::write(root.join("junk.vsdx"), b"junk").unwrap();
+        let (err, text) = call(&mut s, "open_and_repair", json!({"path":"junk.vsdx"}));
+        assert!(err && text.contains("cannot be repaired"), "{text}");
+        std::fs::remove_dir_all(&root).ok();
     }
 }

@@ -1,8 +1,8 @@
 [package]
 name = "layoutcraft-mcp"
-version = "0.1.0"
+version = "0.1.5"
 edition = "2021"
-description = "The LayoutCraft MCP server (Model Context Protocol over stdio) on the native engine (49 tools, one JSON-RPC message per line)"
+description = "The LayoutCraft MCP server (Model Context Protocol over stdio) on the native engine (51 tools, one JSON-RPC message per line)"
 license = "MIT OR Apache-2.0"
 publish = false
 
@@ -19,3 +19,6 @@ craft-atomic = { path = "../vendor/craft-atomic" } # MIT OR Apache-2.0: crash-sa
 layoutcraft-engine = { path = "../layoutcraft-engine" }
 serde_json = { version = "1", features = ["float_roundtrip", "preserve_order"] }
 serde = "1"
+
+[dev-dependencies]
+layoutcraft-vsdx = { path = "../layoutcraft-vsdx" } # a damaged package for the Open and Repair test

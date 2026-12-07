@@ -172,6 +172,8 @@ struct Converter {
     clips: usize,
     path: Option<String>,
     path_open: bool,
+    /// Set by an EMF+ GetDC record: the page transform alone, until the GDI records that follow state their own world transform.
+    getdc_page: Option<Xf>,
 }
 
 impl Converter {
@@ -359,6 +361,37 @@ impl Converter {
             c(cx - rx * K, cy + ry, cx - rx, cy + ry * K, w),
             c(cx - rx, cy - ry * K, cx - rx * K, cy - ry, n),
         )
+    }
+
+    /// The elliptical arc of EMR_ARC / CHORD / PIE: from the ray through `start` to the ray through `end`, counter-clockwise (the GDI default
+    /// arc direction), sampled in logical space so any transform applies. `kind` 45 is the open arc, 46 the chord (closed), 47 the pie (through the centre).
+    fn arc_d(&self, (l, t, r, b): (f64, f64, f64, f64), start: (f64, f64), end: (f64, f64), kind: u32) -> String {
+        let (cx, cy) = ((l + r) / 2.0, (t + b) / 2.0);
+        let (rx, ry) = ((r - l).abs() / 2.0, (b - t).abs() / 2.0);
+        if rx < 1e-9 || ry < 1e-9 {
+            return String::new();
+        }
+        let angle = |p: (f64, f64)| ((p.1 - cy) / ry).atan2((p.0 - cx) / rx);
+        let (a_start, a_end) = (angle(start), angle(end));
+        let mut sweep = (a_start - a_end).rem_euclid(2.0 * std::f64::consts::PI);
+        if sweep < 1e-9 {
+            sweep = 2.0 * std::f64::consts::PI;
+        }
+        let steps = ((sweep / (std::f64::consts::PI / 36.0)).ceil() as usize).max(1);
+        let mut d = String::new();
+        for i in 0..=steps {
+            let a = a_start - sweep * i as f64 / steps as f64;
+            let (x, y) = self.map(cx + rx * a.cos(), cy + ry * a.sin());
+            d.push_str(&format!("{}{:.2} {:.2}", if i == 0 { "M" } else { "L" }, x, y));
+        }
+        if kind == 47 {
+            let (x, y) = self.map(cx, cy);
+            d.push_str(&format!("L{x:.2} {y:.2}"));
+        }
+        if kind != 45 {
+            d.push('Z');
+        }
+        d
     }
 
     fn rect_d(&self, l: f64, t: f64, r: f64, b: f64) -> String {
@@ -615,6 +648,7 @@ pub fn emf_to_svg_at(bytes: &[u8], display_width_px: Option<f64>) -> Option<EmfS
         clips: 0,
         path: None,
         path_open: false,
+        getdc_page: None,
     };
 
     // GDI+ pictures: play the EMF+ records when we can play all of them (the GDI records of
@@ -677,6 +711,11 @@ fn process(c: &mut Converter, kind: u32, rec: &[u8]) -> Option<()> {
             restore_dc(&mut c.stack, &mut c.dc, i32_at(rec, 8)?);
         }
         35 | 36 => {
+            // The GDI records after a GetDC replay the world transform GDI+ held (a Visio picture: the digit of a numbered circle sits at the
+            // transform's translation, stated once as a ModifyWorldTransform): starting from the EMF+ world as well would apply it twice.
+            if let Some(page) = c.getdc_page.take() {
+                c.dc.world = page;
+            }
             let xf = Xf {
                 a: f32_at(rec, 8)? as f64,
                 b: f32_at(rec, 12)? as f64,
@@ -887,6 +926,15 @@ fn process(c: &mut Converter, kind: u32, rec: &[u8]) -> Option<()> {
             let d = c.ellipse_d(l, t, r, b);
             c.emit(&d, true, true);
         }
+        45 | 46 | 47 => {
+            let rect = read_rect(rec, 8)?;
+            let start = (i32_at(rec, 24)? as f64, i32_at(rec, 28)? as f64);
+            let end = (i32_at(rec, 32)? as f64, i32_at(rec, 36)? as f64);
+            let d = c.arc_d(rect, start, end, kind);
+            if !d.is_empty() {
+                c.emit(&d, kind != 45, true);
+            }
+        }
         // --- paths ---
         59 => {
             c.path = Some(String::new());
@@ -1047,7 +1095,10 @@ pub fn wmf_to_svg_at(bytes: &[u8], display_width_px: Option<f64>) -> Option<EmfS
         let t = i16_at(bytes, 8)? as f64;
         let r = i16_at(bytes, 10)? as f64;
         let b = i16_at(bytes, 12)? as f64;
-        (22usize, Some((l, t, r, b)), u16_at(bytes, 14)? as f64)
+        // Visio's stencils (the Cloud) carry two stray zero bytes between the placeable header and the metafile header
+        let header_ok = |at: usize| matches!(u16_at(bytes, at), Some(1 | 2)) && u16_at(bytes, at + 2) == Some(9);
+        let start = if !header_ok(22) && header_ok(24) { 24 } else { 22 };
+        (start, Some((l, t, r, b)), u16_at(bytes, 14)? as f64)
     } else {
         (0usize, None, 0.0)
     };
@@ -1116,6 +1167,7 @@ pub fn wmf_to_svg_at(bytes: &[u8], display_width_px: Option<f64>) -> Option<EmfS
         clips: 0,
         path: None,
         path_open: false,
+        getdc_page: None,
     };
     // Logical units -> viewBox units through the window mapping. The viewport is
     // the positive viewBox with its origin at 0,0, so a negative window extent

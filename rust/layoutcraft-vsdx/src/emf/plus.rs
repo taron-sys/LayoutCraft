@@ -62,7 +62,12 @@ pub(super) struct Plus {
     /// True after a GetDC record until the next EMF+ record: the GDI records in
     /// between are real drawing (text, bitmaps) and are played by the GDI path.
     pub gdi_live: bool,
+    /// Objects stored in several records (large images): the declared total size and the data so far, by object id.
+    pending: HashMap<u8, (usize, Vec<u8>)>,
 }
+
+/// The largest object we reassemble from continued records (a 4096 x 4096 bitmap of 32 bits per pixel is 64 MB).
+const MAX_OBJECT: usize = 64 << 20;
 
 const SUPPORTED: &[u16] = &[
     0x4001, 0x4002, 0x4003, 0x4004, 0x4008, 0x4009, 0x400A, 0x400B, 0x400C, 0x400E, 0x400F, 0x4014, 0x4015, 0x401B,
@@ -133,6 +138,7 @@ impl Plus {
             objects: HashMap::new(),
             clip: None,
             gdi_live: false,
+            pending: HashMap::new(),
         }
     }
 
@@ -415,14 +421,15 @@ fn read_region(data: &[u8]) -> Region {
 
 fn read_image(data: &[u8]) -> Option<Obj> {
     if u32_at(data, 4)? == 2 {
-        // A metafile image: an EMF (or EMF+) picture nested in the object; drawn as an SVG image.
+        // A metafile image: an EMF, EMF+ or WMF picture nested in the object; drawn as an SVG image.
         let kind = u32_at(data, 8)?;
         let size = u32_at(data, 12)? as usize;
-        if !matches!(kind, 3 | 4 | 5) {
+        // 1 and 2: a WMF (with the placeable header or without); 3, 4 and 5: an EMF or EMF+
+        if !matches!(kind, 1..=5) {
             return None;
         }
         let nested = data.get(16..16usize.checked_add(size)?)?;
-        let svg = super::emf_to_svg(nested)?;
+        let svg = super::metafile_to_svg_at(nested, None)?;
         return Some(Obj::Image { uri: format!("data:image/svg+xml;base64,{}", super::base64(svg.svg.as_bytes())), width: svg.width_px, height: svg.height_px, metafile: true });
     }
     if u32_at(data, 4)? != 1 {
@@ -498,11 +505,13 @@ pub(super) fn handle_comment(conv: &mut Converter, st: &mut Plus, rec: &[u8]) {
         let data = rec.get(at + 12..(at + 12 + data_size).min(end)).unwrap_or(&[]);
         saw_plus = true;
         st.gdi_live = false;
+        conv.getdc_page = None;
         let _ = play(conv, st, kind, flags, data);
         if kind == 0x4004 {
             // GetDC: GDI records that follow are drawn in the current EMF+ space.
             conv.dc = super::Dc::new();
             conv.dc.world = st.device_xf();
+            conv.getdc_page = Some(st.page_xf());
             conv.stack.clear();
             st.gdi_live = true;
         }
@@ -662,9 +671,27 @@ fn play(conv: &mut Converter, st: &mut Plus, kind: u16, flags: u16, data: &[u8])
         0x4008 => {
             let object_type = ((flags >> 8) & 0x7f) as u8;
             let id = (flags & 0xff) as u8;
-            // Continued objects (large images) are not reassembled.
+            // A continued object (a large image) comes in pieces: the first holds the total size, the others only data.
             if flags & 0x8000 != 0 {
-                st.objects.insert(id, Obj::Other);
+                if let Some((_, buffer)) = st.pending.get_mut(&id) {
+                    buffer.extend_from_slice(data);
+                } else {
+                    let total = u32_at(data, 0)? as usize;
+                    if total > MAX_OBJECT {
+                        st.objects.insert(id, Obj::Other);
+                        return Some(());
+                    }
+                    st.pending.insert(id, (total, data.get(4..)?.to_vec()));
+                }
+                let complete = st.pending.get(&id).is_some_and(|(total, buffer)| buffer.len() >= *total);
+                if complete {
+                    let (total, mut buffer) = st.pending.remove(&id)?;
+                    buffer.truncate(total);
+                    let obj = read_object(object_type, &buffer);
+                    st.objects.insert(id, obj);
+                } else {
+                    st.objects.insert(id, Obj::Other);
+                }
                 return Some(());
             }
             let obj = read_object(object_type, data);

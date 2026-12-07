@@ -14,9 +14,10 @@ For Windows, macOS and Linux.
 
 </div>
 
-<img width="3008" height="1948" alt="image" src="https://github.com/user-attachments/assets/92554674-1c3f-487c-a9d6-6404d8e02347" />
+<img width="2486" height="1680" alt="image" src="https://github.com/user-attachments/assets/dc388ed4-1241-4ef2-b548-d46f48f8a2ee" />
 
-*Example for stencil fidelity on LayoutCraft 0.1.0*
+
+*Example for stencil fidelity on LayoutCraft 0.1.5*
 
 > **Early preview.** LayoutCraft is young. Some drawings will not look or behave exactly as they did in the program that made
 > them, so keep a copy of important files. See [known gaps](docs/07-known-gaps.md).
@@ -35,7 +36,7 @@ For Windows, macOS and Linux.
 | Older Visio files (`.vsd`, `.vdx`) | `████████████░░░░░░░░` | 60 % |
 | Export (PDF, SVG, DXF, draw.io, Excalidraw, web page) | `█████████████████░░░` | 85 % |
 
-<sub>As of 27 November 2026 (0.1.0-rc.4 and later). The two command rows are counted from the
+<sub>As of 6 December 2026 (version 0.1.5). The two command rows are counted from the
 [comparison table](docs/43-ui-parity.md) (a command that is only partly there counts half); the other rows are the maintainers'
 estimates. What is still missing is listed under [known gaps](docs/07-known-gaps.md).</sub>
 
@@ -62,9 +63,9 @@ the newest version).
 | macOS (Apple silicon and Intel) | `macos-universal.dmg` |
 | Debian, Ubuntu | `linux-x86_64.deb` |
 | Fedora, openSUSE, RHEL | `linux-x86_64.rpm` |
-| Other Linux | `linux-x86_64.AppImage` or `linux-x86_64.tar.gz` |
+| Other Linux | `x86_64.AppImage` or `linux-x86_64.tar.gz` |
 
-For Linux on ARM, pick the matching `linux-aarch64` file.
+For Linux on ARM, pick the matching `aarch64` file.
 
 ### The first start
 

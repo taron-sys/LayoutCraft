@@ -1398,6 +1398,16 @@ impl GroupEditor {
                     }
                 }
             }
+            // A connector the file says Visio must not reroute (ConFixedCode 2, never) or reroute only when it would cross a shape (3,
+            // on crossover) keeps the shape of its stored route when its glued ends move: its ends follow and the points next to them slide
+            // (documented values; a 1.5 in move of a converted Z80 schematic left every wrap-around route as it was in Visio). Connectors with
+            // the default 0 / 6 are routed by the router as before (the private Visio route sweeps use 6).
+            let route = match stored_base_route(node) {
+                Some((stored, _, _)) if matches!(num(node, "ConFixedCode").map(|code| code.round() as i32), Some(2 | 3)) => {
+                    keep_stored_route(&stored.iter().map(|p| (p.0 + off.0, p.1 + off.1)).collect::<Vec<_>>(), begin.point, end.point).unwrap_or(route)
+                }
+                _ => route,
+            };
             // Leave connectors alone whose stored route is already this one.
             if let Some((stored, _, _)) = stored_base_route(node) {
                 if stored.len() == route.len()
@@ -3040,6 +3050,41 @@ fn without_inherited_tail(node: &ResolvedShape, mut rows: Vec<GeometryRow>) -> V
     rows
 }
 
+/// The stored right-angle route `stored` (page inches) with its two ends moved to `begin` and `end`: the points next to an end slide
+/// so that their segments stay horizontal or vertical. `None` when the route is not right-angled, has fewer than three points, or the
+/// move would turn or collapse the first or last segment (then the route is a new one and the router decides).
+fn keep_stored_route(stored: &[(f64, f64)], begin: (f64, f64), end: (f64, f64)) -> Option<Vec<(f64, f64)>> {
+    const TOL: f64 = 1e-6;
+    let n = stored.len();
+    if n < 3 || stored.windows(2).any(|w| (w[0].0 - w[1].0).abs() > TOL && (w[0].1 - w[1].1).abs() > TOL) {
+        return None;
+    }
+    let mut points = stored.to_vec();
+    points[0] = begin;
+    points[n - 1] = end;
+    for (end_index, next) in [(0, 1), (n - 1, n - 2)] {
+        // a horizontal end segment keeps the y of its end, a vertical one the x
+        if (stored[end_index].1 - stored[next].1).abs() < TOL {
+            points[next].1 = points[end_index].1;
+        } else {
+            points[next].0 = points[end_index].0;
+        }
+    }
+    // no segment may turn round or vanish, and the route stays right-angled
+    let sign = |a: f64, b: f64| if (a - b).abs() < TOL { 0 } else if a < b { -1 } else { 1 };
+    for i in 0..n - 1 {
+        let (a, b) = (stored[i], stored[i + 1]);
+        let (p, q) = (points[i], points[i + 1]);
+        if (p.0 - q.0).abs() > TOL && (p.1 - q.1).abs() > TOL {
+            return None;
+        }
+        if (i == 0 || i == n - 2) && (sign(a.0, b.0) != sign(p.0, q.0) || sign(a.1, b.1) != sign(p.1, q.1)) {
+            return None;
+        }
+    }
+    Some(points)
+}
+
 fn stored_base_route(node: &ResolvedShape) -> Option<(Vec<(f64, f64)>, (f64, f64), bool)> {
     let section = node.sections.iter().find(|s| s.name == "Geometry")?;
     let origin = (num(node, "PinX")? - num(node, "LocPinX")?, num(node, "PinY")? - num(node, "LocPinY")?);
@@ -3718,4 +3763,45 @@ pub fn ungroup_shape(package: &Package, page_index: usize, id: &str) -> Result<(
     let mut extras = BTreeMap::new();
     extras.insert(part, xml.into_bytes());
     Ok((crate::writer::write_package(package, extras)?, ids))
+}
+
+#[cfg(test)]
+mod keep_stored_route_tests {
+    use super::keep_stored_route;
+
+    /// A detour: out of the begin pin to the right, up, left over both shapes, down and into the end pin from the left.
+    fn detour() -> Vec<(f64, f64)> {
+        vec![(2.0, 1.0), (2.5, 1.0), (2.5, 4.0), (0.5, 4.0), (0.5, 2.0), (1.0, 2.0)]
+    }
+
+    #[test]
+    fn a_small_move_of_both_ends_keeps_the_detour_and_stays_right_angled() {
+        let kept = keep_stored_route(&detour(), (2.1, 1.0), (1.1, 2.0)).unwrap();
+        assert_eq!(kept.len(), detour().len());
+        assert_eq!((kept[0], kept[5]), ((2.1, 1.0), (1.1, 2.0)));
+        assert!(kept.windows(2).all(|w| (w[0].0 - w[1].0).abs() < 1e-9 || (w[0].1 - w[1].1).abs() < 1e-9));
+        // the far points did not move
+        assert_eq!((kept[2], kept[3]), ((2.5, 4.0), (0.5, 4.0)));
+    }
+
+    #[test]
+    fn an_end_that_moves_sideways_drags_the_next_point_along() {
+        let kept = keep_stored_route(&detour(), (2.0, 1.3), (1.0, 2.2)).unwrap();
+        assert_eq!((kept[1].1, kept[4].1), (1.3, 2.2));
+        assert!(kept.windows(2).all(|w| (w[0].0 - w[1].0).abs() < 1e-9 || (w[0].1 - w[1].1).abs() < 1e-9));
+    }
+
+    #[test]
+    fn a_move_that_turns_or_collapses_an_end_segment_leaves_the_route_to_the_router() {
+        // the begin pin passes its first corner: the first segment would run the other way
+        assert!(keep_stored_route(&detour(), (3.0, 1.0), (1.0, 2.0)).is_none());
+        // the end pin reaches its corner: the last segment would vanish
+        assert!(keep_stored_route(&detour(), (2.0, 1.0), (0.5, 2.0)).is_none());
+    }
+
+    #[test]
+    fn a_route_that_is_not_right_angled_or_too_short_is_not_kept() {
+        assert!(keep_stored_route(&[(0.0, 0.0), (1.0, 1.0), (2.0, 0.0)], (0.0, 0.0), (2.0, 0.0)).is_none());
+        assert!(keep_stored_route(&[(0.0, 0.0), (1.0, 0.0)], (0.0, 0.1), (1.0, 0.1)).is_none());
+    }
 }

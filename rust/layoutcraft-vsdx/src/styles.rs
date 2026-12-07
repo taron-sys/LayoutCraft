@@ -440,6 +440,8 @@ pub struct Theme {
     /// The page states no theme (no ThemeIndex cell on its sheet) although the drawing holds a theme part: Visio draws the plain connectors of such a page
     /// in their line style's own colour, not the theme's connector colour.
     pub page_without_theme: bool,
+    /// The package holds several theme parts that name different scheme numbers, so which part a page really follows is a guess (the older rule: the last part wins).
+    pub parts_ambiguous: bool,
     pub colors: BTreeMap<String, String>,
     pub slots: BTreeMap<String, String>,
     pub variations: Vec<BTreeMap<String, String>>,
@@ -1265,7 +1267,11 @@ impl Theme {
             .and_then(|value| self.quick_color(Some(value)))
             .or_else(|| self.slots.get("variant1").cloned())
             .or_else(|| self.slots.get("accent1").cloned())?;
-        let color = self.apply_fill_style(style, &ph)?;
+        // A theme whose first fill style is a literal white (the Parallel theme of the Azure sequence diagrams) still paints the quick style colour: the activation bars are green, not white.
+        let explicit_matrix = matrix.is_some_and(|value| (1.0..=6.0).contains(&value.round()));
+        let variation_color = color.is_some_and(|value| (100.0..=106.0).contains(&value.round()));
+        let literal_white = explicit_matrix && variation_color && !self.parts_ambiguous && style.gradient.is_none() && color.is_some() && normalize_hex(&style.color).is_some_and(|hex| hex.eq_ignore_ascii_case("#ffffff"));
+        let color = if literal_white { ph.clone() } else { self.apply_fill_style(style, &ph)? };
         let gradient = style
             .gradient
             .as_ref()
@@ -1502,6 +1508,7 @@ fn office_theme_with_colors(colors: BTreeMap<String, String>) -> Theme {
     Theme {
         legacy_shadow_offset: None,
         page_without_theme: false,
+        parts_ambiguous: false,
         colors,
         slots,
         variations,
@@ -2091,5 +2098,32 @@ mod hsl_tests {
         assert_eq!(hsl_modify("#336699", 1.0, 0.0, 0.0, 0.0), "#000000");
         // a grey stays grey under satMod; satOff gives it colour only through its hue, which a grey has none of (0 = red)
         assert_eq!(hsl_modify("#808080", 5.0, 1.0, 0.0, 0.0), "#808080");
+    }
+}
+
+#[cfg(test)]
+mod quick_fill_tests {
+    use super::*;
+
+    /// The Parallel theme of the Azure sequence diagrams lists a literal white as its first fill style. A shape with a quick fill colour and matrix 1
+    /// (the activation bars) is painted in that colour by Visio, not white.
+    #[test]
+    fn a_literal_white_first_fill_style_does_not_hide_the_quick_fill_colour() {
+        let mut theme = office_theme();
+        theme.present = true;
+        theme.slots.insert("variant3".to_string(), "#73ae42".to_string());
+        theme.fill_styles = vec![ThemeStyle { color: "#FFFFFF".to_string(), ..ThemeStyle::default() }];
+        let paint = theme.quick_fill_paint(Some(1.0), Some(102.0)).expect("a fill");
+        assert_eq!(paint.color, "#73ae42");
+        // a variation matrix (100-103) is not overridden (the subprocess box of Size & Position is white in Visio)
+        assert_ne!(theme.quick_fill_paint(Some(101.0), Some(102.0)).map(|paint| paint.color).as_deref(), Some("#73ae42"));
+        // several theme parts that disagree: which part the page follows is a guess, so the white stays
+        theme.parts_ambiguous = true;
+        assert_eq!(theme.quick_fill_paint(Some(1.0), Some(102.0)).map(|paint| paint.color).as_deref(), Some("#ffffff"));
+        theme.parts_ambiguous = false;
+        // a colour index below 100 (a plain theme colour, as in the quickstyle-matrices fixture) keeps the style's white: Visio-measured
+        assert_eq!(theme.quick_fill_paint(Some(1.0), Some(2.0)).map(|paint| paint.color).as_deref(), Some("#ffffff"));
+        // no quick fill colour of its own: the theme's white stays
+        assert_eq!(theme.quick_fill_paint(Some(1.0), None).map(|paint| paint.color).as_deref(), Some("#ffffff"));
     }
 }

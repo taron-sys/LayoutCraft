@@ -208,6 +208,7 @@ pub fn import_document_with(
         };
         theme.legacy_shadow_offset = page.shadow_offset;
         theme.page_without_theme = page.theme_index.is_none() && theme.present;
+        theme.parts_ambiguous = !uniform_parts && theme_parts.len() > 1;
         let stated = page.height.or_else(|| page_height_inches(package, &page.part).ok());
         without_height.push(stated.is_none().then(|| page.name.clone()));
         let page_height = stated.unwrap_or(ASSUMED_PAGE_HEIGHT);
@@ -2017,19 +2018,17 @@ fn paragraph_has_content(paragraph: &ParagraphAccum) -> bool {
     })
 }
 
+/// A line break ends the paragraph even when it is empty: Visio gives an empty line its height, so text after empty lines at the
+/// start or in the middle of a block sits that many lines lower (#108).
 fn start_paragraph(paragraphs: &mut Vec<ParagraphAccum>, current: &mut ParagraphAccum, pp: &str) {
-    if paragraph_has_content(current) {
-        let finished = std::mem::replace(
-            current,
-            ParagraphAccum {
-                pp: pp.to_string(),
-                runs: Vec::new(),
-            },
-        );
-        paragraphs.push(finished);
-    } else {
-        current.pp = pp.to_string();
-    }
+    let finished = std::mem::replace(
+        current,
+        ParagraphAccum {
+            pp: pp.to_string(),
+            runs: Vec::new(),
+        },
+    );
+    paragraphs.push(finished);
 }
 
 fn section_row<'a>(sections: &'a [Section], name: &str, ix: &str) -> Option<&'a crate::SectionRow> {
@@ -2586,10 +2585,12 @@ fn rich_text(
             }
         }
     }
-    if paragraph_has_content(&current) {
-        paragraphs.push(current);
+    paragraphs.push(current);
+    // the last line break of a text adds no line, every one before it does (#108; the label does the same)
+    if paragraphs.last().is_some_and(|paragraph| !paragraph_has_content(paragraph)) {
+        paragraphs.pop();
     }
-    if paragraphs.is_empty() {
+    if !paragraphs.iter().any(paragraph_has_content) {
         return None;
     }
 
@@ -3314,7 +3315,7 @@ fn convert_connector(
     let end_target = ends.and_then(|e| e.end.as_deref());
     let mut from = endpoint(node, parent, page_height, true, begin_target, ends.and_then(|e| e.begin_site), targets);
     let mut to = endpoint(node, parent, page_height, false, end_target, ends.and_then(|e| e.end_site), targets);
-    let (waypoints, hops) = connector_waypoints(node, parent, page_height);
+    let (waypoints, hops) = connector_waypoints(node, parent, page_height, cell_num(node, "ConLineRouteExt") == Some(2.0));
     let route_style = cell_num(node, "ShapeRouteStyle").map(|v| v as u32);
     // A path stored with no bend whose ends are clearly not at BeginX/EndX: Visio draws the stored path.
     let mut stored_path = false;
@@ -3338,7 +3339,9 @@ fn convert_connector(
     }
     // A connector that is a group (UML "Dynamic connector") draws the lines of its members, whatever its route style: straight through its bends.
     let group_line = node.shape_type.as_deref() == Some("Group");
-    let route = if stored_path || group_line || matches!(route_style, Some(2 | 7 | 8)) {
+    // a connector Visio draws curved (ConLineRouteExt 2) carries its curve in its geometry: that path is drawn, not a route of ours
+    let stored_curve = cell_num(node, "ConLineRouteExt") == Some(2.0) && hops.iter().any(|hop| !hop.gap && hop.via.len() > 2);
+    let route = if stored_path || group_line || stored_curve || matches!(route_style, Some(2 | 7 | 8)) {
         "straight"
     } else {
         "elbow"
@@ -3598,6 +3601,7 @@ fn connector_waypoints(
     node: &ResolvedShape,
     parent: &Transform,
     page_height: f64,
+    curved: bool,
 ) -> (Vec<Value>, Vec<layoutcraft_model::ConnectorHop>) {
     let pin_x = cell_num(node, "PinX").unwrap_or(0.0);
     let pin_y = cell_num(node, "PinY").unwrap_or(0.0);
@@ -3649,6 +3653,18 @@ fn connector_waypoints(
                             gap: false,
                         });
                     }
+                } else if kind == "NURBSTo" {
+                    // the curve of a connector Visio draws curved: its points replace the straight stretch
+                    if let Some(samples) = crate::geometry::nurbs_row_points(row, (px_in, py_in), w_in, h_in) {
+                        let via = samples[1..samples.len() - 1]
+                            .iter()
+                            .map(|&(sx, sy)| {
+                                let p = to_page(sx, sy);
+                                [p.0, p.1]
+                            })
+                            .collect();
+                        hops.push(layoutcraft_model::ConnectorHop { from: [from.0, from.1], to: [here.0, here.1], via, apex: None, gap: false });
+                    }
                 } else if kind == "PolylineTo" {
                     let formula = row.cells.get("A").and_then(|c| c.formula.clone().or_else(|| c.value.clone())).unwrap_or_default();
                     if let Some(inner) = formula.trim().strip_prefix("POLYLINE(").and_then(|rest| rest.strip_suffix(')')) {
@@ -3687,6 +3703,11 @@ fn connector_waypoints(
                     .collect(),
                 hops,
             );
+        }
+        // a connector that is one stored curve has no bends, only the curve
+        let curves: Vec<_> = hops.into_iter().filter(|hop| !hop.gap && hop.via.len() > 2).collect();
+        if curved && !curves.is_empty() {
+            return (Vec::new(), curves);
         }
     }
     (Vec::new(), Vec::new())
