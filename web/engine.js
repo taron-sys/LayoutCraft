@@ -261,6 +261,14 @@ export async function loadEngine(source) {
       x.vl_dealloc(ptr, data.length);
       return text(status);
     },
+    /** What an SVG file's bytes can become: {notes, lost (null: no editable shapes), why}. */
+    svgChoice(bytes) {
+      const ptr = x.vl_alloc(bytes.length);
+      new Uint8Array(x.memory.buffer, ptr, bytes.length).set(bytes);
+      const status = x.vl_svg_choice(ptr, bytes.length);
+      x.vl_dealloc(ptr, bytes.length);
+      return JSON.parse(text(status));
+    },
     /** What the draw.io (excalidraw false) or Excalidraw export turns into pictures; '' when nothing does. */
     exportNotice: (excalidraw, page) => text(x.vl_export_notice(excalidraw ? 1 : 0, page)),
     /** What was left out of the last SVG picture inserted; '' when it came in whole. */

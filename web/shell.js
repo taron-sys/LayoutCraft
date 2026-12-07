@@ -1989,7 +1989,7 @@ async function pictureSize(bytes, type) {
   } finally { URL.revokeObjectURL(url); }
 }
 /** Insert the picture `file` on the current page, its centre at `at` ([x, y] inches, y up; the middle of the page when not given), at its own size (see above). One undo step; the picture is selected. */
-async function insertPictureFile(file, at = null) {
+async function insertPictureFile(file, at = null, shapes = false) {
   try {
     say();
     const bytes = new Uint8Array(await file.arrayBuffer());
@@ -2002,16 +2002,71 @@ async function insertPictureFile(file, at = null) {
     w *= k; h *= k;
     let cx = at ? at[0] : size.w / 2, cy = at ? at[1] : size.h / 2;
     cx = Math.max(w / 2, Math.min(size.w - w / 2, cx)); cy = Math.max(h / 2, Math.min(size.h - h / 2, cy)); // a picture dropped near the edge stays on the page
-    const id = engine.insertPicture(page, bytes, cx - w / 2, cy - h / 2, cx + w / 2, cy + h / 2);
+    const id = (shapes ? engine.insertSvgShapes : engine.insertPicture).call(engine, page, bytes, cx - w / 2, cy - h / 2, cx + w / 2, cy + h / 2);
     selection = [id];
     render();
     say(`Inserted ${file.name || 'the picture'}. ${engine.pictureNotice()}`.trim());
   } catch (error) { say(error.message); }
 }
+// SVG files become pictures or editable shapes. Dropping and pasting use a remembered answer; Picture... always asks.
+const SVG_ANSWER = 'layoutcraft.svgImport';
+function askSvg(files, bytes, choice, known) {
+  return new Promise((resolve) => {
+    const url = URL.createObjectURL(new Blob([bytes], { type: 'image/svg+xml' }));
+    const name = files[0].name || 'the picture';
+    $('svgName').textContent = files.length > 1 ? `${files.length} files; the preview shows ${name}.` : name;
+    $('svgPreview').src = url;
+    $('svgPreview').alt = `Preview of ${name}`;
+    $('svgAsShapes').disabled = !choice.lost;
+    const shapes = known === 'shapes' && !!choice.lost;
+    $('svgAsShapes').checked = shapes;
+    $('svgAsPicture').checked = !shapes;
+    $('svgRemember').checked = !!known;
+    const notes = () => {
+      const lost = $('svgAsShapes').checked ? choice.lost : choice.lost ? [] : [choice.why];
+      $('svgNotes').textContent = [...choice.notes, ...lost].map((n) => `Note: ${n}`).join(' ');
+    };
+    $('svgAsShapes').onchange = $('svgAsPicture').onchange = notes;
+    notes();
+    let answer = null;
+    $('svgInsert').onclick = () => {
+      answer = $('svgAsShapes').checked ? 'shapes' : 'picture';
+      if ($('svgRemember').checked) localStorage.setItem(SVG_ANSWER, answer); else localStorage.removeItem(SVG_ANSWER);
+      $('svgDialog').close();
+    };
+    $('svgCancel').onclick = () => $('svgDialog').close();
+    $('svgDialog').onclose = () => { URL.revokeObjectURL(url); resolve(answer); };
+    $('svgDialog').showModal();
+    $(shapes ? 'svgAsShapes' : 'svgAsPicture').focus();
+  });
+}
+/** Insert picture files at `at`, several a little apart; SVG files after the question (asked even with a remembered answer when `ask`). */
+async function insertPictureFiles(files, at = null, ask = false) {
+  try {
+    const svgs = files.filter((f) => f.type === 'image/svg+xml');
+    if (!svgEl()) {
+      if (!svgs.length) return;
+      engine.newDrawing({ width: 11, height: 8.5, metric: false, name: 'Page-1' });
+      page = 0; selection = []; selected = null;
+      loadMasters(); useBuiltinStencil(true); render(); fit();
+    }
+    let answer = 'picture';
+    if (svgs.length) {
+      const bytes = new Uint8Array(await svgs[0].arrayBuffer());
+      const choice = engine.svgChoice(bytes);
+      const known = localStorage.getItem(SVG_ANSWER);
+      answer = !ask && known && (known === 'picture' || choice.lost) ? known : await askSvg(svgs, bytes, choice, known);
+      if (!answer) return;
+    }
+    for (const [n, file] of files.entries()) {
+      await insertPictureFile(file, at ? [at[0] + n * 0.3, at[1] - n * 0.3] : null, answer === 'shapes' && file.type === 'image/svg+xml');
+    }
+  } catch (error) { say(error.message); }
+}
 $('pictureFile').onchange = () => {
   const file = $('pictureFile').files[0];
   $('pictureFile').value = '';
-  if (file) insertPictureFile(file);
+  if (file) insertPictureFiles([file], null, true);
 };
 // drag and drop of picture files onto the page (step 340): the picture's centre goes where it is dropped; other files are left to the browser
 const DRAWING_FILE = /\.(vsdx|vssx|vstx|vsd|vss|vst|vdx|vsx|vtx|excalidraw|drawio)$/i;
@@ -2024,9 +2079,8 @@ $('stage').addEventListener('drop', (event) => {
   if (!all.length) return;
   event.preventDefault();
   const pictures = all.filter((f) => PICTURE_TYPES.test(f.type));
-  if (pictures.length && svgEl()) {
-    const [x, y] = fromClient(event.clientX, event.clientY);
-    pictures.forEach((file, n) => insertPictureFile(file, [x + n * 0.3, y - n * 0.3])); // several files fan out a little
+  if (pictures.length && (svgEl() || pictures.some((f) => f.type === 'image/svg+xml'))) {
+    insertPictureFiles(pictures, svgEl() ? fromClient(event.clientX, event.clientY) : null); // several files fan out a little
     return;
   }
   // a drawing file (step 341) is opened like File > Open does it (the first one when several are dropped)
@@ -2046,7 +2100,7 @@ document.addEventListener('paste', (event) => {
   const file = [...(event.clipboardData?.files || [])].find((f) => PICTURE_TYPES.test(f.type));
   if (!file) return;
   event.preventDefault();
-  insertPictureFile(file);
+  insertPictureFiles([file]);
 });
 $('insertHyperlink').onclick = () => run(() => {
   if (selection.length !== 1) { say('Select one shape to give it a hyperlink.'); return; }

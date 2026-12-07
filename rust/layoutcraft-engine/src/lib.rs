@@ -54,6 +54,16 @@ impl Direction {
     }
 }
 
+/// What an SVG file can become (`Engine::svg_choice`).
+pub struct SvgChoice {
+    /// The picture, drawn as PNG, for a preview.
+    pub png: Vec<u8>,
+    /// What neither form can keep.
+    pub notes: Vec<String>,
+    /// For editable shapes: what they cannot keep, or why the file cannot become shapes.
+    pub shapes: Result<Vec<String>, String>,
+}
+
 /// The open drawing and everything an edit session keeps next to it. The fields are public while the wasm crate
 /// still holds functions that have not moved into methods yet (they go away as the methods arrive).
 #[derive(Default)]
@@ -348,6 +358,29 @@ impl Engine {
         } else {
             layoutcraft_vsdx::draw::picture_size(data).ok_or("the file is not a PNG, JPEG, GIF, BMP or SVG picture that can be read")?
         };
+        let [x0, y0, x1, y1] = self.placed_box(page, width, height, x, y)?;
+        self.insert_picture(page, data, x0, y0, x1, y1)
+    }
+
+    /// `insert_svg_shapes` at the file's own size, centred on (`x`, `y`), as `place_picture` does for the picture.
+    pub fn place_svg_shapes(&mut self, page: usize, data: &[u8], x: f64, y: f64) -> Result<String, String> {
+        let picture = layoutcraft_render::svgfile::load(data)?;
+        let [x0, y0, x1, y1] = self.placed_box(page, picture.width.ceil() as u32, picture.height.ceil() as u32, x, y)?;
+        self.insert_svg_shapes(page, data, x0, y0, x1, y1)
+    }
+
+    /// What an SVG file can become, for the question asked before it is brought in. `Err`: it cannot be brought in at all.
+    pub fn svg_choice(&self, data: &[u8]) -> Result<SvgChoice, String> {
+        if !layoutcraft_render::svgfile::is_svg(data) {
+            return Err("the file is not an SVG picture".to_string());
+        }
+        let picture = layoutcraft_render::svgfile::load(data)?;
+        let shapes = layoutcraft_render::svgart::art(&picture.svg).map(|art| art.notes);
+        Ok(SvgChoice { png: picture.png, notes: picture.notes, shapes })
+    }
+
+    /// The box of a picture of `width` x `height` pixels centred on (`x`, `y`).
+    fn placed_box(&self, page: usize, width: u32, height: u32, x: f64, y: f64) -> Result<[f64; 4], String> {
         let package = self.package_ref()?;
         let pages = package.pages().map_err(|e| e.to_string())?;
         let size = pages.get(page).ok_or("no such page")?;
@@ -357,7 +390,7 @@ impl Engine {
         let scale = (page_width * 0.8 / w).min(page_height * 0.8 / h).min(1.0);
         // a tiny picture is still large enough to pick up
         let (w, h) = ((w * scale).max(0.1), (h * scale).max(0.1));
-        self.insert_picture(page, data, x - w / 2.0, y - h / 2.0, x + w / 2.0, y + h / 2.0)
+        Ok([x - w / 2.0, y - h / 2.0, x + w / 2.0, y + h / 2.0])
     }
 
     /// An SVG file as editable shapes in the box (x0,y0)-(x1,y1): one shape for each path, grouped when there are several.

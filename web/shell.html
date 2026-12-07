@@ -312,6 +312,16 @@
  <menu><button id="exClose">Cancel</button><button id="exGo">Export</button></menu>
 </dialog>
 <div id="printSheet" aria-hidden="true"></div>
+<dialog id="svgDialog" aria-label="Insert SVG">
+ <b>Insert SVG</b>
+ <p id="svgName"></p>
+ <img id="svgPreview" style="max-width:320px;max-height:220px;display:block" alt="">
+ <label><input type="radio" name="svgAs" id="svgAsPicture" value="picture"> Picture (looks exactly as the file)</label>
+ <label><input type="radio" name="svgAs" id="svgAsShapes" value="shapes"> Editable shapes (colours and outlines can be changed)</label>
+ <div id="svgNotes" role="status"></div>
+ <label><input type="checkbox" id="svgRemember"> Remember my choice for dropped files</label>
+ <menu><button id="svgCancel">Cancel</button><button id="svgInsert">Insert</button></menu>
+</dialog>
 <dialog id="findDialog" aria-label="Find and replace">
  <form method="dialog">
   <label>Find <input id="findText" type="text" autocomplete="off"></label>
