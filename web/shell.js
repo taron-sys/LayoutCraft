@@ -1969,14 +1969,31 @@ $('borderRemove').onclick = () => run(() => {
 });
 // Insert > Picture (step 323): a PNG, JPEG, GIF or BMP file becomes a picture shape in the middle of the page, at its own size (a tiny one is enlarged to one inch, a big one reduced to half the page), selected; one undo step
 $('insertPicture').onclick = () => $('pictureFile').click();
-const PICTURE_TYPES = /^image\/(png|jpe?g|gif|bmp)$/i;
+const PICTURE_TYPES = /^image\/(png|jpe?g|gif|bmp|svg\+xml)$/i;
+// the size of a picture in pixels; createImageBitmap does not read SVG, an <img> does (and loads nothing from outside it)
+async function pictureSize(bytes, type) {
+  const blob = new Blob([bytes], { type });
+  if (type !== 'image/svg+xml') {
+    const bmp = await createImageBitmap(blob);
+    const size = [bmp.width, bmp.height];
+    if (bmp.close) bmp.close();
+    return size;
+  }
+  const url = URL.createObjectURL(blob);
+  try {
+    const img = new Image();
+    img.src = url;
+    await img.decode();
+    return [img.naturalWidth, img.naturalHeight];
+  } finally { URL.revokeObjectURL(url); }
+}
 /** Insert the picture `file` on the current page, its centre at `at` ([x, y] inches, y up; the middle of the page when not given), at its own size (see above). One undo step; the picture is selected. */
 async function insertPictureFile(file, at = null) {
   try {
     say();
     const bytes = new Uint8Array(await file.arrayBuffer());
     let w = 2, h = 2;
-    try { const bmp = await createImageBitmap(new Blob([bytes], { type: file.type })); w = bmp.width / 96; h = bmp.height / 96; if (bmp.close) bmp.close(); } catch { /* the engine still checks the bytes */ }
+    try { const [pw, ph] = await pictureSize(bytes, file.type); if (pw && ph) { w = pw / 96; h = ph / 96; } } catch { /* the engine still checks the bytes */ }
     const size = engine.pageSize(page);
     const grow = Math.max(1, 1 / Math.max(w, h)); // a tiny picture (a 1 x 1 pixel PNG is 0.01 in) gets a longer side of one inch
     w *= grow; h *= grow;
@@ -1987,7 +2004,7 @@ async function insertPictureFile(file, at = null) {
     const id = engine.insertPicture(page, bytes, cx - w / 2, cy - h / 2, cx + w / 2, cy + h / 2);
     selection = [id];
     render();
-    say(`Inserted ${file.name || 'the picture'}`);
+    say(`Inserted ${file.name || 'the picture'}. ${engine.pictureNotice()}`.trim());
   } catch (error) { say(error.message); }
 }
 $('pictureFile').onchange = () => {

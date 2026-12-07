@@ -600,7 +600,11 @@ impl Server {
                 let p = self.page(a)?;
                 let bytes = std::fs::read(self.inside(a.get("path"))?).map_err(|e| e.to_string())?;
                 let id = self.engine.insert_picture(p, &bytes, num(a, "x0")?, num(a, "y0")?, num(a, "x1")?, num(a, "y1")?)?;
-                Ok(pretty(&json!({ "id": id })))
+                let mut answer = json!({ "id": id });
+                if let Some(notice) = self.engine.take_picture_notice() {
+                    answer["notes"] = json!(notice);
+                }
+                Ok(pretty(&answer))
             }
             "check_diagram" => {
                 let all = a.get("allPages").is_some_and(truthy);

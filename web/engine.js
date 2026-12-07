@@ -252,7 +252,9 @@ export async function loadEngine(source) {
      * second). Returns the new shape's id. One undo step.
      */
     drawShape: (page, kind, x0, y0, x1, y1) => text(x.vl_draw(page, kind, x0, y0, x1, y1)),
-    /** Insert a picture (PNG, JPEG, GIF or BMP bytes) in the box (x0, y0)-(x1, y1) of page `page` (inches, y up); returns the new shape's id. One undo step. */
+    /** What was left out of the last SVG picture inserted; '' when it came in whole. */
+    pictureNotice: () => text(x.vl_picture_notice()),
+    /** Insert a picture (PNG, JPEG, GIF, BMP or SVG bytes) in the box (x0, y0)-(x1, y1) of page `page` (inches, y up); returns the new shape's id. One undo step. */
     insertPicture(page, bytes, x0, y0, x1, y1) {
       const data = bytes instanceof Uint8Array ? bytes : new Uint8Array(bytes);
       const ptr = x.vl_alloc(data.length);

@@ -1985,6 +1985,7 @@ dependencies = [
  "layoutcraft-model",
  "layoutcraft-vsdx",
  "resvg",
+ "roxmltree 0.21.2",
  "serde_json",
  "ttf-parser",
 ]

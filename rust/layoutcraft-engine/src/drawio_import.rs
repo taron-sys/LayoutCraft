@@ -584,10 +584,33 @@ fn style_json(m: &Map<String, Value>) -> String {
     Value::Object(m.clone()).to_string()
 }
 
+fn percent_decode(text: &str) -> Option<Vec<u8>> {
+    let mut out = Vec::with_capacity(text.len());
+    let mut bytes = text.bytes();
+    while let Some(byte) = bytes.next() {
+        if byte == b'%' {
+            let hex = [bytes.next()?, bytes.next()?];
+            out.push(u8::from_str_radix(std::str::from_utf8(&hex).ok()?, 16).ok()?);
+        } else {
+            out.push(byte);
+        }
+    }
+    Some(out)
+}
+
 fn picture_of(spec: Option<&str>, skip: &mut dyn FnMut(&str)) -> Option<Vec<u8>> {
     let spec = spec.filter(|s| !s.is_empty())?;
     // /^data:image\/(png|jpe?g|gif|bmp),(.+)$/is
     let lower = spec.to_ascii_lowercase();
+    // an SVG is written as base64, with or without saying so, or as percent encoded text
+    if lower.starts_with("data:image/svg+xml") {
+        let data = spec.split_once(',').map_or("", |(_, data)| data);
+        let bytes = if data.starts_with('<') || data.starts_with('%') { percent_decode(data) } else { atob(data) };
+        if bytes.is_none() {
+            skip("image that cannot be read");
+        }
+        return bytes;
+    }
     let ok = lower.strip_prefix("data:image/").and_then(|r| ["png", "jpeg", "jpg", "gif", "bmp"].iter().find(|k| r.starts_with(*k) && r[k.len()..].starts_with(',')).map(|k| k.len()));
     let Some(kind_len) = ok else {
         skip(if lower.starts_with("http:") || lower.starts_with("https:") { "image from a web address" } else { "image of an unsupported kind" });

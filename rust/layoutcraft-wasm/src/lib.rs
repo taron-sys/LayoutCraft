@@ -130,6 +130,14 @@ pub unsafe extern "C" fn vl_insert_picture(page: i32, ptr: *const u8, len: usize
     }
 }
 
+/// What was left out of the last SVG picture that was inserted (`Engine::take_picture_notice`); empty when nothing was.
+#[no_mangle]
+pub extern "C" fn vl_picture_notice() -> i32 {
+    let notice = STATE.with(|state| state.borrow_mut().engine.take_picture_notice());
+    set_out(notice.unwrap_or_default());
+    0
+}
+
 /// Draw a smooth curve (Visio's spline) through the page points "x,y;x,y;..." (4 to 200, inches, y up) on `page`, ONE undo step. The new shape's ID is in the output buffer.
 ///
 /// # Safety

@@ -58,6 +58,8 @@ impl Direction {
 #[derive(Default)]
 pub struct Engine {
     pub document: Option<Document>,
+    /// See `take_picture_notice`.
+    picture_notice: Option<String>,
     /// What the last import numbered (media), so that an edit re-imports only the pages it changed.
     pub import_state: Option<layoutcraft_vsdx::ImportState>,
     pub package: Option<Package>,
@@ -339,7 +341,12 @@ impl Engine {
     /// Put a picture file on `page` at its own size (96 pixels to the inch, smaller if the page needs it), centred on
     /// (`x`, `y`) in page inches (y up). ONE undo step; returns the new shape's ID.
     pub fn place_picture(&mut self, page: usize, data: &[u8], x: f64, y: f64) -> Result<String, String> {
-        let (width, height) = layoutcraft_vsdx::draw::picture_size(data).ok_or("the file is not a PNG, JPEG, GIF or BMP picture that can be read")?;
+        let (width, height) = if layoutcraft_render::svgfile::is_svg(data) {
+            let picture = layoutcraft_render::svgfile::load(data)?;
+            (picture.width.ceil() as u32, picture.height.ceil() as u32)
+        } else {
+            layoutcraft_vsdx::draw::picture_size(data).ok_or("the file is not a PNG, JPEG, GIF, BMP or SVG picture that can be read")?
+        };
         let package = self.package_ref()?;
         let pages = package.pages().map_err(|e| e.to_string())?;
         let size = pages.get(page).ok_or("no such page")?;
@@ -352,10 +359,22 @@ impl Engine {
         self.insert_picture(page, data, x - w / 2.0, y - h / 2.0, x + w / 2.0, y + h / 2.0)
     }
 
-    /// Insert a picture (PNG, JPEG, GIF or BMP bytes) in the box (x0,y0)-(x1,y1).
+    /// What had to be left out of the last SVG picture that was inserted, once; `None` when it came in whole.
+    pub fn take_picture_notice(&mut self) -> Option<String> {
+        self.picture_notice.take()
+    }
+
+    /// Insert a picture (PNG, JPEG, GIF, BMP or SVG bytes) in the box (x0,y0)-(x1,y1). An SVG is cleaned first (nothing outside
+    /// the file is loaded), kept as SVG and also drawn as PNG for other programs; see `take_picture_notice`.
     pub fn insert_picture(&mut self, page: usize, data: &[u8], x0: f64, y0: f64, x1: f64, y1: f64) -> Result<String, String> {
+        let svg = layoutcraft_render::svgfile::is_svg(data).then(|| layoutcraft_render::svgfile::load(data)).transpose()?;
         let package = self.package_ref()?;
-        let (bytes, id) = layoutcraft_vsdx::draw::insert_picture(package, page, data, x0, y0, x1, y1).map_err(|e| e.to_string())?;
+        let (bytes, id) = match &svg {
+            Some(picture) => layoutcraft_vsdx::draw::insert_svg_picture(package, page, &picture.png, &picture.svg, x0, y0, x1, y1),
+            None => layoutcraft_vsdx::draw::insert_picture(package, page, data, x0, y0, x1, y1),
+        }
+        .map_err(|e| e.to_string())?;
+        self.picture_notice = svg.filter(|picture| !picture.notes.is_empty()).map(|picture| picture.notes.join(" "));
         self.commit(bytes)?;
         Ok(id)
     }

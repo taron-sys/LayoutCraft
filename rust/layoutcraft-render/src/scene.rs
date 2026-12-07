@@ -197,6 +197,8 @@ fn scene_gradient(value: &Value) -> Option<SceneGradient> {
 #[derive(Debug, Clone)]
 pub struct SceneImage {
     pub data_uri: Option<String>,
+    /// A bitmap shape's picture follows the crop cells even when it is drawn from SVG.
+    pub bitmap: bool,
     pub name: String,
     pub unsupported: bool,
     pub brightness: f64,
@@ -1029,6 +1031,7 @@ fn scene_image(
         });
     SceneImage {
         data_uri,
+        bitmap: image.foreign_type.as_deref() == Some("Bitmap"),
         name: image.name.clone().unwrap_or_default(),
         unsupported: image.unsupported,
         brightness: image.brightness,

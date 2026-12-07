@@ -5709,7 +5709,7 @@ mod file_dialog {
     }
 
     pub fn open_picture() -> Option<PathBuf> {
-        run_ext(false, "Insert picture", None, "Pictures", "png;*.jpg;*.jpeg;*.gif;*.bmp")
+        run_ext(false, "Insert picture", None, "Pictures", "png;*.jpg;*.jpeg;*.gif;*.bmp;*.svg")
     }
 
     pub fn save_csv(default_name: &str) -> Option<PathBuf> {
@@ -5764,7 +5764,7 @@ mod file_dialog {
             .pick_file()
     }
     pub fn open_picture() -> Option<PathBuf> {
-        FileDialog::new().set_title("Insert picture").add_filter("Pictures", &["png", "jpg", "jpeg", "gif", "bmp"]).pick_file()
+        FileDialog::new().set_title("Insert picture").add_filter("Pictures", &["png", "jpg", "jpeg", "gif", "bmp", "svg"]).pick_file()
     }
 }
 
@@ -9546,7 +9546,7 @@ impl LayoutCraftApp {
     /// Put the picture file `path` on the shown page, at the pointer when it is over the page and else in its middle.
     /// `false`: `path` is not named as a picture, or no drawing is open.
     fn drop_picture(&mut self, ctx: &egui::Context, path: &Path) -> bool {
-        let picture = path.extension().and_then(|extension| extension.to_str()).is_some_and(|extension| ["png", "jpg", "jpeg", "gif", "bmp"].iter().any(|known| extension.eq_ignore_ascii_case(known)));
+        let picture = path.extension().and_then(|extension| extension.to_str()).is_some_and(|extension| ["png", "jpg", "jpeg", "gif", "bmp", "svg"].iter().any(|known| extension.eq_ignore_ascii_case(known)));
         if !picture || self.texture.is_none() || self.file_page_open() {
             return false;
         }
@@ -9560,6 +9560,9 @@ impl LayoutCraftApp {
             Ok(id) => {
                 self.extra_selected.clear();
                 self.finish_edit(ctx, Ok(()), "Put the picture on the page", Some(id));
+                if let Some(notice) = self.engine.take_picture_notice() {
+                    self.status = format!("Put the picture on the page. {notice}");
+                }
             }
             Err(error) => self.status = format!("Could not insert {}: {error}", path.display()),
         }
@@ -13341,7 +13344,7 @@ impl LayoutCraftApp {
             Some(Action::InsertPicture) => {
                 if let Some(path) = file_dialog::open_picture() {
                     if !self.drop_picture(&ctx, &path) {
-                        self.status = format!("{} is not named as a PNG, JPEG, GIF or BMP picture.", path.display());
+                        self.status = format!("{} is not named as a PNG, JPEG, GIF, BMP or SVG picture.", path.display());
                     }
                 }
             }
