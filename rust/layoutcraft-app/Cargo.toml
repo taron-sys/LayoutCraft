@@ -8,7 +8,7 @@ publish = false
 
 [dependencies]
 craft-atomic = { path = "../vendor/craft-atomic" } # MIT OR Apache-2.0: crash-safe saving (vendored from craft-libs, see its PROVENANCE.md)
-eframe = "0.37"
+eframe = "0.38"
 image = { version = "0.25", default-features = false, features = ["png"] }
 layoutcraft-engine = { path = "../layoutcraft-engine" }
 layoutcraft-model = { path = "../layoutcraft-model" }
@@ -19,7 +19,7 @@ serde_json = "1"
 resvg = "0.50"
 
 [target.'cfg(windows)'.dependencies]
-windows-sys = { version = "0.61", features = ["Win32_Foundation", "Win32_Graphics_Gdi", "Win32_UI_Controls_Dialogs", "Win32_UI_Input_KeyboardAndMouse", "Win32_UI_Shell", "Win32_UI_WindowsAndMessaging"] }
+windows-sys = { version = "0.101", features = ["Win32_Foundation", "Win32_Graphics_Gdi", "Win32_UI_Controls_Dialogs", "Win32_UI_Input_KeyboardAndMouse", "Win32_UI_Shell", "Win32_UI_WindowsAndMessaging"] }
 raw-window-handle = "0.6" # MIT OR Apache-2.0 OR Zlib: the window handle eframe gives (already used by eframe)
 
 [target.'cfg(not(windows))'.dependencies]
