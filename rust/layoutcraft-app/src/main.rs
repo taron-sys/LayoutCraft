@@ -1141,7 +1141,9 @@ fn shape_tile(ui: &egui::Ui, rect: egui::Rect, response: &egui::Response, pictur
 /// A ribbon tab: its name, with a line under the chosen one (not a filled box).
 fn ribbon_tab(ui: &mut egui::Ui, name: &str, chosen: bool) -> egui::Response {
     let text = if chosen { fonts::bold(name) } else { egui::RichText::new(name) };
-    let response = ui.add(egui::Button::new(text).frame(false).min_size(egui::vec2(36.0, 24.0)));
+    // as wide as the name in bold, chosen or not, so that the tabs stay where they are when another one is picked
+    let width = fonts::bold_width(ui, name) + 2.0 * ui.spacing().button_padding.x;
+    let response = ui.add(egui::Button::new(text).frame(false).min_size(egui::vec2(width.max(36.0), 24.0)));
     ui.ctx().accesskit_node_builder(response.id, |node| node.set_selected(chosen));
     let line = if chosen {
         egui::Stroke::new(3.0, ui.visuals().selection.stroke.color)

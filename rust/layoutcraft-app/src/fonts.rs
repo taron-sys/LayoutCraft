@@ -23,6 +23,12 @@ pub(super) fn bold(text: impl Into<String>) -> RichText {
     RichText::new(text).family(bold_family()).strong()
 }
 
+/// How wide a button's text is in the bold face.
+pub(super) fn bold_width(ui: &egui::Ui, text: &str) -> f32 {
+    let font = egui::FontId::new(TextStyle::Button.resolve(ui.style()).size, bold_family());
+    ui.painter().layout_no_wrap(text.to_string(), font, ui.visuals().text_color()).size().x
+}
+
 /// The toolkit's fonts, with the bold family standing for the regular one.
 fn fallback() -> FontDefinitions {
     let mut definitions = FontDefinitions::default();
