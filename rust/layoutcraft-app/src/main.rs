@@ -1115,7 +1115,9 @@ fn shape_tile(ui: &egui::Ui, rect: egui::Rect, response: &egui::Response, pictur
     } else if response.hovered() {
         painter.rect_filled(rect, 4.0, visuals.widgets.hovered.weak_bg_fill);
     }
-    let paper = egui::Rect::from_min_size(egui::pos2(rect.center().x - 22.0, rect.top() + 5.0), egui::Vec2::splat(44.0));
+    // the picture takes what two lines of the name leave
+    let picture_side = rect.height() - 36.0;
+    let paper = egui::Rect::from_min_size(egui::pos2(rect.center().x - picture_side / 2.0, rect.top() + 5.0), egui::Vec2::splat(picture_side));
     painter.rect_filled(paper, 3.0, appearance::mark::THUMB_PAPER);
     if let Some(texture) = picture {
         painter.image(texture.id(), paper.shrink(2.0), egui::Rect::from_min_max(egui::pos2(0.0, 0.0), egui::pos2(1.0, 1.0)), egui::Color32::WHITE);
@@ -9511,7 +9513,7 @@ impl LayoutCraftApp {
         self.recent_masters.truncate(RECENT_MASTERS);
     }
 
-    /// The thumbnail of a master as a texture (36 px was the ribbon; 56 px here), rendered once when the cell is first shown.
+    /// The thumbnail of a master as a texture rendered once when the cell is first shown, large enough for the biggest card on a dense screen.
     fn stencil_thumb_texture(&mut self, ctx: &egui::Context, index: usize, master: &str) -> Option<egui::TextureHandle> {
         let key = (index, master.to_string());
         if let Some(t) = self.stencil_textures.get(&key) {
@@ -9519,14 +9521,14 @@ impl LayoutCraftApp {
         }
         let svg = self.engine.stencil_thumb(index, master).ok()?;
         let tree = resvg::usvg::Tree::from_str(&svg, &resvg::usvg::Options::default()).ok()?;
-        let side = 56u32;
+        let side = 160u32;
         let (w, h) = (tree.size().width().max(1.0), tree.size().height().max(1.0));
         let scale = (side as f32 / w).min(side as f32 / h);
         let (tx, ty) = ((side as f32 - w * scale) / 2.0, (side as f32 - h * scale) / 2.0);
         let mut pixmap = resvg::tiny_skia::Pixmap::new(side, side)?;
         resvg::render(&tree, resvg::tiny_skia::Transform::from_row(scale, 0.0, 0.0, scale, tx, ty), &mut pixmap.as_mut());
         let image = egui::ColorImage::from_rgba_premultiplied([side as usize, side as usize], pixmap.data());
-        let texture = ctx.load_texture(format!("stencil-{index}-{master}"), image, egui::TextureOptions::LINEAR);
+        let texture = ctx.load_texture(format!("stencil-{index}-{master}"), image, egui::TextureOptions::LINEAR.with_mipmap_mode(Some(egui::TextureFilter::Linear)));
         self.stencil_textures.insert(key, texture.clone());
         Some(texture)
     }
