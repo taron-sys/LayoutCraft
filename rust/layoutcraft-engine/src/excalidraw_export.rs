@@ -399,6 +399,7 @@ pub fn export_scene(model: &Value, page_index: usize, page_svg: &dyn Fn() -> Str
     let mut b = Builder { seed: 1000 };
     let mut elements: Vec<Value> = Vec::new();
     let mut by_shape: std::collections::HashMap<String, Ref> = Default::default();
+    let mut files = Map::new();
 
     for s in shapes {
         if text_of(s, "type") != "custom" || s["parts"].as_array().is_none_or(Vec::is_empty) {
@@ -408,7 +409,10 @@ pub fn export_scene(model: &Value, page_index: usize, page_svg: &dyn Fn() -> Str
         let id = format!("s{vid}");
         let (kind, paths) = classify(s["parts"].as_array().unwrap(), num(s, "w"), num(s, "h"));
         let angle = (num(s, "rot") * std::f64::consts::PI) / 180.0;
-        let style = paint(s.get("stroke"), s.get("strokeWidth"), s.get("strokeStyle"), s.get("fill"), s.get("fillOpacity"));
+        // a filled outline: its colour is on the part, not always on the shape
+        let filled = crate::filled::has_fill(s);
+        let fill = crate::filled::single_fill(s).filter(|_| filled).map(|c| json!(c));
+        let style = paint(s.get("stroke"), s.get("strokeWidth"), s.get("strokeStyle"), fill.as_ref().or_else(|| s.get("fill")), s.get("fillOpacity"));
         let bg_clear = style["backgroundColor"] == json!("transparent");
         let has_look = !bg_clear || (style["strokeColor"] != json!("transparent") && s.get("strokeWidth").and_then(Value::as_f64) != Some(0.0));
         let (sx, sy, sw, sh) = (num(s, "x"), num(s, "y"), num(s, "w"), num(s, "h"));
@@ -440,6 +444,25 @@ pub fn export_scene(model: &Value, page_index: usize, page_svg: &dyn Fn() -> Str
                 let tid = t["id"].as_str().unwrap().to_string();
                 elements.push(Value::Object(t));
                 elements[el_index]["boundElements"] = json!([{"id": tid, "type": "text"}]);
+            }
+        } else if filled && fill.is_none() {
+            // holes, several colours or a gradient: a picture of exactly what is drawn
+            let picture = crate::filled::picture(s);
+            let m = picture.margin;
+            let file_id = format!("file{vid}");
+            files.insert(file_id.clone(), json!({"mimeType": "image/svg+xml", "id": file_id, "dataURL": format!("data:image/svg+xml;base64,{}", picture.data), "created": 1}));
+            let mut more = Map::new();
+            more.insert("angle".into(), json!(angle));
+            more.insert("fileId".into(), json!(file_id));
+            more.insert("status".into(), json!("saved"));
+            more.insert("scale".into(), json!([1, 1]));
+            let el = b.base("image", &id, sx - m, sy - m, sw + 2.0 * m, sh + 2.0 * m, more);
+            elements.push(Value::Object(el));
+            by_shape.insert(vid.clone(), Ref { id: id.clone(), index: elements.len() - 1, shape: s.clone() });
+            if truthy(s, "label") {
+                let (tw, th) = estimate(s);
+                let t = b.text_for(s, None, sx + (sw - tw) / 2.0, sy + (sh - th) / 2.0, tw, th);
+                elements.push(Value::Object(t));
             }
         } else {
             for (k, path) in paths.iter().enumerate() {
@@ -482,7 +505,6 @@ pub fn export_scene(model: &Value, page_index: usize, page_svg: &dyn Fn() -> Str
     }
 
     // pictures: an `image` element and an entry of the scene's `files` with the picture as a data: URL (taken from the page SVG)
-    let mut files = Map::new();
     let image_shapes: Vec<&Value> = shapes.iter().filter(|s| text_of(s, "type") == "image" && truthy(s, "image") && !truthy(s, "group")).collect();
     let svg = if image_shapes.is_empty() { String::new() } else { page_svg() };
     for s in image_shapes {

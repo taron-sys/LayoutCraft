@@ -48,6 +48,7 @@ pub mod legacy;
 mod masterbody;
 mod media;
 pub mod shapes;
+pub mod artwrite;
 pub mod builtin;
 pub mod draw;
 pub mod pageops;

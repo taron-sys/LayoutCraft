@@ -1934,6 +1934,7 @@ dependencies = [
  "layoutcraft-model",
  "layoutcraft-render",
  "layoutcraft-vsdx",
+ "resvg",
  "roxmltree 0.21.2",
  "serde_json",
 ]

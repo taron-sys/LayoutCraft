@@ -7,6 +7,7 @@
 pub mod png;
 pub mod scene;
 pub mod svg;
+pub mod svgart;
 pub mod svgfile;
 mod bevel_table;
 mod text;

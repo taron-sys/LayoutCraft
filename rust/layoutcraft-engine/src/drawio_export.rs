@@ -304,7 +304,22 @@ fn diagram(engine: &Engine, page: &Value, size: &Value, page_index: usize) -> Re
             ids.insert(vid);
             continue;
         }
-        if matches!(kind, Kind::Rectangle | Kind::Ellipse | Kind::Diamond) {
+        if crate::filled::has_fill(s) {
+            // a line would lose the fill: a picture of exactly what is drawn
+            let picture = crate::filled::picture(s);
+            let m = picture.margin;
+            let turn = if f(s, "rot") != 0.0 { format!("rotation={};", num(f(s, "rot"))) } else { String::new() };
+            cells.push(format!(
+                "<mxCell id=\"{id}\" value=\"{}\" style=\"{}\" vertex=\"1\" parent=\"1\"><mxGeometry x=\"{}\" y=\"{}\" width=\"{}\" height=\"{}\" as=\"geometry\"/></mxCell>",
+                label(s),
+                esc(&format!("shape=image;html=1;imageAspect=0;aspect=fixed;{turn}image=data:image/svg+xml,{};", picture.data)),
+                num(f(s, "x") - m),
+                num(f(s, "y") - m),
+                num(f(s, "w") + 2.0 * m),
+                num(f(s, "h") + 2.0 * m)
+            ));
+            ids.insert(vid);
+        } else if matches!(kind, Kind::Rectangle | Kind::Ellipse | Kind::Diamond) {
             let extra = match kind {
                 Kind::Ellipse => "ellipse",
                 Kind::Diamond => "rhombus",

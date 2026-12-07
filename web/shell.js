@@ -1389,6 +1389,7 @@ $('exGo').onclick = async () => {
     link.download = out.name;
     link.click();
     setTimeout(() => URL.revokeObjectURL(link.href), 10000);
+    if (format === 'drawio' || format === 'excalidraw') say(engine.exportNotice(format === 'excalidraw', page));
     $('exportDialog').close();
   } catch (error) { say(error.message); }
 };

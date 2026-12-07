@@ -130,6 +130,33 @@ pub unsafe extern "C" fn vl_insert_picture(page: i32, ptr: *const u8, len: usize
     }
 }
 
+/// An SVG file as editable shapes (`Engine::insert_svg_shapes`); the new top shape's ID is in the output buffer.
+///
+/// # Safety
+/// `ptr` must point to `len` initialised bytes.
+#[no_mangle]
+pub unsafe extern "C" fn vl_insert_svg_shapes(page: i32, ptr: *const u8, len: usize, x0: f64, y0: f64, x1: f64, y1: f64) -> i32 {
+    let data = std::slice::from_raw_parts(ptr, len);
+    let result = STATE.with(|state| state.borrow_mut().engine.insert_svg_shapes(page.max(0) as usize, data, x0, y0, x1, y1));
+    match result {
+        Ok(id) => {
+            set_out(id);
+            0
+        }
+        Err(message) => fail(message),
+    }
+}
+
+/// What the draw.io (`excalidraw` 0) or Excalidraw (1, page `page`) export turns into pictures (`Engine::export_notice`);
+/// empty when nothing does.
+#[no_mangle]
+pub extern "C" fn vl_export_notice(excalidraw: i32, page: usize) -> i32 {
+    let format = if excalidraw != 0 { "excalidraw" } else { "drawio" };
+    let notice = STATE.with(|state| state.borrow().engine.export_notice(format, page));
+    set_out(notice.unwrap_or_default());
+    0
+}
+
 /// What was left out of the last SVG picture that was inserted (`Engine::take_picture_notice`); empty when nothing was.
 #[no_mangle]
 pub extern "C" fn vl_picture_notice() -> i32 {

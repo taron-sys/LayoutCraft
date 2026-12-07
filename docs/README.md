@@ -56,6 +56,7 @@ is intended to be read before changing the importer or writer.
 - [56 Text on a line](56-line-labels.md) — measured in Visio: margins that leave no height
 - [57 Writing stencils](57-stencil-writing.md) — a new stencil, shapes added as masters, what Visio needs in the file
 - [58 SVG pictures](58-svg-pictures.md) — an SVG file as a picture: what is written, what is left out
+- [59 SVG as editable shapes](59-svg-shapes.md) — one shape for each path; what is left out; the draw.io and Excalidraw exports
 - [Feature names](feature-names.md) — naming checks and the labels to ship (naming policy record, not legal advice)
 
 ## Quick start

@@ -357,7 +357,7 @@ pub fn draw_arc(package: &Package, page_index: usize, a: (f64, f64), b: (f64, f6
 }
 
 /// Put the XML of a new shape into the page part `part` (whose text is `xml`) and return the new package bytes and the shape's ID.
-fn insert_shape(package: &Package, part: &str, mut xml: String, shape: &str, id: u64) -> Result<(Vec<u8>, String)> {
+pub(crate) fn insert_shape(package: &Package, part: &str, mut xml: String, shape: &str, id: u64) -> Result<(Vec<u8>, String)> {
     if let Some(at) = xml.rfind("</Shapes>") {
         xml.insert_str(at, shape);
     } else if let Some(at) = xml.find("<Shapes/>") {
