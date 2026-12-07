@@ -43,35 +43,36 @@ digest 0.11.3  -  MIT OR Apache-2.0  -  https://github.com/RustCrypto/traits
 displaydoc 0.2.7  -  MIT OR Apache-2.0  -  https://github.com/yaahc/displaydoc
 document-features 0.2.12  -  MIT OR Apache-2.0  -  https://github.com/slint-ui/document-features
 dpi 0.1.2  -  Apache-2.0 AND MIT  -  https://github.com/rust-windowing/winit
-ecolor 0.37.0  -  MIT OR Apache-2.0  -  https://github.com/emilk/egui
-eframe 0.37.0  -  MIT OR Apache-2.0  -  https://github.com/emilk/egui/tree/main/crates/eframe
-egui 0.37.0  -  MIT OR Apache-2.0  -  https://github.com/emilk/egui
-egui_glow 0.37.0  -  MIT OR Apache-2.0  -  https://github.com/emilk/egui/tree/main/crates/egui_glow
-egui_system_font_provider 0.37.0  -  MIT OR Apache-2.0  -  https://github.com/emilk/egui/tree/main/crates/egui_system_font_provider
-egui-wgpu 0.37.0  -  MIT OR Apache-2.0  -  https://github.com/emilk/egui/tree/main/crates/egui-wgpu
-egui-winit 0.37.0  -  MIT OR Apache-2.0  -  https://github.com/emilk/egui/tree/main/crates/egui-winit
+ecolor 0.38.0  -  MIT OR Apache-2.0  -  https://github.com/emilk/egui
+eframe 0.38.0  -  MIT OR Apache-2.0  -  https://github.com/emilk/egui/tree/main/crates/eframe
+egui 0.38.0  -  MIT OR Apache-2.0  -  https://github.com/emilk/egui
+egui_glow 0.38.0  -  MIT OR Apache-2.0  -  https://github.com/emilk/egui/tree/main/crates/egui_glow
+egui_system_font_provider 0.38.0  -  MIT OR Apache-2.0  -  https://github.com/emilk/egui/tree/main/crates/egui_system_font_provider
+egui-wgpu 0.38.0  -  MIT OR Apache-2.0  -  https://github.com/emilk/egui/tree/main/crates/egui-wgpu
+egui-winit 0.38.0  -  MIT OR Apache-2.0  -  https://github.com/emilk/egui/tree/main/crates/egui-winit
 either 1.19.0  -  MIT OR Apache-2.0  -  https://github.com/rayon-rs/either
-emath 0.37.0  -  MIT OR Apache-2.0  -  https://github.com/emilk/egui/tree/main/crates/emath
+emath 0.38.0  -  MIT OR Apache-2.0  -  https://github.com/emilk/egui/tree/main/crates/emath
 encoding_rs 0.8.44  -  (Apache-2.0 OR MIT) AND BSD-3-Clause  -  https://github.com/hsivonen/encoding_rs
-epaint 0.37.0  -  MIT OR Apache-2.0  -  https://github.com/emilk/egui/tree/main/crates/epaint
-epaint_default_fonts 0.37.0  -  (MIT OR Apache-2.0) AND OFL-1.1 AND Ubuntu-font-1.0  -  https://github.com/emilk/egui/tree/main/crates/epaint_default_fonts
+epaint 0.38.0  -  MIT OR Apache-2.0  -  https://github.com/emilk/egui/tree/main/crates/epaint
+epaint_default_fonts 0.38.0  -  (MIT OR Apache-2.0) AND OFL-1.1 AND Ubuntu-font-1.0  -  https://github.com/emilk/egui/tree/main/crates/epaint_default_fonts
 equivalent 1.0.3  -  Apache-2.0 OR MIT  -  https://github.com/indexmap-rs/equivalent
 error-code 3.4.0  -  BSL-1.0  -  https://github.com/DoumanAsh/error-code
 euclid 0.22.14  -  MIT OR Apache-2.0  -  https://github.com/servo/euclid
 fax 0.2.7  -  MIT  -  https://github.com/pdf-rs/fax
 fdeflate 0.3.7  -  MIT OR Apache-2.0  -  https://github.com/image-rs/fdeflate
-fearless_simd 0.4.1  -  Apache-2.0 OR MIT  -  https://github.com/linebender/fearless_simd
+fearless_simd 1.3.0  -  Apache-2.0 OR MIT  -  https://github.com/linebender/fearless_simd
+fearless_simd_macros 0.1.0  -  Apache-2.0 OR MIT  -  https://github.com/linebender/fearless_simd
 flate2 1.1.11  -  MIT OR Apache-2.0  -  https://github.com/rust-lang/flate2-rs
 float-cmp 0.9.0  -  MIT  -  https://github.com/mikedilger/float-cmp
 foldhash 0.2.0  -  Zlib  -  https://github.com/orlp/foldhash
 font-types 0.12.7  -  MIT OR Apache-2.0  -  https://github.com/googlefonts/fontations
 fontdb 0.24.0  -  MIT  -  https://github.com/RazrFalcon/fontdb
-fontique 0.11.1  -  Apache-2.0 OR MIT  -  https://github.com/linebender/parley
+fontique 0.13.0  -  Apache-2.0 OR MIT  -  https://github.com/linebender/parley
 form_urlencoded 1.2.3  -  MIT OR Apache-2.0  -  https://github.com/servo/rust-url
 getrandom 0.3.4  -  MIT OR Apache-2.0  -  https://github.com/rust-random/getrandom
 getrandom 0.4.3  -  MIT OR Apache-2.0  -  https://github.com/rust-random/getrandom
 gif 0.14.2  -  MIT OR Apache-2.0  -  https://github.com/image-rs/image-gif
-glifo 0.3.0  -  Apache-2.0 OR MIT  -  https://github.com/linebender/vello
+glifo 0.5.0  -  Apache-2.0 OR MIT  -  https://github.com/linebender/vello
 glow 0.17.0  -  MIT OR Apache-2.0 OR Zlib  -  https://github.com/grovesNL/glow
 glutin 0.32.3  -  Apache-2.0  -  https://github.com/rust-windowing/glutin
 glutin_egl_sys 0.7.1  -  Apache-2.0  -  https://github.com/rust-windowing/glutin
@@ -80,7 +81,6 @@ glutin-winit 0.5.0  -  MIT  -  https://github.com/rust-windowing/glutin
 gpu-allocator 0.28.0  -  MIT OR Apache-2.0  -  https://github.com/Traverse-Research/gpu-allocator
 guillotiere 0.7.0  -  MIT/Apache-2.0  -  https://github.com/nical/guillotiere
 half 2.7.1  -  MIT OR Apache-2.0  -  https://github.com/VoidStarKat/half-rs
-harfrust 0.12.0  -  MIT  -  https://github.com/harfbuzz/harfrust
 harfrust 0.15.0  -  MIT  -  https://github.com/harfbuzz/harfrust
 hashbrown 0.16.1  -  MIT OR Apache-2.0  -  https://github.com/rust-lang/hashbrown
 hashbrown 0.17.1  -  MIT OR Apache-2.0  -  https://github.com/rust-lang/hashbrown
@@ -109,7 +109,7 @@ linebender_resource_handle 0.1.1  -  Apache-2.0 OR MIT  -  https://github.com/li
 litemap 0.8.3  -  Unicode-3.0  -  https://github.com/unicode-org/icu4x
 litrs 1.0.1  -  MIT OR Apache-2.0  -  https://github.com/LukasKalbertodt/litrs
 lock_api 0.4.14  -  MIT OR Apache-2.0  -  https://github.com/Amanieu/parking_lot
-log 0.4.34  -  MIT OR Apache-2.0  -  https://github.com/rust-lang/log
+log 0.4.35  -  MIT OR Apache-2.0  -  https://github.com/rust-lang/log
 memchr 2.8.3  -  Unlicense OR MIT  -  https://github.com/BurntSushi/memchr
 memmap2 0.9.12  -  MIT OR Apache-2.0  -  https://github.com/RazrFalcon/memmap2-rs
 miniz_oxide 0.8.9  -  MIT OR Zlib OR Apache-2.0  -  https://github.com/Frommi/miniz_oxide/tree/master/miniz_oxide
@@ -142,7 +142,6 @@ quick-error 2.0.1  -  MIT/Apache-2.0  -  http://github.com/tailhook/quick-error
 quote 1.0.47  -  MIT OR Apache-2.0  -  https://github.com/dtolnay/quote
 range-alloc 0.1.5  -  MIT OR Apache-2.0  -  https://github.com/gfx-rs/range-alloc
 raw-window-handle 0.6.2  -  MIT OR Apache-2.0 OR Zlib  -  https://github.com/rust-windowing/raw-window-handle
-read-fonts 0.41.0  -  MIT OR Apache-2.0  -  https://github.com/googlefonts/fontations
 read-fonts 0.46.0  -  MIT OR Apache-2.0  -  https://github.com/googlefonts/fontations
 renderdoc-sys 1.1.0  -  MIT OR Apache-2.0  -  https://github.com/ebkalderon/renderdoc-rs
 resvg 0.50.0  -  Apache-2.0 OR MIT  -  https://github.com/linebender/resvg
@@ -156,12 +155,11 @@ serde 1.0.229  -  MIT OR Apache-2.0  -  https://github.com/serde-rs/serde
 serde_core 1.0.229  -  MIT OR Apache-2.0  -  https://github.com/serde-rs/serde
 serde_derive 1.0.229  -  MIT OR Apache-2.0  -  https://github.com/serde-rs/serde
 serde_json 1.0.157  -  MIT OR Apache-2.0  -  https://github.com/serde-rs/json
-sha2 0.11.1  -  MIT OR Apache-2.0  -  https://github.com/RustCrypto/hashes
+sha2 0.11.3  -  MIT OR Apache-2.0  -  https://github.com/RustCrypto/hashes
 simd-adler32 0.3.10  -  MIT  -  https://github.com/mcountryman/simd-adler32
 simdutf8 0.1.5  -  MIT OR Apache-2.0  -  https://github.com/rusticstuff/simdutf8
 simplecss 0.2.2  -  Apache-2.0 OR MIT  -  https://github.com/linebender/simplecss
 siphasher 1.0.4  -  MIT OR Apache-2.0  -  https://github.com/jedisct1/rust-siphash
-skrifa 0.44.0  -  MIT OR Apache-2.0  -  https://github.com/googlefonts/fontations
 skrifa 0.49.0  -  MIT OR Apache-2.0  -  https://github.com/googlefonts/fontations
 slotmap 1.1.1  -  Zlib  -  https://github.com/orlp/slotmap
 smallvec 1.16.4  -  MIT OR Apache-2.0  -  https://github.com/servo/rust-smallvec
@@ -193,8 +191,8 @@ typenum 1.20.1  -  MIT OR Apache-2.0  -  https://github.com/paholg/typenum
 unicode-bidi 0.3.18  -  MIT OR Apache-2.0  -  https://github.com/servo/unicode-bidi
 unicode-general-category 1.1.0  -  Apache-2.0  -  https://github.com/yeslogic/unicode-general-category
 unicode-ident 1.0.27  -  (MIT OR Apache-2.0) AND Unicode-3.0  -  https://github.com/dtolnay/unicode-ident
-unicode-properties 0.1.4  -  MIT/Apache-2.0  -  https://github.com/unicode-rs/unicode-properties
-unicode-script 0.5.8  -  MIT OR Apache-2.0  -  https://github.com/unicode-rs/unicode-script
+unicode-properties 0.1.5  -  (MIT OR Apache-2.0) AND Unicode-3.0  -  https://github.com/unicode-rs/unicode-properties
+unicode-script 0.5.9  -  MIT OR Apache-2.0  -  https://github.com/unicode-rs/unicode-script
 unicode-segmentation 1.13.3  -  MIT OR Apache-2.0  -  https://github.com/unicode-rs/unicode-segmentation
 unicode-vo 0.1.0  -  MIT/Apache-2.0  -  https://github.com/RazrFalcon/unicode-vo
 unicode-width 0.2.3  -  MIT OR Apache-2.0  -  https://github.com/unicode-rs/unicode-width
@@ -202,8 +200,8 @@ url 2.5.9  -  MIT OR Apache-2.0  -  https://github.com/servo/rust-url
 usvg 0.50.0  -  Apache-2.0 OR MIT  -  https://github.com/linebender/resvg
 utf8_iter 1.0.4  -  Apache-2.0 OR MIT  -  https://github.com/hsivonen/utf8_iter
 uuid 1.29.0  -  Apache-2.0 OR MIT  -  https://github.com/uuid-rs/uuid
-vello_common 0.2.0  -  Apache-2.0 OR MIT  -  https://github.com/linebender/vello
-vello_cpu 0.2.0  -  Apache-2.0 OR MIT  -  https://github.com/linebender/vello
+vello_common 0.4.0  -  Apache-2.0 OR MIT  -  https://github.com/linebender/vello
+vello_cpu 0.4.0  -  Apache-2.0 OR MIT  -  https://github.com/linebender/vello
 web-time 1.1.0  -  MIT OR Apache-2.0  -  https://github.com/daxpedda/web-time
 webbrowser 1.2.5  -  MIT OR Apache-2.0  -  https://github.com/amodm/webbrowser-rs
 weezl 0.1.12  -  MIT OR Apache-2.0  -  https://github.com/image-rs/weezl
@@ -221,10 +219,12 @@ windows-core 0.62.2  -  MIT OR Apache-2.0  -  https://github.com/microsoft/windo
 windows-future 0.3.2  -  MIT OR Apache-2.0  -  https://github.com/microsoft/windows-rs
 windows-implement 0.60.2  -  MIT OR Apache-2.0  -  https://github.com/microsoft/windows-rs
 windows-interface 0.59.3  -  MIT OR Apache-2.0  -  https://github.com/microsoft/windows-rs
+windows-link 0.101.0  -  MIT OR Apache-2.0  -  https://github.com/microsoft/windows-rs
 windows-link 0.2.1  -  MIT OR Apache-2.0  -  https://github.com/microsoft/windows-rs
 windows-numerics 0.3.1  -  MIT OR Apache-2.0  -  https://github.com/microsoft/windows-rs
 windows-result 0.4.1  -  MIT OR Apache-2.0  -  https://github.com/microsoft/windows-rs
 windows-strings 0.5.1  -  MIT OR Apache-2.0  -  https://github.com/microsoft/windows-rs
+windows-sys 0.101.0  -  MIT OR Apache-2.0  -  https://github.com/microsoft/windows-rs
 windows-sys 0.52.0  -  MIT OR Apache-2.0  -  https://github.com/microsoft/windows-rs
 windows-sys 0.61.2  -  MIT OR Apache-2.0  -  https://github.com/microsoft/windows-rs
 windows-targets 0.52.6  -  MIT OR Apache-2.0  -  https://github.com/microsoft/windows-rs
@@ -454,7 +454,7 @@ WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
 See the License for the specific language governing permissions and
 limitations under the License.
 
----- d03325792f3d: used by accesskit 0.25.2 (standard text of the licence), accesskit_consumer 0.39.2 (standard text of the licence), accesskit_windows 0.35.2 (standard text of the licence), ahash 0.8.12 (LICENSE-MIT), ecolor 0.37.0 (standard text of the licence), eframe 0.37.0 (standard text of the licence) and 8 more
+---- d03325792f3d: used by accesskit 0.25.2 (standard text of the licence), accesskit_consumer 0.39.2 (standard text of the licence), accesskit_windows 0.35.2 (standard text of the licence), ahash 0.8.12 (LICENSE-MIT), ecolor 0.38.0 (standard text of the licence), eframe 0.38.0 (standard text of the licence) and 8 more
 
 Copyright (c) 2018 Tom Kaitchuck
 
@@ -931,7 +931,7 @@ OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR
 IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 
----- 85ad950cce87: used by allocator-api2 0.2.21 (LICENSE-APACHE), glifo 0.3.0 (LICENSE-APACHE), itoa 1.0.18 (LICENSE-APACHE), libc 0.2.191 (LICENSE-APACHE), litrs 1.0.1 (LICENSE-APACHE), proc-macro2 1.0.107 (LICENSE-APACHE) and 12 more
+---- 85ad950cce87: used by allocator-api2 0.2.21 (LICENSE-APACHE), glifo 0.5.0 (LICENSE-APACHE), itoa 1.0.18 (LICENSE-APACHE), libc 0.2.191 (LICENSE-APACHE), litrs 1.0.1 (LICENSE-APACHE), proc-macro2 1.0.107 (LICENSE-APACHE) and 12 more
 
 Apache License
                         Version 2.0, January 2004
@@ -1110,7 +1110,7 @@ TERMS AND CONDITIONS FOR USE, REPRODUCTION, AND DISTRIBUTION
 
 END OF TERMS AND CONDITIONS
 
----- 4bf96504d6e8: used by arboard 3.7.0 (LICENSE-APACHE.txt), color 0.3.3 (LICENSE-APACHE), craft-atomic 0.1.0 (LICENSE-APACHE), craft-codepage 0.1.0 (LICENSE-APACHE), craft-dxf 0.1.0 (LICENSE-APACHE), craft-zip 0.1.0 (LICENSE-APACHE) and 24 more
+---- 4bf96504d6e8: used by arboard 3.7.0 (LICENSE-APACHE.txt), color 0.3.3 (LICENSE-APACHE), craft-atomic 0.1.0 (LICENSE-APACHE), craft-codepage 0.1.0 (LICENSE-APACHE), craft-dxf 0.1.0 (LICENSE-APACHE), craft-zip 0.1.0 (LICENSE-APACHE) and 25 more
 
 Apache License
                            Version 2.0, January 2004
@@ -1752,7 +1752,7 @@ OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR
 IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 
----- 14435fbcd271: used by bitflags 2.13.2 (LICENSE-MIT), log 0.4.34 (LICENSE-MIT), num-traits 0.2.19 (LICENSE-MIT)
+---- 14435fbcd271: used by bitflags 2.13.2 (LICENSE-MIT), log 0.4.35 (LICENSE-MIT), num-traits 0.2.19 (LICENSE-MIT)
 
 Copyright (c) 2014 The Rust Project Developers
 
@@ -3123,7 +3123,7 @@ CAUSED AND ON ANY THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY,
 OR TORT (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE
 OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 
----- 1b7cf37d5c48: used by epaint_default_fonts 0.37.0 (fonts/Hack-Regular.txt)
+---- 1b7cf37d5c48: used by epaint_default_fonts 0.38.0 (fonts/Hack-Regular.txt)
 
 The work in the Hack project is Copyright 2018 Source Foundry Authors and licensed under the MIT License
 
@@ -3157,7 +3157,7 @@ THE FONT SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR 
 
 Except as contained in this notice, the names of Gnome, the Gnome Foundation, and Bitstream Inc., shall not be used in advertising or otherwise to promote the sale, use or other dealings in this Font Software without prior written authorization from the Gnome Foundation or Bitstream Inc., respectively. For further information, contact: fonts at gnome dot org.
 
----- 9f6ffa4d4ceb: used by epaint_default_fonts 0.37.0 (fonts/OFL.txt)
+---- 9f6ffa4d4ceb: used by epaint_default_fonts 0.38.0 (fonts/OFL.txt)
 
 This Font Software is licensed under the SIL Open Font License,
 Version 1.1.
@@ -3252,7 +3252,7 @@ DAMAGES, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING
 FROM, OUT OF THE USE OR INABILITY TO USE THE FONT SOFTWARE OR FROM
 OTHER DEALINGS IN THE FONT SOFTWARE.
 
----- 52fdffecb23a: used by epaint_default_fonts 0.37.0 (fonts/UFL.txt)
+---- 52fdffecb23a: used by epaint_default_fonts 0.38.0 (fonts/UFL.txt)
 
 -------------------------------
 UBUNTU FONT LICENCE Version 1.0
@@ -3351,7 +3351,7 @@ DAMAGES, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING
 FROM, OUT OF THE USE OR INABILITY TO USE THE FONT SOFTWARE OR FROM OTHER
 DEALINGS IN THE FONT SOFTWARE.
 
----- ad30446212f8: used by epaint_default_fonts 0.37.0 (fonts/egui-icons.txt)
+---- ad30446212f8: used by epaint_default_fonts 0.38.0 (fonts/egui-icons.txt)
 
 egui-icons.ttf
 
@@ -3377,7 +3377,7 @@ Regenerate with:
 
 The license is that of emoji-icon-font.ttf: see emoji-icon-font-mit-license.txt.
 
----- c655c7118399: used by epaint_default_fonts 0.37.0 (fonts/emoji-icon-font-mit-license.txt)
+---- c655c7118399: used by epaint_default_fonts 0.38.0 (fonts/emoji-icon-font-mit-license.txt)
 
 MIT License
 
@@ -3483,9 +3483,37 @@ OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR
 IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 
----- 0e297345cbd9: used by fearless_simd 0.4.1 (LICENSE-MIT), kurbo 0.13.1 (LICENSE-MIT), peniko 0.6.1 (LICENSE-MIT), polycool 0.4.0 (LICENSE-MIT)
+---- 0e297345cbd9: used by fearless_simd 1.3.0 (LICENSE-MIT), kurbo 0.13.1 (LICENSE-MIT), peniko 0.6.1 (LICENSE-MIT), polycool 0.4.0 (LICENSE-MIT)
 
 Copyright (c) 2018 Raph Levien
+
+Permission is hereby granted, free of charge, to any
+person obtaining a copy of this software and associated
+documentation files (the "Software"), to deal in the
+Software without restriction, including without
+limitation the rights to use, copy, modify, merge,
+publish, distribute, sublicense, and/or sell copies of
+the Software, and to permit persons to whom the Software
+is furnished to do so, subject to the following
+conditions:
+
+The above copyright notice and this permission notice
+shall be included in all copies or substantial portions
+of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF
+ANY KIND, EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED
+TO THE WARRANTIES OF MERCHANTABILITY, FITNESS FOR A
+PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT
+SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY
+CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION
+OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR
+IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
+DEALINGS IN THE SOFTWARE.
+
+---- 7781100dfdcd: used by fearless_simd_macros 0.1.0 (LICENSE-MIT)
+
+Copyright (c) 2026 The Fearless SIMD authors
 
 Permission is hereby granted, free of charge, to any
 person obtaining a copy of this software and associated
@@ -3583,7 +3611,7 @@ the following restrictions:
 
 3. This notice may not be removed or altered from any source distribution.
 
----- af2a770a058a: used by font-types 0.12.7 (LICENSE-APACHE), read-fonts 0.41.0 (LICENSE-APACHE), read-fonts 0.46.0 (LICENSE-APACHE), skrifa 0.44.0 (LICENSE-APACHE), skrifa 0.49.0 (LICENSE-APACHE)
+---- af2a770a058a: used by font-types 0.12.7 (LICENSE-APACHE), read-fonts 0.46.0 (LICENSE-APACHE), skrifa 0.49.0 (LICENSE-APACHE)
 
 Apache License
 
@@ -3653,7 +3681,7 @@ WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
 See the License for the specific language governing permissions and
 limitations under the License.
 
----- f03893164caa: used by font-types 0.12.7 (LICENSE-MIT), read-fonts 0.41.0 (LICENSE-MIT), read-fonts 0.46.0 (LICENSE-MIT), skrifa 0.44.0 (LICENSE-MIT), skrifa 0.49.0 (LICENSE-MIT)
+---- f03893164caa: used by font-types 0.12.7 (LICENSE-MIT), read-fonts 0.46.0 (LICENSE-MIT), skrifa 0.49.0 (LICENSE-MIT)
 
 Copyright (c) 2019 Fontations Developers
 
@@ -3705,7 +3733,7 @@ LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
 OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 
----- fa9dc7e4b32a: used by fontique 0.11.1 (LICENSE-MIT)
+---- fa9dc7e4b32a: used by fontique 0.13.0 (LICENSE-MIT)
 
 Copyright 2024 the Parley Authors
 
@@ -4047,7 +4075,7 @@ LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
 OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 
----- 738d4a3e5122: used by glifo 0.3.0 (LICENSE-MIT)
+---- 738d4a3e5122: used by glifo 0.5.0 (LICENSE-MIT)
 
 Copyright 2025 the Vello Authors
 
@@ -4572,7 +4600,7 @@ COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER
 IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN
 CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 
----- 31b628c2f6d7: used by harfrust 0.12.0 (LICENSE), harfrust 0.15.0 (LICENSE)
+---- 31b628c2f6d7: used by harfrust 0.15.0 (LICENSE)
 
 The MIT License (MIT)
 
@@ -6451,7 +6479,7 @@ consider it more useful to permit linking proprietary applications with the
 library.  If this is what you want to do, use the GNU Lesser General
 Public License instead of this License.
 
----- 535a6aa345e8: used by sha2 0.11.1 (LICENSE-MIT)
+---- 535a6aa345e8: used by sha2 0.11.3 (LICENSE-MIT)
 
 Copyright (c) 2016-2026 The RustCrypto Project Developers
 Copyright (c) 2016 Artyom Pavlov
@@ -7555,7 +7583,7 @@ LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
 OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 
----- 033a9383ff21: used by unicode-bidi 0.3.18 (LICENSE-MIT), unicode-properties 0.1.4 (LICENSE-MIT), unicode-segmentation 1.13.3 (LICENSE-MIT), unicode-width 0.2.3 (LICENSE-MIT)
+---- 033a9383ff21: used by unicode-bidi 0.3.18 (LICENSE-MIT), unicode-properties 0.1.5 (LICENSE-MIT), unicode-segmentation 1.13.3 (LICENSE-MIT), unicode-width 0.2.3 (LICENSE-MIT)
 
 Copyright (c) 2015 The Rust Project Developers
 
@@ -7625,7 +7653,49 @@ not be used in advertising or otherwise to promote the sale, use or other
 dealings in these Data Files or Software without prior written
 authorization of the copyright holder.
 
----- a570e450131b: used by unicode-script 0.5.8 (LICENSE-APACHE)
+---- 8fa201617d2c: used by unicode-properties 0.1.5 (LICENSE-UNICODE)
+
+UNICODE LICENSE V3
+
+COPYRIGHT AND PERMISSION NOTICE
+
+Copyright © 1991-2026 Unicode, Inc.
+
+NOTICE TO USER: Carefully read the following legal agreement. BY
+DOWNLOADING, INSTALLING, COPYING OR OTHERWISE USING DATA FILES, AND/OR
+SOFTWARE, YOU UNEQUIVOCALLY ACCEPT, AND AGREE TO BE BOUND BY, ALL OF THE
+TERMS AND CONDITIONS OF THIS AGREEMENT. IF YOU DO NOT AGREE, DO NOT
+DOWNLOAD, INSTALL, COPY, DISTRIBUTE OR USE THE DATA FILES OR SOFTWARE.
+
+Permission is hereby granted, free of charge, to any person obtaining a
+copy of data files and any associated documentation (the "Data Files") or
+software and any associated documentation (the "Software") to deal in the
+Data Files or Software without restriction, including without limitation
+the rights to use, copy, modify, merge, publish, distribute, and/or sell
+copies of the Data Files or Software, and to permit persons to whom the
+Data Files or Software are furnished to do so, provided that either (a)
+this copyright and permission notice appear with all copies of the Data
+Files or Software, or (b) this copyright and permission notice appear in
+associated Documentation.
+
+THE DATA FILES AND SOFTWARE ARE PROVIDED "AS IS", WITHOUT WARRANTY OF ANY
+KIND, EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF
+MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT OF
+THIRD PARTY RIGHTS.
+
+IN NO EVENT SHALL THE COPYRIGHT HOLDER OR HOLDERS INCLUDED IN THIS NOTICE
+BE LIABLE FOR ANY CLAIM, OR ANY SPECIAL INDIRECT OR CONSEQUENTIAL DAMAGES,
+OR ANY DAMAGES WHATSOEVER RESULTING FROM LOSS OF USE, DATA OR PROFITS,
+WHETHER IN AN ACTION OF CONTRACT, NEGLIGENCE OR OTHER TORTIOUS ACTION,
+ARISING OUT OF OR IN CONNECTION WITH THE USE OR PERFORMANCE OF THE DATA
+FILES OR SOFTWARE.
+
+Except as contained in this notice, the name of a copyright holder shall
+not be used in advertising or otherwise to promote the sale, use or other
+dealings in these Data Files or Software without prior written
+authorization of the copyright holder.
+
+---- a570e450131b: used by unicode-script 0.5.9 (LICENSE-APACHE)
 
 Apache License
                         Version 2.0, January 2004
@@ -7829,7 +7899,7 @@ WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
 See the License for the specific language governing permissions and
 limitations under the License.
 
----- 66a2ea9ed607: used by unicode-script 0.5.8 (LICENSE-MIT)
+---- 66a2ea9ed607: used by unicode-script 0.5.9 (LICENSE-MIT)
 
 MIT License
 
@@ -7888,7 +7958,7 @@ OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR
 IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 
----- bfb09da988fc: used by vello_common 0.2.0 (LICENSE-MIT), vello_cpu 0.2.0 (LICENSE-MIT)
+---- bfb09da988fc: used by vello_common 0.4.0 (LICENSE-MIT), vello_cpu 0.4.0 (LICENSE-MIT)
 
 Copyright 2020 the Vello Authors
 
@@ -8415,7 +8485,7 @@ LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
 OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN
 THE SOFTWARE.
 
----- 783829b43aac: used by windows 0.62.2 (license-apache-2.0), windows_x86_64_gnu 0.52.6 (license-apache-2.0), windows-collections 0.3.2 (license-apache-2.0), windows-core 0.62.2 (license-apache-2.0), windows-future 0.3.2 (license-apache-2.0), windows-implement 0.60.2 (license-apache-2.0) and 9 more
+---- 783829b43aac: used by windows 0.62.2 (license-apache-2.0), windows_x86_64_gnu 0.52.6 (license-apache-2.0), windows-collections 0.3.2 (license-apache-2.0), windows-core 0.62.2 (license-apache-2.0), windows-future 0.3.2 (license-apache-2.0), windows-implement 0.60.2 (license-apache-2.0) and 11 more
 
 Apache License
                            Version 2.0, January 2004
@@ -8619,7 +8689,7 @@ Apache License
    See the License for the specific language governing permissions and
    limitations under the License.
 
----- ff82c90f8494: used by windows 0.62.2 (license-mit), windows_x86_64_gnu 0.52.6 (license-mit), windows-collections 0.3.2 (license-mit), windows-core 0.62.2 (license-mit), windows-future 0.3.2 (license-mit), windows-implement 0.60.2 (license-mit) and 9 more
+---- ff82c90f8494: used by windows 0.62.2 (license-mit), windows_x86_64_gnu 0.52.6 (license-mit), windows-collections 0.3.2 (license-mit), windows-core 0.62.2 (license-mit), windows-future 0.3.2 (license-mit), windows-implement 0.60.2 (license-mit) and 11 more
 
 MIT License
 
