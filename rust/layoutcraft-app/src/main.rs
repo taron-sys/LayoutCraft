@@ -4418,6 +4418,15 @@ label"), 0.0, 0.0, 0.0, 0.0, 0).unwrap();
         let made = driver.app.selected.clone().expect("the container is selected");
         assert!(driver.app.engine.container_members(0, &made).is_some(), "{}", driver.app.status);
         assert!(driver.app.command_search.is_empty() && driver.texts("Container").is_empty());
+        // Enter runs the first command in the list
+        driver.app.selected = Some(ids[1].clone());
+        driver.frames(3);
+        search(&mut driver, "contain");
+        driver.key(egui::Key::Enter, Modifiers::NONE);
+        driver.frames(3);
+        let second = driver.app.selected.clone().expect("the container is selected");
+        assert!(second != made && driver.app.engine.container_members(0, &second).is_some(), "{}", driver.app.status);
+        assert!(driver.app.command_search.is_empty() && driver.app.text_editor.is_none());
         search(&mut driver, "no such thing");
         assert_eq!(driver.texts("No command matches.").len(), 1);
         driver.key(egui::Key::Escape, Modifiers::NONE);
@@ -8570,10 +8579,15 @@ impl LayoutCraftApp {
                 if ui.input_mut(|input| input.consume_key(egui::Modifiers::ALT, egui::Key::Q)) {
                     field.request_focus();
                 }
-                search_field = Some(field.rect);
+                // Enter in the box is for the search alone: nothing else in the window acts on it
+                let entered = field.lost_focus() && ui.input_mut(|input| input.consume_key(egui::Modifiers::NONE, egui::Key::Enter));
+                search_field = Some((field.rect, entered));
             });
         });
-        if let Some(field) = search_field {
+        if let Some((field, entered)) = search_field {
+            if entered {
+                self.run_first_match(action);
+            }
             self.draw_command_search(&ctx, field, action);
         }
         let tab = self.ribbon.tabs[self.ribbon_tab.min(self.ribbon.tabs.len() - 1)].clone();
@@ -8595,6 +8609,21 @@ impl LayoutCraftApp {
             }
         }
         ui.add_space(2.0);
+    }
+
+    /// Enter in the search box: do what a click on the first command in the list does. A command that is greyed out, or that is more
+    /// than one button (a colour or font control, a gallery), is not run, and the status bar says so.
+    fn run_first_match(&mut self, action: &mut Option<Action>) {
+        let Some((_, _, id)) = ribbon::search(&self.ribbon, &self.command_search).into_iter().next() else {
+            return;
+        };
+        match ribbon::native(&id).filter(|native| self.command_enabled(*native)) {
+            Some(native) => {
+                self.press_command(native, self.command_selected(native), action);
+                self.command_search.clear();
+            }
+            None => self.status = format!("{}: Enter cannot run this here; use it in the list.", ribbon::label(&id)),
+        }
     }
 
     /// The list under the search box: each command that matches, as the control the ribbon itself draws for it, so that
@@ -8856,27 +8885,10 @@ impl LayoutCraftApp {
             return;
         }
         let native = ribbon::native(id);
-        let mut enabled = native.is_some_and(|command| !command.needs_document() || self.texture.is_some());
-        match native {
-            Some(ribbon::Native::Undo) => enabled &= self.engine.undo_depth() > 0,
-            Some(ribbon::Native::ReverseEnds) => enabled &= !self.selected_connectors().is_empty(),
-            Some(ribbon::Native::Redo) => enabled &= self.engine.can_redo(),
-            _ => {}
-        }
+        let enabled = native.is_some_and(|command| self.command_enabled(command));
         let label = ribbon::label(id);
         let icon = self.ribbon.icons.get(id).cloned();
-        let selected = (native == Some(ribbon::Native::Connector) && self.tool == Tool::Connector) || (native == Some(ribbon::Native::TextBox) && self.tool == Tool::Draw(5)) || (native == Some(ribbon::Native::Hand) && self.tool == Tool::Hand)
-            || (native == Some(ribbon::Native::ChangeShape) && self.change_shape)
-            || (native == Some(ribbon::Native::ConnectionPoint) && self.tool == Tool::ConnectionPoint)
-            || (native == Some(ribbon::Native::SnapGrid) && self.snap_grid)
-            || (native == Some(ribbon::Native::SnapShapes) && self.snap_shapes)
-            || (native == Some(ribbon::Native::SnapGuides) && self.snap_guides)
-            || (native == Some(ribbon::Native::ShowGrid) && self.show_grid)
-            || (native == Some(ribbon::Native::ShowRulers) && self.show_rulers)
-            || (native == Some(ribbon::Native::ShowGuides) && self.show_guides)
-            || (native == Some(ribbon::Native::ConnectArrows) && self.connect_arrows)
-            || (native == Some(ribbon::Native::Inspector) && self.inspector_open)
-            || (native == Some(ribbon::Native::Painter) && self.painter.is_some());
+        let selected = native.is_some_and(|command| self.command_selected(command));
         let compact = self.ribbon_compact;
         let large = std::mem::take(&mut self.ribbon_large);
         let response = match icon.and_then(|name| self.icon_texture(ctx, &name)) {
@@ -8900,36 +8912,69 @@ impl LayoutCraftApp {
         };
         if enabled && response.clicked() {
             if let Some(native) = native {
-                match native {
-                    ribbon::Native::Connector => self.tool = if selected { Tool::Select } else { Tool::Connector },
-                    ribbon::Native::TextBox => self.tool = if selected { Tool::Select } else { Tool::Draw(5) },
-                    ribbon::Native::Hand => self.tool = if selected { Tool::Select } else { Tool::Hand },
-                    ribbon::Native::ConnectionPoint => self.toggle_connection_point_tool(),
-                    ribbon::Native::ChangeShape => {
-                        self.change_shape = !self.change_shape && self.selected.is_some();
-                        if self.change_shape {
-                            self.shapes_open = true;
-                            self.shapes_minimised = false;
-                            self.armed_master = None;
-                            self.status = "Change Shape: click a shape in the Shapes panel (Esc cancels).".to_string();
-                        } else if self.selected.is_none() {
-                            self.status = "Select the shape to change first.".to_string();
-                        }
-                    }
-                    ribbon::Native::SnapGrid => self.snap_grid = !self.snap_grid,
-                    ribbon::Native::SnapShapes => self.snap_shapes = !self.snap_shapes,
-                    ribbon::Native::SnapGuides => self.snap_guides = !self.snap_guides,
-                    ribbon::Native::ShowGrid => self.show_grid = !self.show_grid,
-                    ribbon::Native::ConnectArrows => self.connect_arrows = !self.connect_arrows,
-                    ribbon::Native::Inspector => self.inspector_open = !self.inspector_open,
-                    ribbon::Native::ShowRulers => self.show_rulers = !self.show_rulers,
-                    ribbon::Native::ShowGuides => {
-                        self.show_guides = !self.show_guides;
-                        self.selected_guide = None;
-                    }
-                    other => *action = Some(Self::action_for(other)),
+                self.press_command(native, selected, action);
+            }
+        }
+    }
+
+    /// Whether a command can be used now.
+    fn command_enabled(&self, command: ribbon::Native) -> bool {
+        let usable = !command.needs_document() || self.texture.is_some();
+        usable
+            && match command {
+                ribbon::Native::Undo => self.engine.undo_depth() > 0,
+                ribbon::Native::ReverseEnds => !self.selected_connectors().is_empty(),
+                ribbon::Native::Redo => self.engine.can_redo(),
+                _ => true,
+            }
+    }
+
+    /// Whether a command that switches something is on.
+    fn command_selected(&self, native: ribbon::Native) -> bool {
+        (native == ribbon::Native::Connector && self.tool == Tool::Connector) || (native == ribbon::Native::TextBox && self.tool == Tool::Draw(5)) || (native == ribbon::Native::Hand && self.tool == Tool::Hand)
+            || (native == ribbon::Native::ChangeShape && self.change_shape)
+            || (native == ribbon::Native::ConnectionPoint && self.tool == Tool::ConnectionPoint)
+            || (native == ribbon::Native::SnapGrid && self.snap_grid)
+            || (native == ribbon::Native::SnapShapes && self.snap_shapes)
+            || (native == ribbon::Native::SnapGuides && self.snap_guides)
+            || (native == ribbon::Native::ShowGrid && self.show_grid)
+            || (native == ribbon::Native::ShowRulers && self.show_rulers)
+            || (native == ribbon::Native::ShowGuides && self.show_guides)
+            || (native == ribbon::Native::ConnectArrows && self.connect_arrows)
+            || (native == ribbon::Native::Inspector && self.inspector_open)
+            || (native == ribbon::Native::Painter && self.painter.is_some())
+    }
+
+    /// What one press of a command does (`on`: it is switched on now).
+    fn press_command(&mut self, native: ribbon::Native, on: bool, action: &mut Option<Action>) {
+        match native {
+            ribbon::Native::Connector => self.tool = if on { Tool::Select } else { Tool::Connector },
+            ribbon::Native::TextBox => self.tool = if on { Tool::Select } else { Tool::Draw(5) },
+            ribbon::Native::Hand => self.tool = if on { Tool::Select } else { Tool::Hand },
+            ribbon::Native::ConnectionPoint => self.toggle_connection_point_tool(),
+            ribbon::Native::ChangeShape => {
+                self.change_shape = !self.change_shape && self.selected.is_some();
+                if self.change_shape {
+                    self.shapes_open = true;
+                    self.shapes_minimised = false;
+                    self.armed_master = None;
+                    self.status = "Change Shape: click a shape in the Shapes panel (Esc cancels).".to_string();
+                } else if self.selected.is_none() {
+                    self.status = "Select the shape to change first.".to_string();
                 }
             }
+            ribbon::Native::SnapGrid => self.snap_grid = !self.snap_grid,
+            ribbon::Native::SnapShapes => self.snap_shapes = !self.snap_shapes,
+            ribbon::Native::SnapGuides => self.snap_guides = !self.snap_guides,
+            ribbon::Native::ShowGrid => self.show_grid = !self.show_grid,
+            ribbon::Native::ConnectArrows => self.connect_arrows = !self.connect_arrows,
+            ribbon::Native::Inspector => self.inspector_open = !self.inspector_open,
+            ribbon::Native::ShowRulers => self.show_rulers = !self.show_rulers,
+            ribbon::Native::ShowGuides => {
+                self.show_guides = !self.show_guides;
+                self.selected_guide = None;
+            }
+            other => *action = Some(Self::action_for(other)),
         }
     }
 
