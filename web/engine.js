@@ -20,7 +20,9 @@ export async function loadEngine(source) {
   const check = (status) => { if (status !== 0) throw new Error(output() || `engine error ${status}`); };
   const text = (status) => { check(status); return output(); };
   /** Call an export that reads `bytes` from wasm memory; returns its output text. */
-  const withBytes = (bytes, call) => {
+  const withBytes = (input, call) => {
+    // a file read in the browser arrives as an ArrayBuffer, which has no length
+    const bytes = input instanceof Uint8Array ? input : new Uint8Array(input);
     const size = Math.max(1, bytes.length);
     const ptr = x.vl_alloc(size);
     new Uint8Array(x.memory.buffer, ptr, bytes.length).set(bytes);
@@ -325,8 +327,18 @@ export async function loadEngine(source) {
     },
     /**
      * The drawing as a PDF (the Rust export): a vector page where everything on it can be drawn, else a picture of the page at `scale` times 96 dpi, on paper of
-     * the CSS colour `paper`; the fonts of setPdfFonts are embedded. Returns `{bytes, pages, vectorPages, fallbacks, embeddedFonts}`.
+     * the CSS colour `paper`; the fonts of setPdfFonts are embedded. Returns `{bytes, pages, vectorPages, fallbacks, embeddedFonts, drawnPictures}`. The core has no
+     * installed fonts here: give a picture of every page in `drawnPictures` with setPdfPicture and export again, or their text is missing.
      */
+    /** A JPEG the host drew of page `page` for the next exportPdf; without arguments all pictures are forgotten. */
+    setPdfPicture(page = 0, width = 0, height = 0, jpeg = new Uint8Array(0)) {
+      const size = Math.max(1, jpeg.length);
+      const ptr = x.vl_alloc(size);
+      new Uint8Array(x.memory.buffer, ptr, jpeg.length).set(jpeg);
+      const status = x.vl_pdf_picture(page, width, height, ptr, jpeg.length);
+      x.vl_dealloc(ptr, size);
+      check(status);
+    },
     exportPdf({ scale = 2, paper = '#ffffff' } = {}) {
       const p = encoder.encode(String(paper));
       const ptr = x.vl_alloc(Math.max(1, p.length));

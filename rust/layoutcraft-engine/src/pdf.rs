@@ -5,6 +5,8 @@
 use std::io::Write;
 
 use crate::svgpdf::PdfPage;
+use std::collections::HashMap;
+
 use crate::ttf::PdfFonts;
 use crate::svgutil::{js_round, js_string};
 use crate::Engine;
@@ -14,6 +16,16 @@ pub enum PdfPageOut {
     Vector(PdfPage),
     /// A picture of the page: its pixel size, the Flate (zlib) compressed 8 bit RGB rows and the page size in points.
     Raster { pixel_width: u32, pixel_height: u32, rgb_flate: Vec<u8>, width_pt: f64, height_pt: f64 },
+    /// A picture of the page that the host drew, as a JPEG.
+    Jpeg { pixel_width: u32, pixel_height: u32, jpeg: Vec<u8>, width_pt: f64, height_pt: f64 },
+}
+
+/// A picture of one page drawn by the host (`export_pdf_pictures`): baseline RGB JPEG data and its size in pixels.
+#[derive(Clone)]
+pub struct HostPicture {
+    pub jpeg: Vec<u8>,
+    pub pixel_width: u32,
+    pub pixel_height: u32,
 }
 
 fn num(n: f64) -> String {
@@ -108,7 +120,7 @@ pub fn build_pdf_with(pages: &[PdfPageOut], title: &str, fonts: Option<&PdfFonts
                 let pattern_nos = v.patterns.iter().map(|_| { next += 1; next - 1 }).collect();
                 Numbered { page, content, font_nos, pattern_nos, image: 0 }
             }
-            PdfPageOut::Raster { .. } => {
+            PdfPageOut::Raster { .. } | PdfPageOut::Jpeg { .. } => {
                 let image = next;
                 next += 1;
                 Numbered { page, content, font_nos: vec![], pattern_nos: vec![], image }
@@ -159,7 +171,8 @@ pub fn build_pdf_with(pages: &[PdfPageOut], title: &str, fonts: Option<&PdfFonts
                     out.extend_from_slice(format!("{dict}\nendobj\n").as_bytes());
                 }
             }
-            PdfPageOut::Raster { pixel_width, pixel_height, rgb_flate, width_pt, height_pt } => {
+            PdfPageOut::Raster { pixel_width, pixel_height, rgb_flate: data, width_pt, height_pt } | PdfPageOut::Jpeg { pixel_width, pixel_height, jpeg: data, width_pt, height_pt } => {
+                let filter = if matches!(p, PdfPageOut::Jpeg { .. }) { "DCTDecode" } else { "FlateDecode" };
                 let (w, h) = (num(*width_pt), num(*height_pt));
                 begin(&mut out, &mut offsets, n.page);
                 out.extend_from_slice(format!("<< /Type /Page /Parent 2 0 R /MediaBox [0 0 {w} {h}] /Resources << /XObject << /Im0 {} 0 R >> /ProcSet [/PDF /ImageC] >> /Contents {} 0 R >>\nendobj\n", n.image, n.content).as_bytes());
@@ -167,8 +180,8 @@ pub fn build_pdf_with(pages: &[PdfPageOut], title: &str, fonts: Option<&PdfFonts
                 begin(&mut out, &mut offsets, n.content);
                 out.extend_from_slice(format!("<< /Length {} >>\nstream\n{stream}endstream\nendobj\n", stream.len()).as_bytes());
                 begin(&mut out, &mut offsets, n.image);
-                out.extend_from_slice(format!("<< /Type /XObject /Subtype /Image /Width {pixel_width} /Height {pixel_height} /ColorSpace /DeviceRGB /BitsPerComponent 8 /Filter /FlateDecode /Length {} >>\nstream\n", rgb_flate.len()).as_bytes());
-                out.extend_from_slice(rgb_flate);
+                out.extend_from_slice(format!("<< /Type /XObject /Subtype /Image /Width {pixel_width} /Height {pixel_height} /ColorSpace /DeviceRGB /BitsPerComponent 8 /Filter /{filter} /Length {} >>\nstream\n", data.len()).as_bytes());
+                out.extend_from_slice(data);
                 out.extend_from_slice(b"\nendstream\nendobj\n");
             }
         }
@@ -240,6 +253,8 @@ pub struct PdfExport {
     pub fallbacks: Vec<String>,
     /// how many fonts the file embeds
     pub embedded_fonts: usize,
+    /// the pages (counted from 0) that the core drew as pictures itself, because the host gave none
+    pub drawn_pictures: Vec<usize>,
 }
 
 impl Engine {
@@ -249,7 +264,13 @@ impl Engine {
     }
 
     /// The same on paper of the colour `paper` (CSS colour), with the fonts the vector pages may embed as TrueType subsets (`None`: the standard fonts only).
-    pub fn export_pdf_with(&self, scale: f64, paper: &str, mut fonts: Option<PdfFonts>) -> Result<PdfExport, String> {
+    pub fn export_pdf_with(&self, scale: f64, paper: &str, fonts: Option<PdfFonts>) -> Result<PdfExport, String> {
+        self.export_pdf_pictures(scale, paper, fonts, &HashMap::new())
+    }
+
+    /// The same, with pictures the host drew itself (by page, counted from 0) for pages the vector converter cannot draw. A host without installed fonts (the
+    /// browser build) has to give them: the core's own rasteriser would leave the text out there. `PdfExport::drawn_pictures` says which pages still need one.
+    pub fn export_pdf_pictures(&self, scale: f64, paper: &str, mut fonts: Option<PdfFonts>, pictures: &HashMap<usize, HostPicture>) -> Result<PdfExport, String> {
         if let Some(f) = fonts.as_mut() {
             f.reset_used();
         }
@@ -257,7 +278,7 @@ impl Engine {
         let names: serde_json::Value = serde_json::from_str(&self.page_names_json()?).map_err(|e| e.to_string())?;
         let scale = scale.clamp(1.0, 4.0);
         let mut pages = Vec::new();
-        let (mut vector_pages, mut fallbacks) = (0, Vec::new());
+        let (mut vector_pages, mut fallbacks, mut drawn_pictures) = (0, Vec::new(), Vec::new());
         for p in 0..count {
             match self.pdf_page_with(p, paper, fonts.as_mut())? {
                 Ok(v) => {
@@ -266,6 +287,15 @@ impl Engine {
                 }
                 Err(why) => {
                     fallbacks.push(format!("page {}: {}", p + 1, why.0));
+                    if let Some(picture) = pictures.get(&p) {
+                        if !picture.jpeg.starts_with(&[0xff, 0xd8]) || picture.pixel_width == 0 || picture.pixel_height == 0 {
+                            return Err(format!("the picture of page {} is not a JPEG", p + 1));
+                        }
+                        let points = |pixels: u32| (f64::from(pixels) / scale) * 0.75;
+                        pages.push(PdfPageOut::Jpeg { pixel_width: picture.pixel_width, pixel_height: picture.pixel_height, jpeg: picture.jpeg.clone(), width_pt: points(picture.pixel_width), height_pt: points(picture.pixel_height) });
+                        continue;
+                    }
+                    drawn_pictures.push(p);
                     let (w, h, rgb) = self.render_page_rgb(p, scale)?;
                     let mut z = flate2::write::ZlibEncoder::new(Vec::new(), flate2::Compression::default());
                     z.write_all(&rgb).map_err(|e| e.to_string())?;
@@ -276,7 +306,7 @@ impl Engine {
         }
         let title = names.get(0).and_then(serde_json::Value::as_str).filter(|n| !n.is_empty()).unwrap_or("Drawing").to_string();
         let bytes = build_pdf_with(&pages, &title, fonts.as_ref())?;
-        Ok(PdfExport { bytes, pages: count, vector_pages, fallbacks, embedded_fonts: fonts.as_ref().map_or(0, PdfFonts::embedded_count) })
+        Ok(PdfExport { bytes, pages: count, vector_pages, fallbacks, embedded_fonts: fonts.as_ref().map_or(0, PdfFonts::embedded_count), drawn_pictures })
     }
 }
 

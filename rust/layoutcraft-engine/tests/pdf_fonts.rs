@@ -2,6 +2,7 @@
 //! (`fixtures/public`) and the open-licence fonts of the web shell (`web/fonts`); a checkout without the fonts skips the test.
 use std::collections::HashMap;
 
+use layoutcraft_engine::pdf::HostPicture;
 use layoutcraft_engine::ttf::PdfFonts;
 use layoutcraft_engine::Engine;
 
@@ -61,4 +62,21 @@ fn the_paper_colour_is_the_one_given() {
     assert!(count(&white.bytes, "q 1 1 1 rg 0 0 ") >= 1 || white.vector_pages == 0);
     assert!(count(&yellow.bytes, "q 1 1 0 rg 0 0 ") >= 1 || yellow.vector_pages == 0);
     assert_ne!(white.bytes, yellow.bytes);
+}
+
+#[test]
+fn a_page_the_host_pictured_goes_in_as_its_jpeg() {
+    // a pattern fill is something the vector converter does not draw
+    let mut engine = Engine::new();
+    engine.open(std::fs::read(concat!(env!("CARGO_MANIFEST_DIR"), "/../../fixtures/public/sources/public-picture.vsdx")).expect("public sample")).expect("opens");
+    let own = engine.export_pdf_with(2.0, "#ffffff", None).expect("pdf");
+    assert_eq!(own.drawn_pictures, [0], "the sample's page becomes a picture: {:?}", own.fallbacks);
+    let jpeg = vec![0xff, 0xd8, 0x12, 0x34, 0x56, 0xff, 0xd9];
+    let pictures = HashMap::from([(0, HostPicture { jpeg: jpeg.clone(), pixel_width: 40, pixel_height: 20 })]);
+    let given = engine.export_pdf_pictures(2.0, "#ffffff", None, &pictures).expect("pdf");
+    assert!(given.drawn_pictures.is_empty());
+    assert_eq!(count(&given.bytes, "/Filter /DCTDecode"), 1);
+    assert!(given.bytes.windows(jpeg.len()).any(|w| w == jpeg.as_slice()), "the host's JPEG is in the file unchanged");
+    let junk = HashMap::from([(0, HostPicture { jpeg: b"not a picture".to_vec(), pixel_width: 40, pixel_height: 20 })]);
+    assert!(engine.export_pdf_pictures(2.0, "#ffffff", None, &junk).is_err());
 }

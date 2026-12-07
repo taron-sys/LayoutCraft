@@ -15,6 +15,8 @@ struct State {
     pdf_fonts: Option<layoutcraft_engine::ttf::PdfFonts>,
     /// what the last `vl_export_pdf` did, as JSON (`vl_export_pdf_info`)
     pdf_info: String,
+    /// the pictures of pages the host drew for the PDF (`vl_pdf_picture`), by page
+    pdf_pictures: std::collections::HashMap<usize, layoutcraft_engine::pdf::HostPicture>,
 }
 
 impl std::ops::Deref for State {
@@ -474,13 +476,13 @@ pub unsafe extern "C" fn vl_pdf_fonts(ptr: *const u8, len: usize) -> i32 {
 pub unsafe extern "C" fn vl_export_pdf(scale: f64, paper_ptr: *const u8, paper_len: usize) -> i32 {
     let paper = if paper_len == 0 { "#ffffff".to_string() } else { String::from_utf8_lossy(std::slice::from_raw_parts(paper_ptr, paper_len)).into_owned() };
     let result = STATE.with(|state| {
-        let fonts = state.borrow().pdf_fonts.clone();
-        state.borrow().engine.export_pdf_with(scale, &paper, fonts)
+        let state = state.borrow();
+        state.engine.export_pdf_pictures(scale, &paper, state.pdf_fonts.clone(), &state.pdf_pictures)
     });
     match result {
         Ok(made) => STATE.with(|state| {
             let mut state = state.borrow_mut();
-            state.pdf_info = serde_json::json!({ "pages": made.pages, "vectorPages": made.vector_pages, "fallbacks": made.fallbacks, "embeddedFonts": made.embedded_fonts }).to_string();
+            state.pdf_info = serde_json::json!({ "pages": made.pages, "vectorPages": made.vector_pages, "fallbacks": made.fallbacks, "embeddedFonts": made.embedded_fonts, "drawnPictures": made.drawn_pictures }).to_string();
             state.out = made.bytes;
             0
         }),
@@ -488,7 +490,26 @@ pub unsafe extern "C" fn vl_export_pdf(scale: f64, paper_ptr: *const u8, paper_l
     }
 }
 
-/// What the last `vl_export_pdf` did, as JSON in the output buffer: `{pages, vectorPages, fallbacks, embeddedFonts}`.
+/// A picture the host drew of page `page` (counted from 0) for the next `vl_export_pdf`: `len` bytes of JPEG at `ptr`, `width` by `height` pixels. `len` 0 forgets
+/// all pictures.
+///
+/// # Safety
+/// `ptr` must point to `len` initialised bytes.
+#[no_mangle]
+pub unsafe extern "C" fn vl_pdf_picture(page: usize, width: u32, height: u32, ptr: *const u8, len: usize) -> i32 {
+    let jpeg = if len == 0 { None } else { Some(std::slice::from_raw_parts(ptr, len).to_vec()) };
+    STATE.with(|state| {
+        let pictures = &mut state.borrow_mut().pdf_pictures;
+        match jpeg {
+            Some(jpeg) => drop(pictures.insert(page, layoutcraft_engine::pdf::HostPicture { jpeg, pixel_width: width, pixel_height: height })),
+            None => pictures.clear(),
+        }
+    });
+    0
+}
+
+/// What the last `vl_export_pdf` did, as JSON in the output buffer: `{pages, vectorPages, fallbacks, embeddedFonts, drawnPictures}` (`drawnPictures`: the pages the
+/// core had to picture itself, without text in the browser; give those with `vl_pdf_picture` and export again).
 #[no_mangle]
 pub extern "C" fn vl_export_pdf_info() -> i32 {
     let info = STATE.with(|state| state.borrow().pdf_info.clone());
