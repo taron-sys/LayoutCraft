@@ -917,6 +917,54 @@ pub extern "C" fn vl_stencil_builtin() -> i32 {
     }
 }
 
+/// A new stencil without shapes (`Engine::stencil_new`): JSON like `vl_stencil_open`.
+#[no_mangle]
+pub extern "C" fn vl_stencil_new() -> i32 {
+    match STATE.with(|state| state.borrow_mut().engine.stencil_new()) {
+        Ok(text) => {
+            set_out(text);
+            0
+        }
+        Err(message) => fail(message),
+    }
+}
+
+/// Add shapes of `page` to stencil `index` as one master (`Engine::stencil_add_master`). The text at `ptr` is the master's name
+/// on the first line and one shape id on each further line. JSON `{id, name, masters}` in the output buffer.
+///
+/// # Safety
+/// `ptr` must point to `len` bytes of UTF-8 (from `vl_alloc`).
+#[no_mangle]
+pub unsafe extern "C" fn vl_stencil_add_master(index: i32, page: i32, ptr: *const u8, len: usize) -> i32 {
+    let Ok(text) = std::str::from_utf8(std::slice::from_raw_parts(ptr, len)) else {
+        return fail("the name and ids are not UTF-8");
+    };
+    let mut lines = text.lines();
+    let name = lines.next().unwrap_or("").to_string();
+    let ids: Vec<String> = lines.map(str::trim).filter(|l| !l.is_empty()).map(str::to_string).collect();
+    let result = STATE.with(|state| state.borrow_mut().engine.stencil_add_master(index.max(0) as usize, page.max(0) as usize, &ids, &name));
+    match result {
+        Ok(text) => {
+            set_out(text);
+            0
+        }
+        Err(message) => fail(message),
+    }
+}
+
+/// The bytes of stencil `index` as a `.vssx` file in the output buffer.
+#[no_mangle]
+pub extern "C" fn vl_stencil_export(index: i32) -> i32 {
+    let result = STATE.with(|state| state.borrow().engine.stencil_export(index.max(0) as usize));
+    match result {
+        Ok(bytes) => {
+            STATE.with(|state| state.borrow_mut().out = bytes);
+            0
+        }
+        Err(message) => fail(message),
+    }
+}
+
 /// Forget stencil `index` (frees its memory); the other stencils keep their numbers.
 #[no_mangle]
 pub extern "C" fn vl_stencil_close(index: i32) -> i32 {
