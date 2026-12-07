@@ -52,6 +52,7 @@ is intended to be read before changing the importer or writer.
 - [53 Package check (read-only)](53-package-check.md) — what `validate_package` checks, and what it found on the local corpus
 - [54 My Shapes folder and empty stencils](54-my-shapes.md) — measured in Visio, and what the menu does
 - [55 Open and Repair](55-open-and-repair.md) — what is repaired on a copy, and the Visio measurements behind it
+- [56 Text on a line](56-line-labels.md) — measured in Visio: margins that leave no height
 - [Feature names](feature-names.md) — naming checks and the labels to ship (naming policy record, not legal advice)
 
 ## Quick start

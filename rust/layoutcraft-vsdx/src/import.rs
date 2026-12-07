@@ -2216,11 +2216,22 @@ fn text_block(node: &ResolvedShape, styles: &DocumentStyles, w_px: f64, h_px: f6
     let top = margin("TopMargin");
     let bottom = margin("BottomMargin");
     if !node.cells.contains_key("TxtWidth") || !node.cells.contains_key("TxtHeight") {
+        // The margins can leave no height at all (a line is 0 high). Visio still aligns to them: top starts at the top margin,
+        // bottom ends at the bottom margin, middle centres between the two. The thinnest block drawn stays there.
+        let (mut y, mut height) = (top * DPI, (h_in - top - bottom) * DPI);
+        if height < 4.0 {
+            y = match vertical_align(node).as_deref() {
+                Some("top") => y,
+                Some("bottom") => (h_in - bottom) * DPI - 4.0,
+                _ => (top + h_in - bottom) / 2.0 * DPI - 2.0,
+            };
+            height = 4.0;
+        }
         return json!({
             "x": left * DPI,
-            "y": top * DPI,
+            "y": y,
             "w": ((w_in - left - right) * DPI).max(4.0),
-            "h": ((h_in - top - bottom) * DPI).max(4.0),
+            "h": height,
         });
     }
     let width = numeric_cell(node.cells.get("TxtWidth")).unwrap_or(w_in);
@@ -4836,7 +4847,7 @@ fn row_cell_num(row: &crate::shapes::SectionRow, name: &str) -> Option<f64> {
 
 #[cfg(test)]
 mod text_background_tests {
-    use super::{text_background, Theme};
+    use super::{text_background, text_block, DocumentStyles, Theme};
     use crate::shapes::{Cell, ResolvedShape};
 
     fn shape(cells: &[(&str, &str)]) -> ResolvedShape {
@@ -4863,6 +4874,20 @@ mod text_background_tests {
     #[test]
     fn a_plain_two_dimensional_shape_still_gets_none() {
         assert_eq!(text_background(&shape(&[("TextBkgnd", "2")]), &Theme::default()), None);
+    }
+
+    #[test]
+    fn the_label_of_a_line_sits_on_the_side_of_it_that_its_alignment_names() {
+        let block = |align: &str| {
+            let line = shape(&[("Width", "5"), ("Height", "0"), ("TopMargin", "0.05"), ("BottomMargin", "0.05"), ("VerticalAlign", align)]);
+            let block = text_block(&line, &DocumentStyles::default(), 480.0, 2.0);
+            let number = |key: &str| block[key].as_f64().unwrap();
+            (number("y"), number("y") + number("h"))
+        };
+        let (top, middle, bottom) = (block("0"), block("1"), block("2"));
+        assert!(top.0 > 0.0, "top aligned text starts below the line: {top:?}");
+        assert!((middle.0 + middle.1).abs() < 1e-6, "middle aligned text is centred on the line: {middle:?}");
+        assert!(bottom.1 < 0.0, "bottom aligned text ends above the line: {bottom:?}");
     }
 }
 
