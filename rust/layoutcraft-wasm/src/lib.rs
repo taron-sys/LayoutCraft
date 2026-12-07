@@ -389,6 +389,19 @@ pub extern "C" fn vl_svg_print(page: i32) -> i32 {
     render_svg(page, true)
 }
 
+/// The whole drawing as one self-contained web page (`Engine::export_webpage`: a tab per page, the pages' SVG inline, the shapes' safe hyperlinks as links)
+/// as JSON in the output buffer: `{html, links, dropped}` (links written, links left out because their address is not safe).
+#[no_mangle]
+pub extern "C" fn vl_export_webpage() -> i32 {
+    match STATE.with(|state| state.borrow().engine.export_webpage()) {
+        Ok(made) => {
+            set_out(serde_json::json!({ "html": made.html, "links": made.links, "dropped": made.dropped }).to_string());
+            0
+        }
+        Err(message) => fail(message),
+    }
+}
+
 fn render_svg(page: i32, print: bool) -> i32 {
     STATE.with(|state| {
         let svg = state.borrow().engine.svg(page.max(0) as usize, print);

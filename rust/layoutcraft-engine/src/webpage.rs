@@ -1,4 +1,4 @@
-//! File > Export > Web page: a Rust port of `web/webpage.js` (docs/34, step N4.6). The pages' SVG are put inline into one self-contained HTML file (live, selectable text) and the
+//! File > Export > Web page: the one implementation (desktop app, MCP server and, through `vl_export_webpage`, the web shell). It was ported from `web/webpage.js` (docs/34, step N4.6), which has been removed; `tests/webpage_oracle.rs` keeps what that JavaScript gave as a regression record. The pages' SVG are put inline into one self-contained HTML file (live, selectable text) and the
 //! hyperlinks of the shapes become real `<a>` elements around the shapes. Same text as the web (`tests/webpage_oracle.rs` compares them on every example drawing).
 use serde_json::Value;
 

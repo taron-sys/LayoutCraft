@@ -5,7 +5,6 @@ import { svgToDxf } from './svgdxf.js';
 import { importExcalidraw } from './excalidraw.js';
 import { exportExcalidraw } from './excalidraw-export.js';
 import { exportDrawio } from './drawio-export.js';
-import { buildWebPage } from './webpage.js';
 import { importDrawio } from './drawio.js';
 import { familiesInSvg, loadPdfFonts } from './pdffonts.js';
 import { buildZip } from './zip.js';
@@ -1366,23 +1365,10 @@ async function exportAllPages({ format = 'svg', scale = 2 } = {}) {
 }
 /** Save as web page (FILE-18): ONE self-contained HTML file; every page is a picture (an SVG data URI, so the pages cannot clash over ids) under a tab bar. */
 async function exportWebPage() {
-  // FILE-18 (steps 292, 306): one self-contained HTML file, a tab per page; the pages' SVG are inline (live, selectable text) and the shapes' hyperlinks are real links (web/webpage.js)
-  const saved = page;
-  const pages = [];
-  try {
-    for (let p = 0; p < engine.pageCount(); p++) {
-      page = p;
-      const one = await exportData({ format: 'svg', scope: 'page' });
-      const svg = new TextDecoder().decode(one.bytes);
-      const links = {};
-      for (const vid of new Set([...svg.matchAll(/<g data-vid="([^"]+)"/g)].map((m) => m[1]))) {
-        try { const list = engine.hyperlinks(p, vid); if (list.length) links[vid] = list; } catch { /* a shape without links data */ }
-      }
-      pages.push({ name: engine.pageNames()[p] || `Page ${p + 1}`, width: one.width, height: one.height, svg, links });
-    }
-  } finally { page = saved; }
-  const made = buildWebPage(pages, { title: engine.pageNames()[0] || 'Drawing' });
-  return { bytes: new TextEncoder().encode(made.html), mime: 'text/html', pages: pages.length, links: made.links, droppedLinks: made.dropped, name: `${(engine.pageNames()[0] || 'drawing').replace(/[^\w.-]+/g, '_')}.html` };
+  // FILE-18 (steps 292, 306): one self-contained HTML file, a tab per page; the pages' SVG are inline (live, selectable text) and the shapes' hyperlinks are real links.
+  // The Rust core builds the file (it draws the pages itself and reads the shapes' hyperlinks).
+  const made = engine.exportWebPage();
+  return { bytes: new TextEncoder().encode(made.html), mime: 'text/html', pages: engine.pageCount(), links: made.links, droppedLinks: made.dropped, name: `${(engine.pageNames()[0] || 'drawing').replace(/[^\w.-]+/g, '_')}.html` };
 }
 $('exportBtn').onclick = () => { $('exScope').querySelector('option[value=selection]').disabled = !selection.length; $('exScope').value = selection.length ? $('exScope').value : 'page'; $('exportDialog').showModal(); };
 /** Copy as image (PRINT-10): the selection (the page when nothing is selected) as a PNG on the clipboard. */
