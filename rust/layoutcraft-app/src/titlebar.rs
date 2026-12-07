@@ -148,7 +148,7 @@ fn window_button(ui: &mut egui::Ui, size: egui::Vec2, glyph: Glyph, name: &str) 
     system_tooltip(ui, &response, system_hover && !response.hovered(), name);
     let active = response.hovered() || response.has_focus() || system_hover;
     let (fill, ink) = match (close, active) {
-        (true, true) => (egui::Color32::from_rgb(0xc4, 0x2b, 0x1c), egui::Color32::WHITE),
+        (true, true) => (super::appearance::mark::CLOSE, egui::Color32::WHITE),
         (false, true) => (visuals.widgets.hovered.weak_bg_fill, visuals.strong_text_color()),
         _ => (egui::Color32::TRANSPARENT, visuals.text_color()),
     };

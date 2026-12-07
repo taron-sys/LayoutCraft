@@ -144,7 +144,7 @@ impl LayoutCraftApp {
                 }
             }
         }
-        let colour = egui::Color32::from_rgb(0, 100, 190);
+        let colour = super::appearance::mark::POINT;
         // where a point being moved would be let go
         if let Some((moving, pointer)) = self.moving_point.as_ref().zip(response.ctx.pointer_latest_pos()) {
             if let Ok((across, up)) = self.box_fraction(&moving.id, self.screen_to_scene(pointer, image_rect)) {
