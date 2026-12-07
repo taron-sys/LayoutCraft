@@ -70,7 +70,7 @@ layers; guides; ungrouping imported groups.
 | Adding or removing lanes of an imported cross-functional chart | Unverified | |
 | `docProps/thumbnail` is not regenerated | Code | Nothing writes it when an opened drawing is edited |
 | Page titles in `docProps/app.xml` are not updated when pages change | Code | No code writes `TitlesOfParts` |
-| No schema or Visio validation of saved files | Code | See section 7 |
+| No schema or Visio validation of saved files | Code | See section 7. A read-only check of the package (ZIP, content types, relationships, XML well-formed) exists since 2026-12-07 ([53](53-package-check.md)); the file-format and reference layers do not |
 
 ## 4. Building a package from the model
 
@@ -106,7 +106,7 @@ setup are not carried over; connectors keep only their current route; the theme 
 | Gap | Status | Notes |
 | --- | --- | --- |
 | No Visio round trip in CI | Code | CI runs the tests on three systems and the public conformance fixtures |
-| No XSD validation against [MS-VSDX] | Code | |
+| No XSD validation against [MS-VSDX] | Code | The package layer of [53](53-package-check.md) exists; required elements and attributes are not checked |
 | Tests that need the private corpus do not run without it | Code | `cfg(private_fixtures)`, [38](38-private-fixtures.md) |
 | `dxf_oracle` and `webpage_oracle` fail on one local sample drawing | Measured | On a maintainer machine with the private files, 2026-11-26 |
 | No test for very large documents or memory use | Unverified | |

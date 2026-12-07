@@ -205,3 +205,94 @@ fn a_metafile_image_inside_a_gdi_plus_picture_is_drawn() {
     let svg = emf_to_svg_at(&outer, None).unwrap().svg;
     assert!(svg.contains("<image") && svg.contains("data:image/svg+xml;base64,"), "the nested picture is missing: {svg}");
 }
+
+/// An EMF+ image object that holds a placeable WMF (metafile type 2, as Visio's Cloud stencil does) and the drawing of it.
+#[test]
+fn a_wmf_picture_inside_a_gdi_plus_picture_is_drawn() {
+    fn wmf_rec(func: u16, params: &[i16]) -> Vec<u8> {
+        let mut out = ((3 + params.len()) as u32).to_le_bytes().to_vec();
+        out.extend(func.to_le_bytes());
+        for p in params {
+            out.extend(p.to_le_bytes());
+        }
+        out
+    }
+    let mut wmf = Vec::new();
+    wmf.extend(0x9AC6_CDD7u32.to_le_bytes()); // placeable header
+    wmf.extend(0u16.to_le_bytes());
+    for v in [0i16, 0, 100, 100] {
+        wmf.extend(v.to_le_bytes());
+    }
+    wmf.extend(96u16.to_le_bytes());
+    wmf.extend(0u32.to_le_bytes());
+    wmf.extend(0u16.to_le_bytes());
+    for v in [1u16, 9, 0x0300] {
+        wmf.extend(v.to_le_bytes());
+    }
+    wmf.extend([0u8; 12]);
+    wmf.extend(wmf_rec(0x020B, &[0, 0]));
+    wmf.extend(wmf_rec(0x020C, &[100, 100]));
+    wmf.extend(wmf_rec(0x02FC, &[0, 0x00ff, 0, 0]));
+    wmf.extend(wmf_rec(0x012D, &[0]));
+    wmf.extend(wmf_rec(0x041B, &[80, 80, 20, 20]));
+    wmf.extend(wmf_rec(0, &[]));
+    let mut data = Vec::new();
+    data.extend(0xDBC0_1002u32.to_le_bytes());
+    data.extend(2u32.to_le_bytes()); // image type: metafile
+    data.extend(2u32.to_le_bytes()); // metafile type: placeable WMF
+    data.extend((wmf.len() as u32).to_le_bytes());
+    data.extend(&wmf);
+    let object = plus(0x4008, (5 << 8) | 1, &data);
+    let svg = emf_to_svg_at(&picture(vec![object, draw_image_points(1, [0.0, 0.0, 100.0, 100.0], [10.0, 10.0, 60.0, 10.0, 10.0, 60.0])]), None).unwrap().svg;
+    assert!(svg.contains("<image") && svg.contains("data:image/svg+xml;base64,"), "the nested WMF is missing: {svg}");
+}
+
+/// GDI+ hands the drawing to GDI with GetDC; the GDI records that follow state the world transform GDI+ held (a ModifyWorldTransform), so the shift
+/// is applied once, not once from the EMF+ state and once from the record (the digit of a Visio numbered circle fell off the picture).
+#[test]
+fn gdi_records_after_getdc_that_state_the_world_transform_shift_by_it_once() {
+    let mut emf = header(100, 100);
+    emf.extend(comment(&[plus_header()]));
+    emf.extend(comment(&[plus(0x402A, 0, &f32s(&[1.0, 0.0, 0.0, 1.0, 10.0, 20.0])), fill_rects(0xFF1D_70B8, [0.0, 0.0, 1.0, 1.0]), plus(0x4004, 0, &[])]));
+    let mut modify = f32s(&[1.0, 0.0, 0.0, 1.0, 10.0, 20.0]);
+    modify.extend(2u32.to_le_bytes()); // left multiply
+    emf.extend(emf_rec(36, &modify));
+    emf.extend(gdi_polygon());
+    emf.extend(emf_rec(14, &[0u8; 12]));
+    let svg = emf_to_svg_at(&emf, None).unwrap().svg;
+    assert!(svg.contains("M10.00 20.00"), "the polygon corner moves by the stated transform once: {svg}");
+    assert!(!svg.contains("M20.00 40.00"), "shifted twice: {svg}");
+}
+
+/// A raw 32-bit bitmap image object (`width` x `height`, blue pixels), the object bytes as a whole.
+fn bitmap_object_bytes(width: u32, height: u32) -> Vec<u8> {
+    let mut data = Vec::new();
+    data.extend(0xDBC0_0002u32.to_le_bytes()); // version
+    data.extend(1u32.to_le_bytes()); // image type: bitmap
+    data.extend(width.to_le_bytes());
+    data.extend(height.to_le_bytes());
+    data.extend((width * 4).to_le_bytes()); // stride
+    data.extend(0x0026_200Au32.to_le_bytes()); // 32 bits per pixel, ARGB
+    data.extend(0u32.to_le_bytes()); // bitmap data: pixels
+    for _ in 0..width * height {
+        data.extend([0xFF, 0x00, 0x00, 0xFF]); // B, G, R, A
+    }
+    data
+}
+
+/// A large image object is stored in pieces (the continued-object flag): the first record states the total size, the others carry data only.
+#[test]
+fn an_image_object_stored_in_several_records_is_put_together_and_drawn() {
+    let whole = bitmap_object_bytes(8, 8);
+    let (first, second) = whole.split_at(100);
+    let mut head = (whole.len() as u32).to_le_bytes().to_vec();
+    head.extend(first);
+    let flags = 0x8000 | (5 << 8) | 1;
+    let outer = picture(vec![
+        plus(0x4008, flags, &head),
+        plus(0x4008, flags, second),
+        draw_image_points(1, [0.0, 0.0, 8.0, 8.0], [10.0, 10.0, 60.0, 10.0, 10.0, 60.0]),
+    ]);
+    let svg = emf_to_svg_at(&outer, None).unwrap().svg;
+    assert!(svg.contains("<image") && svg.contains("data:image/png;base64,"), "the image is missing: {svg}");
+}

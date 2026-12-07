@@ -524,7 +524,8 @@ impl Engine {
             // characters are replaced so the formatting runs stay.
             8 => {
                 let (target, text) = id.split_once('\n').unwrap_or((id.as_str(), ""));
-                Ok::<_, layoutcraft_vsdx::Error>(vec![layoutcraft_vsdx::writer::ShapeCellPatch::new(target).edit_text(text)])
+                // the text of the model: a last empty line is a line break at its end, the file has one more (`file_text`)
+                Ok::<_, layoutcraft_vsdx::Error>(vec![layoutcraft_vsdx::writer::ShapeCellPatch::new(target).edit_text(layoutcraft_vsdx::writer::file_text(text))])
             }
             // Op 13 formats a RANGE of a shape's text: the id parameter is "<id> NEWLINE <json>" with
             // `{"start", "end", "cells": {"Strikethru": "1", ...}, "set": bits, "clear": bits, "para": {"HorzAlign": "2", ...}}`
@@ -1404,11 +1405,49 @@ impl Engine {
         Ok(serde_json::Value::Array(list.into_iter().map(|(_, v)| v).collect()).to_string())
     }
 
+    /// Check the bytes of a package without opening it: JSON `{opens, errors, warnings, diagnostics: [{rule, severity, part, message}]}`
+    /// (`layoutcraft_vsdx::validate`). Read-only; nothing is opened or changed. A file in an old format (`.vsd`, `.vdx`, ...) is not a
+    /// package: the answer says it is converted when opened and is not checked here.
+    pub fn validate_package(bytes: &[u8]) -> String {
+        use layoutcraft_vsdx::validate::{validate_bytes, Diagnostic, Report, Severity};
+        if let Some(kind) = layoutcraft_vsdx::legacy::detect(bytes) {
+            let message = format!("This is {}. It is converted when opened and is not checked here.", kind.describe());
+            let diagnostic = Diagnostic { rule: "legacy-format", severity: Severity::Info, part: None, message };
+            return Report { diagnostics: vec![diagnostic], opens: true }.to_json().to_string();
+        }
+        validate_bytes(bytes).to_json().to_string()
+    }
+
+    /// Open and Repair: repair the package in `bytes` (`layoutcraft_vsdx::repair`; `extension` is the file's ending without the dot, if known) and
+    /// open the repaired copy as the drawing. The answer is JSON `{fixed, dropped, remaining}`: what was put right, what could not be kept, and the
+    /// package check of the result. The file the bytes came from is not changed; the open drawing is a copy that the host must not save over it.
+    /// A drawing in an old format is refused (it is converted when opened normally). When the repaired package still cannot be opened the
+    /// drawing that was open stays.
+    pub fn open_repaired(&mut self, bytes: Vec<u8>, extension: Option<&str>) -> Result<String, String> {
+        if layoutcraft_vsdx::legacy::detect(&bytes).is_some() {
+            return Err("This file is in an old Visio format: open it normally, it is converted. There is nothing to repair in it.".to_string());
+        }
+        let repaired = layoutcraft_vsdx::repair::repair(&bytes, extension).map_err(|e| format!("The file cannot be repaired: {e}"))?;
+        let report = repaired.to_json().to_string();
+        self.open(repaired.bytes).map_err(|e| format!("The file was repaired as far as it could be, and still cannot be opened: {e}"))?;
+        Ok(report)
+    }
     /// Open an external stencil (`.vssx` / `.vstx` bytes, or `.vss` / `.vsx` and the other old formats) next to the drawing.
     /// Returns JSON `{index, masters: [..]}`, with `converted` (a message for the user) for an old format.
     pub fn stencil_open(&mut self, bytes: Vec<u8>) -> Result<String, String> {
+        if bytes.is_empty() {
+            // Visio opens a 0-byte stencil as an empty one (Documents.OpenEx on a 0-byte .vssx and .vss: type stencil, no masters,
+            // no error; measured 2026-12-07, docs/53). Its own "Favorites" file is one when nothing was favoured.
+            let blank = layoutcraft_vsdx::write_blank_document(&layoutcraft_vsdx::BlankOptions { width_in: 11.0, height_in: 8.5, metric: false, name: "Page-1".into() }).map_err(|e| e.to_string())?;
+            let package = Package::from_bytes(&blank).map_err(|e| e.to_string())?;
+            self.stencils.push(Some(package));
+            return Ok(serde_json::json!({ "index": self.stencils.len() - 1, "masters": [], "empty": true }).to_string());
+        }
         let (bytes, conversion) = as_package_bytes(bytes)?;
-        let package = Package::from_reader(Cursor::new(bytes)).map_err(|e| e.to_string())?;
+        let package = Package::from_bytes(&bytes).map_err(|e| not_a_drawing::unreadable_stencil(&bytes, &e.to_string()))?;
+        if let Some(reason) = not_a_drawing::other_package_stencil(&package) {
+            return Err(reason);
+        }
         let masters = layoutcraft_vsdx::stencil::master_list(&package).map_err(|e| e.to_string())?;
         if masters.as_array().is_none_or(|list| list.is_empty()) {
             return Err("this file has no masters (is it a stencil?)".to_string());

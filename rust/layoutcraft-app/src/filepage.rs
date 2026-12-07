@@ -117,6 +117,8 @@ impl LayoutCraftApp {
             for (enabled, label, chosen) in [
                 (true, "New", Action::NewDrawing),
                 (true, "Open...", Action::OpenDialog),
+                (true, "Check a file...", Action::CheckFile),
+                (true, "Open and Repair...", Action::OpenRepaired),
                 (saved, "Reload", Action::Reload),
                 (saved, "Save a copy", Action::SaveCopy),
                 (open, "Save as...", Action::SaveAs),

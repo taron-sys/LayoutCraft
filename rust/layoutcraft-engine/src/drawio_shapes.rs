@@ -330,7 +330,7 @@ pub fn shape_geometry(raw_name: &str, style: &HashMap<String, String>, w: f64, h
         "sumEllipse" | "orEllipse" => {
             let mut el = arc(w / 2.0, h / 2.0, w / 2.0, h / 2.0, 0.0, 2.0 * PI, 48);
             el.pop();
-            let (k, cx, cy) = (0.7071, w / 2.0, h / 2.0);
+            let (k, cx, cy) = (std::f64::consts::FRAC_1_SQRT_2, w / 2.0, h / 2.0);
             let lines: Vec<[[f64; 2]; 2]> = if name == "orEllipse" {
                 vec![[[cx, 0.0], [cx, h]], [[0.0, cy], [w, cy]]]
             } else {

@@ -288,6 +288,8 @@ export async function loadEngine(source) {
     model: () => JSON.parse(text(x.vl_json())),
     /** SVG of a page; `print` leaves out non-printing layers as Visio's export does. */
     svg: (page, { print = false } = {}) => text(print ? x.vl_svg_print(page) : x.vl_svg(page)),
+    /** The DXF of a page (the Rust export): `{dxf, polylines, circles, texts, layers, extents}`; the Visio layers become DXF layers. */
+    exportDxf: (page) => JSON.parse(text(x.vl_export_dxf(page))),
     /**
      * The TrueType fonts the vector PDF may embed as subsets: `manifest` is `{fonts: [{name, aliases, files}]}` (web/fonts/manifest.json) and `files` a Map or object
      * of file name -> bytes. Without arguments the fonts are removed. Returns how many families could be read.

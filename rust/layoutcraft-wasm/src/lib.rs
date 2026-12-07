@@ -393,6 +393,19 @@ pub extern "C" fn vl_svg_print(page: i32) -> i32 {
     render_svg(page, true)
 }
 
+/// The DXF of `page` (`Engine::export_dxf`: the outlines of the shapes in inches, the Visio layers as DXF layers) as JSON in the output buffer:
+/// `{dxf, polylines, circles, texts, layers, extents}`. Fills, gradients and images are not exported.
+#[no_mangle]
+pub extern "C" fn vl_export_dxf(page: i32) -> i32 {
+    match STATE.with(|state| state.borrow().engine.export_dxf(page.max(0) as usize)) {
+        Ok(made) => {
+            set_out(serde_json::json!({ "dxf": made.dxf, "polylines": made.polylines, "circles": made.circles, "texts": made.texts, "layers": made.layers, "extents": made.extents }).to_string());
+            0
+        }
+        Err(message) => fail(message),
+    }
+}
+
 /// The whole drawing as one self-contained web page (`Engine::export_webpage`: a tab per page, the pages' SVG inline, the shapes' safe hyperlinks as links)
 /// as JSON in the output buffer: `{html, links, dropped}` (links written, links left out because their address is not safe).
 #[no_mangle]
@@ -786,6 +799,33 @@ pub unsafe extern "C" fn vl_stencil_open(ptr: *const u8, len: usize) -> i32 {
     }
 }
 
+/// Check the bytes of a package without opening it (`Engine::validate_package`): JSON `{opens, errors, warnings,
+/// diagnostics: [{rule, severity, part, message}]}` in the output buffer. Read-only; the open drawing is not touched.
+///
+/// # Safety
+/// `ptr` must point to `len` initialised bytes.
+#[no_mangle]
+pub unsafe extern "C" fn vl_validate_package(ptr: *const u8, len: usize) -> i32 {
+    let bytes = std::slice::from_raw_parts(ptr, len);
+    set_out(layoutcraft_engine::Engine::validate_package(bytes));
+    0
+}
+/// Open and Repair (`Engine::open_repaired`, the file's ending not known): the repaired copy becomes the open drawing and the output buffer
+/// holds the JSON `{fixed, dropped, remaining}`. When nothing can be repaired the message is the error and the open drawing stays.
+///
+/// # Safety
+/// `ptr` must point to `len` initialised bytes.
+#[no_mangle]
+pub unsafe extern "C" fn vl_open_repaired(ptr: *const u8, len: usize) -> i32 {
+    let bytes = std::slice::from_raw_parts(ptr, len).to_vec();
+    match STATE.with(|state| state.borrow_mut().engine.open_repaired(bytes, None)) {
+        Ok(text) => {
+            set_out(text);
+            0
+        }
+        Err(message) => fail(message),
+    }
+}
 /// Open the built-in "Basic shapes" stencil (shapes of the draw tools and flowchart blocks; no file needed) the
 /// first time, and answer with it every time: JSON `{index, masters: [{id, name, w, h}]}` like `vl_stencil_open`.
 #[no_mangle]

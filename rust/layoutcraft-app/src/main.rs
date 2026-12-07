@@ -21,6 +21,7 @@ mod styles;
 mod titlebar;
 mod help;
 mod mcpinfo;
+mod myshapes;
 mod print;
 mod ribbon;
 mod settings;
@@ -2255,6 +2256,51 @@ fn stencil_clicked(open: Option<usize>, clicked: usize) -> Option<usize> {
     (open != Some(clicked)).then_some(clicked)
 }
 
+/// The same click with Ctrl (`together`): the stencil is opened or closed on its own and the others stay as they are. `open` is the first
+/// open stencil and `also` the others; the answer is the new first one. Without Ctrl it is the accordion above and `also` is emptied.
+fn stencil_clicked_with(open: Option<usize>, also: &mut Vec<usize>, clicked: usize, together: bool) -> Option<usize> {
+    if !together {
+        also.clear();
+        return stencil_clicked(open, clicked);
+    }
+    if open == Some(clicked) {
+        // the first one closes; another open one takes its place
+        return if also.is_empty() { None } else { Some(also.remove(0)) };
+    }
+    if let Some(at) = also.iter().position(|other| *other == clicked) {
+        also.remove(at);
+        return open;
+    }
+    if open.is_none() {
+        return Some(clicked);
+    }
+    also.push(clicked);
+    open
+}
+
+#[cfg(test)]
+mod stencil_together_tests {
+    use super::stencil_clicked_with;
+
+    #[test]
+    fn ctrl_click_opens_and_closes_one_stencil_and_leaves_the_others() {
+        let mut also = Vec::new();
+        let mut open = None;
+        for (clicked, want_open, want_also) in [(1, Some(1), vec![]), (2, Some(1), vec![2]), (3, Some(1), vec![2, 3]), (2, Some(1), vec![3]), (1, Some(3), vec![]), (3, None, vec![])] {
+            open = stencil_clicked_with(open, &mut also, clicked, true);
+            assert_eq!((open, also.clone()), (want_open, want_also), "after Ctrl+click on {clicked}");
+        }
+    }
+
+    #[test]
+    fn a_click_without_ctrl_is_the_accordion_and_closes_the_others() {
+        let mut also = vec![2, 3];
+        assert_eq!(stencil_clicked_with(Some(1), &mut also, 4, false), Some(4));
+        assert!(also.is_empty());
+        assert_eq!(stencil_clicked_with(Some(4), &mut also, 4, false), None);
+    }
+}
+
 #[cfg(test)]
 mod stencil_accordion_tests {
     use super::stencil_clicked;
@@ -2808,6 +2854,21 @@ label"), 0.0, 0.0, 0.0, 0.0, 0).unwrap();
         driver.key(Key::Enter, CTRL);
         assert!(driver.app.text_editor.is_none());
         assert!(driver.app.doc_shape(&ids[0]).is_some_and(|shape| shape.label.contains("typed")), "{}", driver.app.status);
+    }
+
+    #[test]
+    fn the_text_editor_keeps_the_empty_lines_of_a_text_at_its_start_and_end() {
+        let (mut driver, ids) = Driver::new();
+        // #108: the empty lines take their room in the shape; an edit must not write them away
+        driver.app.engine.edit(0, 8, &format!("{}\n\n\nlabel\n", ids[0]), 0.0, 0.0, 0.0, 0.0, 0).unwrap();
+        driver.app.build_page(&driver.ctx.clone(), false);
+        driver.app.selected = Some(ids[0].clone());
+        driver.frames(2);
+        driver.key(Key::F2, Modifiers::NONE);
+        assert_eq!(driver.app.text_editor.as_ref().map(|editor| editor.text.clone()), Some("\n\nlabel\n".to_string()), "{}", driver.app.status);
+        driver.key(Key::Enter, CTRL);
+        let lines = |driver: &Driver| driver.app.doc_shape(&ids[0]).and_then(|shape| shape.rich.as_ref().map(|rich| rich["paragraphs"].as_array().map_or(0, Vec::len)));
+        assert_eq!(lines(&driver), Some(4), "two empty lines, the text, one empty line: {}", driver.app.status);
     }
 
     #[test]
@@ -3967,6 +4028,30 @@ label"), 0.0, 0.0, 0.0, 0.0, 0).unwrap();
         assert!(!driver.app.file_page_open() && shapes(&driver) == 0, "{}", driver.app.status);
     }
 
+    /// File > Check a file... is on the File page, and the report of a check is shown in words (the severity first, so that colour is
+    /// not the only signal) and goes away when its window is closed.
+    #[test]
+    fn the_file_page_offers_the_package_check_and_its_report_is_shown_in_words() {
+        let (mut driver, _ids) = Driver::new();
+        let at = *driver.texts("File").first().expect("the File tab");
+        driver.click(at.center(), Modifiers::NONE);
+        driver.frames(3);
+        assert!(driver.app.file_page_open() && !driver.texts("Check a file...").is_empty());
+        // choosing a command closes the page; its window then shows over the drawing
+        driver.key(Key::Escape, Modifiers::NONE);
+        driver.frames(3);
+        assert!(!driver.app.file_page_open());
+
+        let report = layoutcraft_engine::Engine::validate_package(b"not a package at all");
+        driver.app.package_report = serde_json::from_str(&report).ok().map(|report| ("broken.vsdx".to_string(), report));
+        driver.frames(3);
+        assert!(!driver.texts("broken.vsdx").is_empty(), "the window names the file");
+        assert!(!driver.texts("1 errors, 0 warnings. LayoutCraft cannot open this file.").is_empty());
+        assert!(!driver.texts("Copy the list").is_empty());
+        driver.app.package_report = None;
+        driver.frames(3);
+        assert!(driver.texts("Copy the list").is_empty());
+    }
     #[test]
     fn a_blank_page_of_a_chosen_size_starts_from_the_file_page_after_asking_about_changes() {
         let (mut driver, _ids) = Driver::new();
@@ -4322,6 +4407,52 @@ label"), 0.0, 0.0, 0.0, 0.0, 0).unwrap();
         assert!(driver.app.armed_master.as_ref().is_some_and(|(.., name)| *name == master), "{}", driver.app.status);
     }
 
+    /// File > Open and Repair... is on the File page, and what a repair did is told in words (what was repaired and what was lost come first).
+    #[test]
+    fn the_file_page_offers_open_and_repair_and_its_report_is_shown_in_words() {
+        let (mut driver, _ids) = Driver::new();
+        let at = *driver.texts("File").first().expect("the File tab");
+        driver.click(at.center(), Modifiers::NONE);
+        driver.frames(3);
+        assert!(!driver.texts("Open and Repair...").is_empty());
+        driver.key(Key::Escape, Modifiers::NONE);
+        driver.frames(3);
+        let report = serde_json::json!({
+            "fixed": [{"rule": "repair-content-types-rebuilt", "part": "[Content_Types].xml", "message": "was missing"}],
+            "dropped": [],
+            "remaining": {"opens": true, "errors": 0, "warnings": 0, "diagnostics": []}
+        });
+        driver.app.repair_report = Some(("broken.vsdx".to_string(), report));
+        driver.frames(3);
+        assert!(!driver.texts("broken.vsdx").is_empty(), "the window names the file");
+        assert!(!driver.texts("repaired: [[Content_Types].xml] was missing").is_empty());
+        driver.app.repair_report = None;
+        driver.frames(3);
+        assert!(driver.texts("repaired: [[Content_Types].xml] was missing").is_empty());
+    }
+
+    /// A stencil chosen again in More shapes > My Shapes is shown, not opened a second time; a stencil that holds no shapes (Visio opens a
+    /// 0-byte one that way) says so in the pane.
+    #[test]
+    fn a_my_shapes_stencil_that_is_open_is_shown_again_and_an_empty_one_says_so() {
+        let (mut driver, _ids) = Driver::new();
+        driver.app.stencils.clear();
+        driver.app.open_builtin_stencil();
+        let kept = std::path::PathBuf::from("My Shapes").join("Kept.vssx");
+        driver.app.stencils[0].path = Some(kept.clone());
+        let empty = driver.app.engine.stencil_open(Vec::new()).expect("an empty stencil opens");
+        driver.app.register_stencil("Favorites", &empty).expect("listed");
+        driver.frames(4);
+        assert_eq!(driver.app.stencils.len(), 2);
+        assert!(!driver.texts("This stencil has no shapes.").is_empty(), "the empty stencil is the shown one");
+
+        driver.app.open_my_shape(kept);
+        driver.frames(3);
+        assert_eq!(driver.app.stencils.len(), 2, "no second copy: {}", driver.app.status);
+        assert_eq!(driver.app.open_stencil_shown, Some(driver.app.stencils[0].index));
+        assert!(driver.app.status.contains("open already"), "{}", driver.app.status);
+        assert!(driver.texts("This stencil has no shapes.").is_empty());
+    }
     /// A page drawn to a scale (1 in of paper to 1 ft) shows its shapes at a twelfth of their size in the scene; the engine still counts in the inches
     /// of the drawing. Moves and drops once went by scene px as if they were drawing px: a shape moved a twelfth of the way the pointer went.
     fn scaled_driver() -> (Driver, Vec<String>) {
@@ -5488,6 +5619,10 @@ mod file_dialog {
         run_ext(false, "Open stencil", None, "Visio stencils", "vssx;*.vss;*.vsx")
     }
 
+    pub fn open_package() -> Option<PathBuf> {
+        run_ext(false, "Check a file", None, "Visio files", "vsdx;*.vssx;*.vstx;*.vsdm;*.vssm;*.vstm;*.vsd;*.vss;*.vst;*.vdx;*.vsx;*.vtx")
+    }
+
     pub fn open_picture() -> Option<PathBuf> {
         run_ext(false, "Insert picture", None, "Pictures", "png;*.jpg;*.jpeg;*.gif;*.bmp")
     }
@@ -5535,6 +5670,13 @@ mod file_dialog {
     }
     pub fn open_stencil() -> Option<PathBuf> {
         FileDialog::new().set_title("Open stencil").add_filter("Visio stencils", &["vssx", "vss", "vsx"]).pick_file()
+    }
+    pub fn open_package() -> Option<PathBuf> {
+        FileDialog::new()
+            .set_title("Check a file")
+            .add_filter("Visio files", &["vsdx", "vssx", "vstx", "vsdm", "vssm", "vstm", "vsd", "vss", "vst", "vdx", "vsx", "vtx"])
+            .add_filter("All files", &["*"])
+            .pick_file()
     }
     pub fn open_picture() -> Option<PathBuf> {
         FileDialog::new().set_title("Insert picture").add_filter("Pictures", &["png", "jpg", "jpeg", "gif", "bmp"]).pick_file()
@@ -5759,6 +5901,8 @@ enum PendingOpen {
     New(f64, f64, bool),
     Reload,
     Load(String),
+    /// Open and Repair of this file.
+    Repair(String),
 }
 
 /// The style values the inspector edits for the selected shape; "Apply style" writes the ones that changed (one undo step).
@@ -5956,6 +6100,10 @@ struct LayoutCraftApp {
     /// The fonts of the open page that are not installed here, with what is drawn instead.
     font_warnings: Vec<FontSubstitution>,
     doc_props_open: bool,
+    /// The result of File > Check a file: the file's name and the report of the package check, shown in a window.
+    package_report: Option<(String, serde_json::Value)>,
+    /// The result of File > Open and Repair: the file's name and what was fixed, lost and is still wrong, shown in a window.
+    repair_report: Option<(String, serde_json::Value)>,
     help_shortcuts_open: bool,
     /// A widget had the keyboard when this frame began.
     focus_at_frame_start: bool,
@@ -5973,6 +6121,10 @@ struct LayoutCraftApp {
     shapes_minimised: bool,
     /// The one stencil of the Shapes panel that is open (its engine slot).
     open_stencil_shown: Option<usize>,
+    /// The My Shapes folder as last scanned (when, which folder, what was found); read again while its menu is open.
+    my_shapes: Option<(std::time::Instant, Option<PathBuf>, myshapes::Scan)>,
+    /// Stencils whose shapes are listed besides the one in open_stencil_shown (Ctrl+click on a stencil's line).
+    also_shown: Vec<usize>,
     /// The masters placed last, newest first, as (stencil, master, name); kept while the app runs.
     recent_masters: Vec<(usize, String, String)>,
     /// The path of the lasso being drawn, in scene pixels.
@@ -6180,6 +6332,8 @@ impl LayoutCraftApp {
             font_filter: String::new(),
             font_warnings: Vec::new(),
             doc_props_open: false,
+            package_report: None,
+            repair_report: None,
             help_shortcuts_open: false,
             focus_at_frame_start: false,
             snap_open: false,
@@ -6189,6 +6343,8 @@ impl LayoutCraftApp {
             magnify_from: None,
             shapes_minimised: false,
             open_stencil_shown: None,
+            my_shapes: None,
+            also_shown: Vec::new(),
             recent_masters: Vec::new(),
             lasso: Vec::new(),
             painter: None,
@@ -8058,6 +8214,7 @@ impl LayoutCraftApp {
             PendingOpen::New(width, height, metric) => self.new_drawing_sized(ctx, width, height, metric),
             PendingOpen::Reload => self.reload(ctx),
             PendingOpen::Load(path) => self.load(ctx, Path::new(&path)),
+            PendingOpen::Repair(path) => self.load_repaired(ctx, Path::new(&path)),
         }
     }
 }
@@ -8073,6 +8230,55 @@ impl LayoutCraftApp {
         } else {
             self.load(ctx, &path);
         }
+    }
+
+    /// File > Open and Repair...: choose a file, repair it on a copy and open the copy.
+    fn open_repaired_dialog(&mut self, ctx: &egui::Context) {
+        let Some(path) = file_dialog::open_package() else {
+            return;
+        };
+        if self.dirty {
+            self.pending_open = Some(PendingOpen::Repair(path.display().to_string()));
+        } else {
+            self.load_repaired(ctx, &path);
+        }
+    }
+
+    /// Open the repaired copy of the package `path`. The file is not changed and the copy has no path, so Save asks where to put it.
+    fn load_repaired(&mut self, ctx: &egui::Context, path: &Path) {
+        let name = path.file_name().map_or_else(|| path.display().to_string(), |name| name.to_string_lossy().into_owned());
+        let bytes = match fs::read(path) {
+            Ok(bytes) => bytes,
+            Err(error) => {
+                self.status = format!("Could not read {}: {error}", path.display());
+                return;
+            }
+        };
+        let extension = path.extension().and_then(|extension| extension.to_str()).map(str::to_ascii_lowercase);
+        let report = match self.engine.open_repaired(bytes, extension.as_deref()) {
+            Ok(report) => report,
+            Err(error) => {
+                self.status = format!("Could not open {name}: {error}");
+                return;
+            }
+        };
+        let Some(document) = self.engine.document().cloned() else {
+            return;
+        };
+        self.forget_drawing_state();
+        self.baseline = Some(document);
+        self.loaded_path = None;
+        self.page_index = 0;
+        self.selected = None;
+        self.drag = None;
+        self.preview = None;
+        self.dirty = true;
+        self.pending_open = None;
+        self.build_page(ctx, true);
+        let report: serde_json::Value = serde_json::from_str(&report).unwrap_or_default();
+        let (fixed, lost) = (report["fixed"].as_array().map_or(0, Vec::len), report["dropped"].as_array().map_or(0, Vec::len));
+        self.status = format!("Opened a repaired copy of {name} ({fixed} repairs, {lost} parts lost). Use Save as to keep it; the file itself is not changed.");
+        self.repair_report = Some((name, report));
     }
 
     fn save_as_dialog(&mut self) {
@@ -8120,7 +8326,7 @@ impl LayoutCraftApp {
         }
         let text = self
             .scene_shape(&id)
-            .and_then(shape_text)
+            .and_then(editor_text)
             .unwrap_or_else(|| shape.label.clone());
         let (bold, italic, underline) = (shape.bold.unwrap_or(false), shape.italic.unwrap_or(false), shape.underline.unwrap_or(false));
         // the model keeps the size in px (96 per inch); the editor shows points
@@ -9166,13 +9372,29 @@ impl LayoutCraftApp {
 
     /// File dialog + `Engine::stencil_open` + the pane entry.
     fn open_stencil_dialog(&mut self) {
-        let Some(path) = file_dialog::open_stencil() else {
+        if let Some(path) = file_dialog::open_stencil() {
+            self.open_stencil_path(path);
+        }
+    }
+
+    /// A stencil chosen in More shapes > My Shapes: shown again when it is open already, else opened.
+    fn open_my_shape(&mut self, path: PathBuf) {
+        if let Some(entry) = self.stencils.iter().find(|entry| entry.path.as_deref() == Some(path.as_path())) {
+            self.open_stencil_shown = Some(entry.index);
+            self.status = format!("The stencil {} is open already.", entry.name);
             return;
-        };
+        }
+        self.open_stencil_path(path);
+    }
+
+    /// Open the stencil file `path` into the pane and remember it for the next session.
+    fn open_stencil_path(&mut self, path: PathBuf) {
         let name = path.file_stem().map(|n| n.to_string_lossy().to_string()).unwrap_or_else(|| "Stencil".to_string());
         let mut converted = String::new();
+        let mut empty = false;
         let result = fs::read(&path).map_err(|e| e.to_string()).and_then(|bytes| self.engine.stencil_open(bytes)).and_then(|json| {
             let answer: Option<serde_json::Value> = serde_json::from_str(&json).ok();
+            empty = answer.as_ref().is_some_and(|answer| answer["empty"] == true);
             converted = answer.and_then(|answer| answer["converted"].as_str().map(str::to_string)).unwrap_or_default();
             self.register_stencil(&name, &json)
         });
@@ -9183,6 +9405,7 @@ impl LayoutCraftApp {
             self.remember_stencils();
         }
         self.status = match result {
+            Ok(()) if empty => format!("Opened the stencil {name}: it has no shapes."),
             Ok(()) => format!("Opened the stencil {name}: click a shape, then click on the page to place it. {converted}"),
             Err(error) => format!("Could not open {}: {error}", path.display()),
         };
@@ -11285,6 +11508,7 @@ impl eframe::App for LayoutCraftApp {
         }
         if self.shapes_open && !self.shapes_minimised && !self.full_screen {
             let mut open_stencil = false;
+            let mut my_shape: Option<PathBuf> = None;
             let mut builtin = false;
             let mut close = None;
             let mut replace: Option<(usize, String, String)> = None;
@@ -11310,16 +11534,51 @@ impl eframe::App for LayoutCraftApp {
                         builtin = true;
                         ui.close();
                     }
+                    ui.menu_button("My Shapes \u{25b8}", |ui| {
+                        // read the folder when the menu is open, and not again within two seconds
+                        if self.my_shapes.as_ref().is_none_or(|(at, _, _)| at.elapsed() > std::time::Duration::from_secs(2)) {
+                            let folder = myshapes::folder();
+                            let found = myshapes::scan(folder.as_deref());
+                            self.my_shapes = Some((std::time::Instant::now(), folder, found));
+                        }
+                        if let Some((_, folder, found)) = &self.my_shapes {
+                            if found.is_empty() {
+                                let place = folder.as_ref().map_or_else(|| "the My Shapes folder (not found)".to_string(), |folder| folder.display().to_string());
+                                ui.label(format!("No stencils in {place}."));
+                            }
+                            let name = |path: &Path| path.file_stem().map_or_else(|| "Stencil".to_string(), |stem| stem.to_string_lossy().into_owned());
+                            for path in &found.root {
+                                if ui.button(name(path)).clicked() {
+                                    my_shape = Some(path.clone());
+                                    ui.close();
+                                }
+                            }
+                            for subfolder in &found.folders {
+                                ui.menu_button(subfolder.name.as_str(), |ui| {
+                                    for path in &subfolder.files {
+                                        if ui.button(name(path)).clicked() {
+                                            my_shape = Some(path.clone());
+                                            ui.close();
+                                        }
+                                    }
+                                });
+                            }
+                            if found.left_out > 0 {
+                                ui.label(format!("{} more stencils are not listed.", found.left_out));
+                            }
+                        }
+                    });
                 });
                 // the open stencils, one line each; the one whose shapes are listed below is filled and in strong type
                 ui.with_layout(egui::Layout::top_down_justified(egui::Align::Min), |ui| {
                     for si in 0..self.stencils.len() {
                         let (name, index, count) = (self.stencils[si].name.clone(), self.stencils[si].index, self.stencils[si].masters.len());
-                        let shown = self.open_stencil_shown == Some(index);
+                        let shown = self.open_stencil_shown == Some(index) || self.also_shown.contains(&index);
                         let text = if shown { egui::RichText::new(name).strong() } else { egui::RichText::new(name) };
                         let row = ui.selectable_label(shown, text).on_hover_text(if index == layoutcraft_engine::DOCUMENT_STENCIL { format!("{count} shapes made from this drawing's own shapes") } else { format!("{count} shapes; right-click to close the stencil") });
                         if row.clicked() {
-                            self.open_stencil_shown = stencil_clicked(self.open_stencil_shown, index);
+                            let together = ui.input(|input| input.modifiers.command);
+                            self.open_stencil_shown = stencil_clicked_with(self.open_stencil_shown, &mut self.also_shown, index, together);
                         }
                         row.context_menu(|ui| {
                             if index != layoutcraft_engine::DOCUMENT_STENCIL && ui.button("Close this stencil").clicked() {
@@ -11336,8 +11595,11 @@ impl eframe::App for LayoutCraftApp {
                     ui.add(egui::Label::new(egui::RichText::new(format!("Click on the page to place \"{name}\" (Esc cancels).")).small()).wrap());
                 } else if self.stencils.is_empty() {
                     ui.label("No stencil open.");
+                } else if self.stencils.iter().any(|stencil| self.open_stencil_shown == Some(stencil.index) && stencil.masters.is_empty()) {
+                    ui.label("This stencil has no shapes.");
                 }
                 let searching = !self.shape_search.trim().is_empty();
+                let several = !self.also_shown.is_empty();
                 egui::ScrollArea::vertical().auto_shrink([false, false]).show(ui, |ui| {
                     // lists of (heading, shapes): the recently used ones, then the chosen stencil; a search instead shows the
                     // matches of every stencil under its name
@@ -11346,12 +11608,12 @@ impl eframe::App for LayoutCraftApp {
                         lists.push((Some("Recently used".to_string()), self.recent_masters.clone()));
                     }
                     for stencil in &self.stencils {
-                        if !searching && self.open_stencil_shown != Some(stencil.index) {
+                        if !searching && self.open_stencil_shown != Some(stencil.index) && !self.also_shown.contains(&stencil.index) {
                             continue;
                         }
                         let masters: Vec<(usize, String, String)> = stencil.masters.iter().filter(|(_, mname)| master_matches(mname, &self.shape_search)).map(|(id, mname)| (stencil.index, id.clone(), mname.clone())).collect();
                         if !masters.is_empty() {
-                            let heading = (searching || !lists.is_empty()).then(|| stencil.name.clone());
+                            let heading = (searching || several || !lists.is_empty()).then(|| stencil.name.clone());
                             lists.push((heading, masters));
                         }
                     }
@@ -11426,11 +11688,15 @@ impl eframe::App for LayoutCraftApp {
                 self.engine.stencil_close(index);
                 self.stencils.remove(si);
                 self.recent_masters.retain(|(other, ..)| *other != index);
+                self.also_shown.retain(|other| *other != index);
                 self.remember_stencils();
                 self.stencil_textures.retain(|(i, _), _| *i != index);
             }
             if open_stencil {
                 self.open_stencil_dialog();
+            }
+            if let Some(path) = my_shape {
+                self.open_my_shape(path);
             }
             if builtin {
                 self.open_builtin_stencil();
@@ -12662,6 +12928,84 @@ impl eframe::App for LayoutCraftApp {
             self.doc_props_open = open;
         }
 
+        if self.package_report.is_some() {
+            let mut open = true;
+            let mut copy = None;
+            if let Some((name, report)) = &self.package_report {
+                egui::Window::new("Check a file").open(&mut open).collapsible(false).default_width(560.0).show(&ctx, |ui| {
+                    ui.set_max_width(560.0);
+                    ui.strong(name);
+                    let count = |key: &str| report[key].as_u64().unwrap_or(0);
+                    let verdict = if report["opens"].as_bool().unwrap_or(false) { "LayoutCraft can open this file." } else { "LayoutCraft cannot open this file." };
+                    ui.label(format!("{} errors, {} warnings. {verdict}", count("errors"), count("warnings")));
+                    let rows = report["diagnostics"].as_array().cloned().unwrap_or_default();
+                    let lines: Vec<String> = rows
+                        .iter()
+                        .map(|row| {
+                            let text = |key: &str| row[key].as_str().unwrap_or("").to_string();
+                            let place = if text("part").is_empty() { String::new() } else { format!(" [{}]", text("part")) };
+                            format!("{}: {}{place}: {}", text("severity"), text("rule"), text("message"))
+                        })
+                        .collect();
+                    if lines.is_empty() {
+                        ui.label("Nothing found.");
+                    }
+                    egui::ScrollArea::vertical().max_height(320.0).show(ui, |ui| {
+                        for line in &lines {
+                            ui.add(egui::Label::new(line.as_str()).wrap());
+                        }
+                    });
+                    if ui.button("Copy the list").clicked() {
+                        copy = Some(format!("{name}\n{}", lines.join("\n")));
+                    }
+                });
+            }
+            if let Some(text) = copy {
+                ctx.copy_text(text);
+            }
+            if !open {
+                self.package_report = None;
+            }
+        }
+        if self.repair_report.is_some() {
+            let mut open = true;
+            let mut copy = None;
+            if let Some((name, report)) = &self.repair_report {
+                egui::Window::new("Open and Repair").open(&mut open).collapsible(false).default_width(560.0).show(&ctx, |ui| {
+                    ui.set_max_width(560.0);
+                    ui.strong(name);
+                    let rows = |key: &str| report[key].as_array().cloned().unwrap_or_default();
+                    let text = |row: &serde_json::Value, key: &str| row[key].as_str().unwrap_or("").to_string();
+                    let mut lines: Vec<String> = Vec::new();
+                    for (heading, key) in [("repaired", "fixed"), ("lost", "dropped")] {
+                        for row in rows(key) {
+                            let place = if text(&row, "part").is_empty() { String::new() } else { format!(" [{}]", text(&row, "part")) };
+                            lines.push(format!("{heading}:{place} {}", text(&row, "message")));
+                        }
+                    }
+                    for row in report["remaining"]["diagnostics"].as_array().cloned().unwrap_or_default() {
+                        let place = if text(&row, "part").is_empty() { String::new() } else { format!(" [{}]", text(&row, "part")) };
+                        lines.push(format!("still wrong, {}: {}{place}: {}", text(&row, "severity"), text(&row, "rule"), text(&row, "message")));
+                    }
+                    ui.label(if lines.is_empty() { "Nothing needed repair." } else { "This is a repaired copy: the file itself was not changed. Use Save as to keep the copy." });
+                    egui::ScrollArea::vertical().max_height(320.0).show(ui, |ui| {
+                        for line in &lines {
+                            ui.add(egui::Label::new(line.as_str()).wrap());
+                        }
+                    });
+                    if ui.button("Copy the list").clicked() {
+                        copy = Some(format!("{name}\n{}", lines.join("\n")));
+                    }
+                });
+            }
+            if let Some(text) = copy {
+                ctx.copy_text(text);
+            }
+            if !open {
+                self.repair_report = None;
+            }
+        }
+
         let mut rename_apply = None;
         let mut rename_cancel = false;
         if let Some(name) = &mut self.page_rename {
@@ -12724,6 +13068,16 @@ impl LayoutCraftApp {
                 }
             }
             Some(Action::DocProps) => self.doc_props_open = true,
+            Some(Action::OpenRepaired) => self.open_repaired_dialog(&ctx),
+            Some(Action::CheckFile) => {
+                if let Some(path) = file_dialog::open_package() {
+                    let name = path.file_name().map_or_else(|| path.display().to_string(), |name| name.to_string_lossy().into_owned());
+                    match fs::read(&path) {
+                        Ok(bytes) => self.package_report = serde_json::from_str(&Engine::validate_package(&bytes)).ok().map(|report| (name, report)),
+                        Err(error) => self.status = format!("Could not read {name}: {error}"),
+                    }
+                }
+            }
             Some(Action::HelpShortcuts) => self.help_shortcuts_open = true,
             Some(Action::Hyperlink) => self.open_links(),
             Some(Action::Layers) => self.layers_open = !self.layers_open,
@@ -12958,6 +13312,10 @@ enum Action {
     NewDrawing,
     /// A new empty drawing of this page width and height (inches), in millimetres or not.
     NewSized(f64, f64, bool),
+    /// File > Check a file...: the package check of one file chosen in a dialog.
+    CheckFile,
+    /// File > Open and Repair...: a file chosen in a dialog, repaired on a copy, and the copy opened.
+    OpenRepaired,
     DocProps,
     HelpShortcuts,
     HelpAbout,
@@ -12995,6 +13353,15 @@ enum Action {
 
 fn number(value: f64) -> String {
     format!("{value:.6}")
+}
+
+/// The text the editor opens with: one line for each paragraph, the empty ones at the start and the end too (they take their room in the
+/// shape, and a save writes back what the editor holds), and without the 160 characters limit of the inspector's line.
+fn editor_text(shape: &SceneShape) -> Option<String> {
+    let text = shape.text.as_ref()?;
+    let lines: Vec<String> = text.paragraphs.iter().map(|paragraph| paragraph.runs.iter().map(|run| run.text.as_str()).collect()).collect();
+    let out = lines.join("\n");
+    (!out.trim().is_empty()).then_some(out)
 }
 
 fn shape_text(shape: &SceneShape) -> Option<String> {
