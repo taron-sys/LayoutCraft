@@ -6259,6 +6259,7 @@ struct LayoutCraftApp {
     /// The comment whose text is being changed: its ID and the text in the field.
     comment_edit: Option<(String, String)>,
     help_about_open: bool,
+    about_logo: help::Logo,
     mcp_open: bool,
     mcp_server: String,
     mcp_root: String,
@@ -6443,6 +6444,7 @@ impl LayoutCraftApp {
             comment_text: String::new(),
             comment_edit: None,
             help_about_open: false,
+            about_logo: Default::default(),
             mcp_open: false,
             mcp_server: mcpinfo::server_placeholder().to_string(),
             mcp_root: "/path/to/your/drawings".to_string(),
@@ -12854,10 +12856,16 @@ impl eframe::App for LayoutCraftApp {
         if self.help_about_open {
             let mut open = true;
             egui::Window::new(format!("About {}", help::PRODUCT)).open(&mut open).collapsible(false).default_width(420.0).show(&ctx, |ui| {
-                ui.heading(help::PRODUCT);
+                ui.vertical_centered(|ui| {
+                    self.about_logo.show(ui);
+                    ui.heading(help::PRODUCT);
+                });
                 ui.add(egui::Label::new(help::about_text()).wrap());
             });
             self.help_about_open = open;
+            if !open {
+                self.about_logo = Default::default();
+            }
         }
         if self.mcp_open {
             let mut open = true;
