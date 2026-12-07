@@ -1,7 +1,6 @@
 import { loadEngine } from './engine.js';
 import { buildPdf } from './pdf.js';
 import { svgToPdfPage, Unsupported } from './svgpdf.js';
-import { svgToDxf } from './svgdxf.js';
 import { importExcalidraw } from './excalidraw.js';
 import { exportExcalidraw } from './excalidraw-export.js';
 import { exportDrawio } from './drawio-export.js';
@@ -1280,15 +1279,10 @@ async function exportData({ format = 'svg', scope = 'page', scale = 2 } = {}) {
   const { text, width, height } = exportSvg(scope);
   const stem = (engine.pageNames()[page] || `page${page + 1}`).replace(/[^\w.-]+/g, '_');
   if (format === 'svg') return { bytes: new TextEncoder().encode(text), mime: 'image/svg+xml', width, height, name: `${stem}.svg` };
-  // DXF (FILE-17): the outlines of the shapes, in inches in page coordinates (web/svgdxf.js); fills, gradients and images are not exported
+  // DXF (FILE-17): the outlines of the shapes, in inches in page coordinates, made by the Rust core; fills, gradients and images are not exported.
+  // The Visio layers of the page become DXF layers (a shape on several layers goes on its first); hidden layers are frozen, locked ones locked.
   if (format === 'dxf') {
-    // layers (step 307): the Visio layers of the page become DXF layers (a shape on several layers goes on its first); hidden layers are frozen, locked ones locked
-    const pageModel = engine.model().pages[page] || {};
-    const names = pageModel.layers || [];
-    const layers = {}, layerFlags = {};
-    for (const sh of pageModel.shapes || []) { const first = (sh.layers || [])[0]; if (first !== undefined && names[first]) layers[sh.id ?? sh.visioId] = names[first].name; }
-    for (const l of names) layerFlags[l.name] = (l.visible ? 0 : 1) | (l.locked ? 4 : 0);
-    const made = svgToDxf(text, { pxPerInch: PX_PER_INCH, heightIn: engine.pageSize(page).h, layers, layerFlags });
+    const made = engine.exportDxf(page);
     return { bytes: new TextEncoder().encode(made.dxf), mime: 'application/dxf', width, height, name: `${stem}.dxf`, stats: { polylines: made.polylines, circles: made.circles, texts: made.texts, layers: made.layers } };
   }
   scale = Math.max(1, Math.min(8, Number(scale) || 1));

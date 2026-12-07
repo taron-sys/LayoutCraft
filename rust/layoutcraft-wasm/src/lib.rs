@@ -389,6 +389,19 @@ pub extern "C" fn vl_svg_print(page: i32) -> i32 {
     render_svg(page, true)
 }
 
+/// The DXF of `page` (`Engine::export_dxf`: the outlines of the shapes in inches, the Visio layers as DXF layers) as JSON in the output buffer:
+/// `{dxf, polylines, circles, texts, layers, extents}`. Fills, gradients and images are not exported.
+#[no_mangle]
+pub extern "C" fn vl_export_dxf(page: i32) -> i32 {
+    match STATE.with(|state| state.borrow().engine.export_dxf(page.max(0) as usize)) {
+        Ok(made) => {
+            set_out(serde_json::json!({ "dxf": made.dxf, "polylines": made.polylines, "circles": made.circles, "texts": made.texts, "layers": made.layers, "extents": made.extents }).to_string());
+            0
+        }
+        Err(message) => fail(message),
+    }
+}
+
 fn render_svg(page: i32, print: bool) -> i32 {
     STATE.with(|state| {
         let svg = state.borrow().engine.svg(page.max(0) as usize, print);

@@ -288,6 +288,8 @@ export async function loadEngine(source) {
     model: () => JSON.parse(text(x.vl_json())),
     /** SVG of a page; `print` leaves out non-printing layers as Visio's export does. */
     svg: (page, { print = false } = {}) => text(print ? x.vl_svg_print(page) : x.vl_svg(page)),
+    /** The DXF of a page (the Rust export): `{dxf, polylines, circles, texts, layers, extents}`; the Visio layers become DXF layers. */
+    exportDxf: (page) => JSON.parse(text(x.vl_export_dxf(page))),
     /** Frame of every shape on the page: [{id, parentId, isGroup, editable, pin, size, loc, angle (radians)}]. */
     groups: (page) => JSON.parse(text(x.vl_group_info(page))),
     /** Resize a group to (w,h) inches in its own axes, keeping the anchor fraction (0..1) fixed. */
