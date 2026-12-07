@@ -74,8 +74,25 @@ fn preference_file() -> Option<PathBuf> {
     super::settings::file("appearance.txt")
 }
 
+/// "System" on a system that does not say what it wants is light (the toolkit's own choice would be dark).
+fn light_unless_told(ctx: &egui::Context) {
+    ctx.options_mut(|options| options.fallback_theme = egui::Theme::Light);
+}
+
 /// Use the palette chosen last time.
 pub(super) fn restore(ctx: &egui::Context) {
+    light_unless_told(ctx);
+    // here the window system does not report the desktop's choice, so it is asked for, without holding up the start
+    #[cfg(all(unix, not(target_os = "macos")))]
+    {
+        let ctx = ctx.clone();
+        std::thread::spawn(move || {
+            if super::system_theme::prefers_dark() {
+                ctx.options_mut(|options| options.fallback_theme = egui::Theme::Dark);
+                ctx.request_repaint();
+            }
+        });
+    }
     if let Some(file) = preference_file() {
         ctx.set_theme(read_preference(&file));
     }
@@ -91,7 +108,7 @@ impl LayoutCraftApp {
                 ui.selectable_value(&mut chosen, preference, name);
             }
         });
-        response.response.on_hover_text("Colours of the application (the drawing keeps its own); System follows the operating system, and is dark when it does not say");
+        response.response.on_hover_text("Colours of the application (the drawing keeps its own); System follows the operating system, and is light when it does not say");
         if chosen != current {
             ui.ctx().set_theme(chosen);
             self.status = match preference_file().map(|file| write_preference(&file, chosen)) {
@@ -107,6 +124,13 @@ impl LayoutCraftApp {
 mod tests {
     use super::*;
     use eframe::egui::Visuals;
+
+    #[test]
+    fn a_system_that_says_nothing_gets_the_light_palette() {
+        let ctx = egui::Context::default();
+        light_unless_told(&ctx);
+        assert_eq!(ctx.theme(), egui::Theme::Light);
+    }
 
     /// The contrast ratio of two opaque colours (WCAG relative luminance).
     fn contrast(a: Color32, b: Color32) -> f64 {

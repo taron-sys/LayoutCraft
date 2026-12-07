@@ -24,3 +24,6 @@ raw-window-handle = "0.6" # MIT OR Apache-2.0 OR Zlib: the window handle eframe 
 
 [target.'cfg(not(windows))'.dependencies]
 rfd = "0.18" # MIT OR Apache-2.0: native open/save dialogs (portal on Linux)
+
+[target.'cfg(all(unix, not(target_os = "macos")))'.dependencies]
+zbus = { version = "5", default-features = false, features = ["async-io", "blocking-api"] } # MIT: asks the desktop portal for dark or light (already used by eframe's accessibility)

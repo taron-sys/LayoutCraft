@@ -26,6 +26,8 @@ mod print;
 mod ribbon;
 mod settings;
 mod staging;
+#[cfg(any(test, all(unix, not(target_os = "macos"))))]
+mod system_theme;
 
 /// The current time as `YYYY-MM-DDTHH:MM:SS` (UTC; no date-time dependency: days since 1970 -> civil date).
 fn iso_now() -> String {

@@ -1910,6 +1910,7 @@ dependencies = [
  "serde",
  "serde_json",
  "windows-sys 0.101.0",
+ "zbus",
 ]
 
 [[package]]

@@ -74,7 +74,8 @@ The downloads are not code-signed yet, so your system will warn you:
 - **Windows:** on "Windows protected your PC", choose **More info**, then **Run anyway**.
 - **macOS:** Control-click (right-click) the app, choose **Open**, then confirm.
 - **Linux:** an AppImage must be made executable first (`chmod +x` and the file name). Install `.deb` and `.rpm` files with your
-  package manager.
+  package manager. The AppImage can update itself with [AppImageUpdate](https://github.com/AppImageCommunity/AppImageUpdate) (from the release
+  after 0.1.5).
 
 ## Supported files
 
