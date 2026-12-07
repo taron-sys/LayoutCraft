@@ -185,11 +185,12 @@ fn bbox_of(pts: &[[f64; 2]]) -> [f64; 4] {
 }
 
 /// The draw.io shape (a name of drawio-shapes) whose outline and inner lines are those of `main` and the group members `others`.
-fn recognize(main: &Value, kind: &Kind, paths: &[Outline], others: &[&Value]) -> Result<Option<&'static str>, String> {
+fn recognize(main: &Value, kind: &Kind, paths: &[Outline], others: &[&Value]) -> Option<&'static str> {
     let pts: Option<Vec<[f64; 2]>> = if *kind == Kind::Rectangle {
         None
     } else {
-        let q = paths.first().ok_or("Cannot read properties of undefined (reading 'points')")?;
+        // a shape reduced to a single point has no outline, so it is none of the known shapes
+        let q = paths.first()?;
         let mut pts = q.points.clone();
         if pts.len() > 2 && hypot(pts[0][0] - pts[pts.len() - 1][0], pts[0][1] - pts[pts.len() - 1][1]) < 0.5 {
             pts.pop();
@@ -197,7 +198,7 @@ fn recognize(main: &Value, kind: &Kind, paths: &[Outline], others: &[&Value]) ->
         Some(pts)
     };
     if *kind == Kind::Polyline && !(paths.len() == 1 && paths[0].closed) {
-        return Ok(None);
+        return None;
     }
     let (mx, my, mw, mh) = (f(main, "x"), f(main, "y"), f(main, "w"), f(main, "h"));
     for name in KNOWN_SHAPES {
@@ -234,9 +235,9 @@ fn recognize(main: &Value, kind: &Kind, paths: &[Outline], others: &[&Value]) ->
         if !ok || !rest.is_empty() {
             continue;
         }
-        return Ok(Some(name));
+        return Some(name);
     }
-    Ok(None)
+    None
 }
 
 fn custom(s: &Value) -> bool {
@@ -272,7 +273,7 @@ fn diagram(engine: &Engine, page: &Value, size: &Value, page_index: usize) -> Re
         }
         let main = ms[0];
         let (kind, paths) = classify(main["parts"].as_array().unwrap(), f(main, "w"), f(main, "h"));
-        if let Some(name) = recognize(main, &kind, &paths, &ms[1..])? {
+        if let Some(name) = recognize(main, &kind, &paths, &ms[1..]) {
             recog.insert(id_of(main, "visioId"), name);
             group_main.insert(root.clone(), id_of(main, "visioId"));
             for o in &ms[1..] {
@@ -284,7 +285,7 @@ fn diagram(engine: &Engine, page: &Value, size: &Value, page_index: usize) -> Re
         if !truthy(s, "group") && custom(s) {
             let (kind, paths) = classify(s["parts"].as_array().unwrap(), f(s, "w"), f(s, "h"));
             if kind == Kind::Polyline {
-                if let Some(name) = recognize(s, &kind, &paths, &[])? {
+                if let Some(name) = recognize(s, &kind, &paths, &[]) {
                     recog.insert(id_of(s, "visioId"), name);
                 }
             }
@@ -316,6 +317,11 @@ fn diagram(engine: &Engine, page: &Value, size: &Value, page_index: usize) -> Re
             cells.push(format!("<mxCell id=\"{id}\" value=\"{}\" style=\"{}\" vertex=\"1\" parent=\"1\">{geometry}</mxCell>", label(s), esc(&style_of(s, if text_only { "text" } else { extra }))));
             ids.insert(vid);
         } else {
+            // nothing to draw a line along: the text, if there is any, still goes into the file
+            if paths.iter().all(|p| p.points.len() < 2) && truthy(s, "label") {
+                cells.push(format!("<mxCell id=\"{id}\" value=\"{}\" style=\"{}\" vertex=\"1\" parent=\"1\">{geometry}</mxCell>", label(s), esc(&style_of(s, "text"))));
+                ids.insert(vid.clone());
+            }
             for (k, path) in paths.iter().enumerate() {
                 if path.points.len() < 2 {
                     continue;
@@ -485,6 +491,17 @@ impl Engine {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_shape_reduced_to_a_point_does_not_stop_the_export_and_keeps_its_text() {
+        let point = |id: &str, label: &str| serde_json::json!({"visioId": id, "type": "custom", "x": 10.0, "y": 10.0, "w": 2.0, "h": 2.0, "label": label, "parts": [{"d": "M0 0"}]});
+        let line = serde_json::json!({"visioId": "3", "type": "custom", "x": 0.0, "y": 0.0, "w": 40.0, "h": 40.0, "parts": [{"d": "M0 0L40 40"}]});
+        let page = serde_json::json!({"name": "Page-1", "shapes": [point("1", ""), point("2", "kept words"), line]});
+        let xml = diagram(&Engine::new(), &page, &serde_json::json!({"w": 8.5, "h": 11.0}), 0).expect("the page exports");
+        assert!(xml.contains("kept words") && xml.contains("id=\"s2\""), "{xml}");
+        assert!(!xml.contains("id=\"s1\""), "a point with no text draws nothing: {xml}");
+        assert!(xml.contains("id=\"s3-0\""), "the other shapes are still there: {xml}");
+    }
 
     #[test]
     fn numbers_and_styles_are_written_like_the_web() {
