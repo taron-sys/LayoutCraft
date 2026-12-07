@@ -1,25 +1,44 @@
-//! What a file that is not a drawing most likely is, so that the refusal can say so instead of reporting a broken ZIP.
+//! What a file that is not a drawing (or not a stencil) most likely is, so that the refusal can say so instead of reporting a broken ZIP.
 
 use layoutcraft_vsdx::Package;
 
 const WANTED: &str = "Open a .vsdx, .vstx, .vsd or .vdx drawing.";
+const WANTED_STENCIL: &str = "Open a .vssx or .vss stencil.";
 
 /// Why `bytes`, which could not be read as a package (`error`), are not a drawing.
 pub(crate) fn unreadable(bytes: &[u8], error: &str) -> String {
+    refusal(bytes, error, "drawing", WANTED)
+}
+
+/// Why `bytes`, which could not be read as a package (`error`), are not a stencil.
+pub(crate) fn unreadable_stencil(bytes: &[u8], error: &str) -> String {
+    refusal(bytes, error, "stencil", WANTED_STENCIL)
+}
+
+fn refusal(bytes: &[u8], error: &str, noun: &str, wanted: &str) -> String {
     if bytes.is_empty() {
-        return format!("The file is empty. {WANTED}");
+        return format!("The file is empty. {wanted}");
     }
     if bytes.starts_with(b"PK") {
-        return format!("The file is damaged: it starts like a drawing but cannot be unpacked ({error}).");
+        return format!("The file is damaged: it starts like a {noun} but cannot be unpacked ({error}).");
     }
     match kind(bytes) {
-        Some(kind) => format!("This is {kind}, not a drawing. {WANTED}"),
-        None => format!("This is not a drawing: the file is in no format that can be opened. {WANTED}"),
+        Some(kind) => format!("This is {kind}, not a {noun}. {wanted}"),
+        None => format!("This is not a {noun}: the file is in no format that can be opened. {wanted}"),
     }
 }
 
 /// Why the package that opened but holds no drawing is not one, if that is so.
 pub(crate) fn other_package(package: &Package) -> Option<String> {
+    other_package_for(package, "drawing", WANTED)
+}
+
+/// Why the package that opened but holds no stencil is not one, if that is so.
+pub(crate) fn other_package_stencil(package: &Package) -> Option<String> {
+    other_package_for(package, "stencil", WANTED_STENCIL)
+}
+
+fn other_package_for(package: &Package, noun: &str, wanted: &str) -> Option<String> {
     if package.names().any(|name| name.starts_with("visio/")) {
         return None;
     }
@@ -31,10 +50,11 @@ pub(crate) fn other_package(package: &Package) -> Option<String> {
     } else if has("ppt/") {
         "a presentation"
     } else {
-        "a ZIP archive without a drawing in it"
+        if noun == "drawing" { "a ZIP archive without a drawing in it" } else { "a ZIP archive without a Visio stencil in it" }
     };
-    Some(format!("This is {kind}, not a drawing. {WANTED}"))
+    Some(format!("This is {kind}, not a {noun}. {wanted}"))
 }
+
 
 fn kind(bytes: &[u8]) -> Option<&'static str> {
     const MAGIC: [(&[u8], &str); 8] = [

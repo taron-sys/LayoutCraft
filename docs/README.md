@@ -49,6 +49,9 @@ is intended to be read before changing the importer or writer.
   roadmap and naming proposals (planning document)
 - [45 Containers](45-containers.md) — what was measured about containers and their membership
 - [52 Desktop parity: what is left](52-desktop-todo.md) — the working list for the desktop app
+- [53 Package check (read-only)](53-package-check.md) — what `validate_package` checks, and what it found on the local corpus
+- [54 My Shapes folder and empty stencils](54-my-shapes.md) — measured in Visio, and what the menu does
+- [55 Open and Repair](55-open-and-repair.md) — what is repaired on a copy, and the Visio measurements behind it
 - [Feature names](feature-names.md) — naming checks and the labels to ship (naming policy record, not legal advice)
 
 ## Quick start
