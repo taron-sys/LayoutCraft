@@ -11,6 +11,10 @@ use layoutcraft_engine::Engine;
 struct State {
     engine: Engine,
     out: Vec<u8>,
+    /// the TrueType fonts the host gave for the vector PDF (`vl_pdf_fonts`)
+    pdf_fonts: Option<layoutcraft_engine::ttf::PdfFonts>,
+    /// what the last `vl_export_pdf` did, as JSON (`vl_export_pdf_info`)
+    pdf_info: String,
 }
 
 impl std::ops::Deref for State {
@@ -400,6 +404,96 @@ pub extern "C" fn vl_export_dxf(page: i32) -> i32 {
         }
         Err(message) => fail(message),
     }
+}
+
+/// The whole drawing as one self-contained web page (`Engine::export_webpage`: a tab per page, the pages' SVG inline, the shapes' safe hyperlinks as links)
+/// as JSON in the output buffer: `{html, links, dropped}` (links written, links left out because their address is not safe).
+#[no_mangle]
+pub extern "C" fn vl_export_webpage() -> i32 {
+    match STATE.with(|state| state.borrow().engine.export_webpage()) {
+        Ok(made) => {
+            set_out(serde_json::json!({ "html": made.html, "links": made.links, "dropped": made.dropped }).to_string());
+            0
+        }
+        Err(message) => fail(message),
+    }
+}
+
+/// Give the fonts the vector PDF may embed as TrueType subsets: `len` bytes at `ptr`, `u32` (big endian) length of the manifest JSON
+/// (`{fonts: [{name, aliases, files: {regular, bold, italic, boldItalic}}]}`), the manifest, then for each file the `u32` length of its name, the name, the `u32`
+/// length of its data and the data. An empty input removes the fonts. A file that cannot be embedded is left out; the output buffer says how many families were kept.
+///
+/// # Safety
+/// `ptr` must point to `len` initialised bytes.
+#[no_mangle]
+pub unsafe extern "C" fn vl_pdf_fonts(ptr: *const u8, len: usize) -> i32 {
+    let bytes = if len == 0 { &[][..] } else { std::slice::from_raw_parts(ptr, len) };
+    let parsed = (|| -> Result<Option<layoutcraft_engine::ttf::PdfFonts>, String> {
+        if bytes.is_empty() {
+            return Ok(None);
+        }
+        fn take<'a>(bytes: &'a [u8], at: &mut usize, n: usize) -> Result<&'a [u8], String> {
+            let part = at.checked_add(n).and_then(|end| bytes.get(*at..end)).ok_or("the font data is cut off")?;
+            *at += n;
+            Ok(part)
+        }
+        fn number(bytes: &[u8], at: &mut usize) -> Result<usize, String> {
+            let part = take(bytes, at, 4)?;
+            Ok(u32::from_be_bytes([part[0], part[1], part[2], part[3]]) as usize)
+        }
+        let mut at = 0usize;
+        let manifest_len = number(bytes, &mut at)?;
+        let manifest: serde_json::Value = serde_json::from_slice(take(bytes, &mut at, manifest_len)?).map_err(|e| format!("the font manifest is not JSON: {e}"))?;
+        let mut files = std::collections::HashMap::new();
+        while at < bytes.len() {
+            let name_len = number(bytes, &mut at)?;
+            let name = String::from_utf8_lossy(take(bytes, &mut at, name_len)?).into_owned();
+            let data_len = number(bytes, &mut at)?;
+            files.insert(name, take(bytes, &mut at, data_len)?.to_vec());
+        }
+        Ok(layoutcraft_engine::ttf::PdfFonts::from_manifest(&manifest, &files))
+    })();
+    match parsed {
+        Ok(fonts) => {
+            let kept = fonts.as_ref().map_or(0, layoutcraft_engine::ttf::PdfFonts::family_count);
+            STATE.with(|state| state.borrow_mut().pdf_fonts = fonts);
+            set_out(kept.to_string());
+            0
+        }
+        Err(message) => fail(message),
+    }
+}
+
+/// The whole drawing as a PDF (`Engine::export_pdf_with`: a vector page where the converter can draw everything, else a picture of the page at `scale` times 96 dpi;
+/// the fonts of `vl_pdf_fonts` embedded as subsets) on paper of the colour at `paper_ptr` (`paper_len` bytes of CSS colour). The PDF is the output buffer;
+/// `vl_export_pdf_info` tells what was done.
+///
+/// # Safety
+/// `paper_ptr` must point to `paper_len` initialised bytes.
+#[no_mangle]
+pub unsafe extern "C" fn vl_export_pdf(scale: f64, paper_ptr: *const u8, paper_len: usize) -> i32 {
+    let paper = if paper_len == 0 { "#ffffff".to_string() } else { String::from_utf8_lossy(std::slice::from_raw_parts(paper_ptr, paper_len)).into_owned() };
+    let result = STATE.with(|state| {
+        let fonts = state.borrow().pdf_fonts.clone();
+        state.borrow().engine.export_pdf_with(scale, &paper, fonts)
+    });
+    match result {
+        Ok(made) => STATE.with(|state| {
+            let mut state = state.borrow_mut();
+            state.pdf_info = serde_json::json!({ "pages": made.pages, "vectorPages": made.vector_pages, "fallbacks": made.fallbacks, "embeddedFonts": made.embedded_fonts }).to_string();
+            state.out = made.bytes;
+            0
+        }),
+        Err(message) => fail(message),
+    }
+}
+
+/// What the last `vl_export_pdf` did, as JSON in the output buffer: `{pages, vectorPages, fallbacks, embeddedFonts}`.
+#[no_mangle]
+pub extern "C" fn vl_export_pdf_info() -> i32 {
+    let info = STATE.with(|state| state.borrow().pdf_info.clone());
+    set_out(info);
+    0
 }
 
 fn render_svg(page: i32, print: bool) -> i32 {

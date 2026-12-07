@@ -1,10 +1,7 @@
 import { loadEngine } from './engine.js';
-import { buildPdf } from './pdf.js';
-import { svgToPdfPage, Unsupported } from './svgpdf.js';
 import { importExcalidraw } from './excalidraw.js';
 import { exportExcalidraw } from './excalidraw-export.js';
 import { exportDrawio } from './drawio-export.js';
-import { buildWebPage } from './webpage.js';
 import { importDrawio } from './drawio.js';
 import { familiesInSvg, loadPdfFonts } from './pdffonts.js';
 import { buildZip } from './zip.js';
@@ -1301,47 +1298,22 @@ async function exportData({ format = 'svg', scope = 'page', scale = 2 } = {}) {
     return { bytes: new Uint8Array(await blob.arrayBuffer()), mime: 'image/png', width: pw, height: ph, name: `${stem}.png` };
   } finally { URL.revokeObjectURL(url); }
 }
-/** A PDF of ALL pages written by the app itself (web/pdf.js): every page is drawn like the PNG export and stored as one picture on a PDF page of the page's size. */
-async function exportPdf({ scale = 2, vector = true } = {}) {
+/** A PDF of ALL pages made by the Rust core: a page the converter can draw completely is vector (paths, text, gradients), any other page is a picture of the page. */
+async function exportPdf({ scale = 2 } = {}) {
   scale = Math.max(1, Math.min(4, Number(scale) || 1));
+  // the fonts of fonts/manifest.json that the drawing's families ask for are fetched here (the core has no font files) and embedded as subsets by the core;
+  // none listed or found: the standard fonts
   const saved = page;
-  const pages = [];
-  let vectorPages = 0;
-  const fallbacks = [];
-  let fontSource = null;
+  const texts = [];
   try {
-    // the fonts of fonts/manifest.json that the drawing's families ask for are embedded as subsets (none listed or found: the standard fonts)
-    if (vector) {
-      const texts = [];
-      for (let p = 0; p < engine.pageCount(); p++) { page = p; texts.push(exportSvg('page').text); }
-      try { fontSource = await loadPdfFonts(familiesInSvg(texts)); } catch { fontSource = null; }
-    }
-    for (let p = 0; p < engine.pageCount(); p++) {
-      page = p;
-      const { text, width, height } = exportSvg('page');
-      // vector page when the converter can draw everything on it; otherwise (patterns, filters, pictures ...) the page stays a picture
-      if (vector) {
-        try { const v = svgToPdfPage(text, { paper: $('paperColor').value, fontSource }); pages.push({ vector: v, widthPt: v.widthPt, heightPt: v.heightPt }); vectorPages++; continue; } catch (error) { if (!(error instanceof Unsupported)) throw error; fallbacks.push(`page ${p + 1}: ${error.message}`); }
-      }
-      const pw = Math.round(width * scale), ph = Math.round(height * scale);
-      if (pw * ph > 120e6) throw new Error(`Page ${p + 1} would be too large: choose a smaller scale`);
-      const url = URL.createObjectURL(new Blob([text], { type: 'image/svg+xml' }));
-      try {
-        const img = new Image();
-        await new Promise((ok, fail) => { img.onload = ok; img.onerror = () => fail(new Error(`The browser could not draw page ${p + 1}`)); img.src = url; });
-        const canvas = document.createElement('canvas');
-        canvas.width = pw; canvas.height = ph;
-        const g = canvas.getContext('2d');
-        g.fillStyle = $('paperColor').value; g.fillRect(0, 0, pw, ph);
-        g.drawImage(img, 0, 0, pw, ph);
-        const blob = await new Promise((ok) => canvas.toBlob(ok, 'image/jpeg', 0.92));
-        if (!blob) throw new Error(`The browser could not encode page ${p + 1}`);
-        pages.push({ jpeg: new Uint8Array(await blob.arrayBuffer()), pixelWidth: pw, pixelHeight: ph, widthPt: width * 0.75, heightPt: height * 0.75 });
-      } finally { URL.revokeObjectURL(url); }
-    }
+    for (let p = 0; p < engine.pageCount(); p++) { page = p; texts.push(exportSvg('page').text); }
   } finally { page = saved; }
+  let loaded = null;
+  try { loaded = await loadPdfFonts(familiesInSvg(texts)); } catch { loaded = null; }
+  engine.setPdfFonts(loaded ? loaded.manifest : null, loaded ? loaded.files : {});
+  const made = engine.exportPdf({ scale, paper: $('paperColor').value });
   const names = engine.pageNames();
-  return { bytes: buildPdf(pages, { title: names[0] || 'Drawing' }), mime: 'application/pdf', pages: pages.length, vectorPages, fallbacks, embeddedFonts: fontSource ? fontSource.fonts().filter((f) => f.used.size).length : 0, name: `${(names[0] || 'drawing').replace(/[^\w.-]+/g, '_')}.pdf` };
+  return { bytes: made.bytes, mime: 'application/pdf', pages: made.pages, vectorPages: made.vectorPages, fallbacks: made.fallbacks, embeddedFonts: made.embeddedFonts, name: `${(names[0] || 'drawing').replace(/[^\w.-]+/g, '_')}.pdf` };
 }
 /** Every page as its own SVG or PNG file, in one ZIP written by the app (web/zip.js): "01-<page name>.svg" ... in page order. */
 async function exportAllPages({ format = 'svg', scale = 2 } = {}) {
@@ -1360,23 +1332,10 @@ async function exportAllPages({ format = 'svg', scale = 2 } = {}) {
 }
 /** Save as web page (FILE-18): ONE self-contained HTML file; every page is a picture (an SVG data URI, so the pages cannot clash over ids) under a tab bar. */
 async function exportWebPage() {
-  // FILE-18 (steps 292, 306): one self-contained HTML file, a tab per page; the pages' SVG are inline (live, selectable text) and the shapes' hyperlinks are real links (web/webpage.js)
-  const saved = page;
-  const pages = [];
-  try {
-    for (let p = 0; p < engine.pageCount(); p++) {
-      page = p;
-      const one = await exportData({ format: 'svg', scope: 'page' });
-      const svg = new TextDecoder().decode(one.bytes);
-      const links = {};
-      for (const vid of new Set([...svg.matchAll(/<g data-vid="([^"]+)"/g)].map((m) => m[1]))) {
-        try { const list = engine.hyperlinks(p, vid); if (list.length) links[vid] = list; } catch { /* a shape without links data */ }
-      }
-      pages.push({ name: engine.pageNames()[p] || `Page ${p + 1}`, width: one.width, height: one.height, svg, links });
-    }
-  } finally { page = saved; }
-  const made = buildWebPage(pages, { title: engine.pageNames()[0] || 'Drawing' });
-  return { bytes: new TextEncoder().encode(made.html), mime: 'text/html', pages: pages.length, links: made.links, droppedLinks: made.dropped, name: `${(engine.pageNames()[0] || 'drawing').replace(/[^\w.-]+/g, '_')}.html` };
+  // FILE-18 (steps 292, 306): one self-contained HTML file, a tab per page; the pages' SVG are inline (live, selectable text) and the shapes' hyperlinks are real links.
+  // The Rust core builds the file (it draws the pages itself and reads the shapes' hyperlinks).
+  const made = engine.exportWebPage();
+  return { bytes: new TextEncoder().encode(made.html), mime: 'text/html', pages: engine.pageCount(), links: made.links, droppedLinks: made.dropped, name: `${(engine.pageNames()[0] || 'drawing').replace(/[^\w.-]+/g, '_')}.html` };
 }
 $('exportBtn').onclick = () => { $('exScope').querySelector('option[value=selection]').disabled = !selection.length; $('exScope').value = selection.length ? $('exScope').value : 'page'; $('exportDialog').showModal(); };
 /** Copy as image (PRINT-10): the selection (the page when nothing is selected) as a PNG on the clipboard. */

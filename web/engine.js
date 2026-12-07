@@ -290,6 +290,46 @@ export async function loadEngine(source) {
     svg: (page, { print = false } = {}) => text(print ? x.vl_svg_print(page) : x.vl_svg(page)),
     /** The DXF of a page (the Rust export): `{dxf, polylines, circles, texts, layers, extents}`; the Visio layers become DXF layers. */
     exportDxf: (page) => JSON.parse(text(x.vl_export_dxf(page))),
+    /**
+     * The TrueType fonts the vector PDF may embed as subsets: `manifest` is `{fonts: [{name, aliases, files}]}` (web/fonts/manifest.json) and `files` a Map or object
+     * of file name -> bytes. Without arguments the fonts are removed. Returns how many families could be read.
+     */
+    setPdfFonts(manifest = null, files = {}) {
+      let bytes = new Uint8Array(0);
+      if (manifest) {
+        const parts = [], u32 = (n) => new Uint8Array([n >>> 24, (n >>> 16) & 255, (n >>> 8) & 255, n & 255]);
+        const json = encoder.encode(JSON.stringify(manifest));
+        parts.push(u32(json.length), json);
+        for (const [name, data] of files instanceof Map ? files : Object.entries(files)) {
+          const n = encoder.encode(name);
+          parts.push(u32(n.length), n, u32(data.length), data);
+        }
+        bytes = new Uint8Array(parts.reduce((s, p) => s + p.length, 0));
+        let at = 0;
+        for (const p of parts) { bytes.set(p, at); at += p.length; }
+      }
+      const ptr = x.vl_alloc(Math.max(1, bytes.length));
+      new Uint8Array(x.memory.buffer, ptr, bytes.length).set(bytes);
+      const status = x.vl_pdf_fonts(ptr, bytes.length);
+      x.vl_dealloc(ptr, Math.max(1, bytes.length));
+      return Number(text(status));
+    },
+    /**
+     * The drawing as a PDF (the Rust export): a vector page where everything on it can be drawn, else a picture of the page at `scale` times 96 dpi, on paper of
+     * the CSS colour `paper`; the fonts of setPdfFonts are embedded. Returns `{bytes, pages, vectorPages, fallbacks, embeddedFonts}`.
+     */
+    exportPdf({ scale = 2, paper = '#ffffff' } = {}) {
+      const p = encoder.encode(String(paper));
+      const ptr = x.vl_alloc(Math.max(1, p.length));
+      new Uint8Array(x.memory.buffer, ptr, p.length).set(p);
+      const status = x.vl_export_pdf(Number(scale), ptr, p.length);
+      x.vl_dealloc(ptr, Math.max(1, p.length));
+      check(status);
+      const bytes = new Uint8Array(x.memory.buffer, x.vl_out_ptr(), x.vl_out_len()).slice();
+      return { bytes, ...JSON.parse(text(x.vl_export_pdf_info())) };
+    },
+    /** The drawing as one self-contained web page (the Rust export): `{html, links, dropped}`. */
+    exportWebPage: () => JSON.parse(text(x.vl_export_webpage())),
     /** Frame of every shape on the page: [{id, parentId, isGroup, editable, pin, size, loc, angle (radians)}]. */
     groups: (page) => JSON.parse(text(x.vl_group_info(page))),
     /** Resize a group to (w,h) inches in its own axes, keeping the anchor fraction (0..1) fixed. */

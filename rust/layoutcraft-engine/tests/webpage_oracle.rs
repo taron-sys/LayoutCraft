@@ -1,4 +1,6 @@
-//! The Rust web page export against the web's `buildWebPage` (`visio-test-harness/dump-webpage-oracle.mjs` wrote `oracle/webpage-oracle.json`).
+//! The Rust web page export against a record of what the web's JavaScript `buildWebPage` gave (`visio-test-harness/dump-webpage-oracle.mjs` wrote `oracle/webpage-oracle.json`;
+//! that JavaScript was removed when the web shell switched to the Rust export). The record is a regression record now: a deliberate change of the drawing moves it,
+//! and it is re-recorded from the Rust export after the change is checked.
 #![cfg(private_fixtures)] // reads the private test corpus (docs/38-private-fixtures.md)
 use layoutcraft_engine::webpage::safe_href;
 use layoutcraft_engine::Engine;

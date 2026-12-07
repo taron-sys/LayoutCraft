@@ -2,8 +2,8 @@
 //   { "fonts": [ { "name": "LiberationSans", "aliases": ["arial", "helvetica", "liberation sans"],
 //                  "files": { "regular": "LiberationSans-Regular.ttf", "bold": "LiberationSans-Bold.ttf", "italic": "...", "boldItalic": "..." } } ] }
 // A drawing that uses a listed family gets a subset of that file embedded; every other family (and every drawing when no font file is there) keeps the 14
-// standard PDF fonts. A file that is missing, not TrueType, or whose licence bits forbid embedding is skipped without an error.
-import { EmbeddedFont } from './ttf.js';
+// standard PDF fonts. This file only fetches the manifest and the files the drawing's families ask for; the Rust core reads them (a file that is not TrueType, or
+// whose licence bits forbid embedding, is skipped there without an error) and writes the subsets (engine.setPdfFonts, engine.exportPdf).
 
 const familiesOf = (css) => String(css || '').split(',').map((f) => f.trim().replace(/^["']|["']$/g, '').toLowerCase()).filter(Boolean);
 
@@ -15,7 +15,7 @@ export function familiesInSvg(texts) {
 }
 
 /**
- * Fetch the manifest and the files of the listed fonts that `families` asks for. Returns `{ pick(cssFamilyList, bold, italic) -> EmbeddedFont | null, count }`
+ * Fetch the manifest and the files of the listed fonts that `families` asks for. Returns `{ manifest, files: Map(file name -> bytes) }` for engine.setPdfFonts,
  * or null when there is nothing to embed. `fetchBytes(url)` and `fetchJson(url)` can be given for tests (default: fetch next to this module).
  */
 export async function loadPdfFonts(families, { base = new URL('./fonts/', import.meta.url).href, fetchJson = null, fetchBytes = null } = {}) {
@@ -23,28 +23,16 @@ export async function loadPdfFonts(families, { base = new URL('./fonts/', import
   const getBytes = fetchBytes || (async (url) => { const r = await fetch(url); if (!r.ok) throw new Error(String(r.status)); return new Uint8Array(await r.arrayBuffer()); });
   let manifest;
   try { manifest = await getJson(base + 'manifest.json'); } catch { return null; }
-  const entries = [];
+  const files = new Map();
+  const wanted = [];
   for (const entry of manifest?.fonts || []) {
     const aliases = (entry.aliases || []).map((a) => String(a).toLowerCase());
     if (!aliases.some((a) => families.has(a))) continue;
-    const variants = {};
-    for (const [style, file] of Object.entries(entry.files || {})) {
-      try { variants[style] = new EmbeddedFont(await getBytes(base + file), `${entry.name}-${style}`); } catch { /* skipped: missing, not TrueType, or not allowed to embed */ }
+    wanted.push(entry);
+    for (const file of Object.values(entry.files || {})) {
+      try { files.set(file, await getBytes(base + file)); } catch { /* skipped: missing */ }
     }
-    if (Object.keys(variants).length) entries.push({ aliases, variants });
   }
-  if (!entries.length) return null;
-  return {
-    count: entries.length,
-    fonts: () => entries.flatMap((e) => Object.values(e.variants)),
-    pick(css, bold, italic) {
-      for (const family of familiesOf(css)) {
-        const entry = entries.find((e) => e.aliases.includes(family));
-        if (!entry) continue;
-        const v = entry.variants;
-        return (bold && italic ? v.boldItalic : null) || (bold ? v.bold : null) || (italic ? v.italic : null) || v.regular || Object.values(v)[0];
-      }
-      return null;
-    },
-  };
+  if (!files.size) return null;
+  return { manifest: { fonts: wanted }, files };
 }
