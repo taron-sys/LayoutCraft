@@ -114,7 +114,7 @@ pub(super) mod mark {
     /// The marks across equal gaps: a darker orange than the snap guides, readable on white.
     pub const SPACING: Color32 = Color32::from_rgb(184, 80, 0);
     /// The paper under a shape's picture in the Shapes panel, so that dark line art shows in the dark palette too.
-    pub const THUMB_PAPER: Color32 = Color32::from_gray(242);
+    pub const THUMB_PAPER: Color32 = Color32::WHITE;
     /// The close button of the window under the pointer.
     pub const CLOSE: Color32 = Color32::from_rgb(0xc4, 0x2b, 0x1c);
 }
