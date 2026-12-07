@@ -47,7 +47,6 @@ commands exist; a new button changes those lists, so say so in the pull request.
   pane, snap and glue settings (no glue settings).
 - Copy Format gives the format once and leaves out gradients, fill patterns and effects other than the shadow.
 - Shape effects are one preset each, without settings.
-- Command search: Enter does not run the first match.
 - Container style: one plain look.
 
 ## Open decisions for the maintainer
