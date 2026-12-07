@@ -1,4 +1,4 @@
-//! File > Open of a draw.io file: a Rust port of `web/drawio.js` (docs/34, step N4.8b). A .drawio file (an `mxfile` with one `diagram` per page, its content either a plain
+//! File > Open of a draw.io file: a Rust port of `web/drawio.js` (now removed; this is the one implementation, also for the web shell) (docs/34, step N4.8b). A .drawio file (an `mxfile` with one `diagram` per page, its content either a plain
 //! `mxGraphModel` or the compressed form base64(raw deflate(url-encoded XML))) or a bare `mxGraphModel` becomes a drawing in the engine, one page per diagram, with the SAME
 //! engine calls as the web code. `tests/drawio_import_oracle.rs` compares the drawings the two make from the same files.
 use std::collections::{BTreeMap, HashMap};

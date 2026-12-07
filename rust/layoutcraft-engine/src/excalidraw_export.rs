@@ -1,4 +1,4 @@
-//! File > Export > Excalidraw: a Rust port of `web/excalidraw-export.js` (docs/34, step N4.7). The page of the open drawing becomes an Excalidraw scene (the public
+//! File > Export > Excalidraw: a Rust port of `web/excalidraw-export.js` (now removed; this is the one implementation, also for the web shell) (docs/34, step N4.7). The page of the open drawing becomes an Excalidraw scene (the public
 //! .excalidraw JSON format) built from the document model. Same scene as the web (`tests/excalidraw_export_oracle.rs` compares them on every page of 145 drawings).
 use serde_json::{json, Map, Value};
 

@@ -1,4 +1,4 @@
-//! File > Export > PDF, first half: a Rust port of the converter of `web/svgpdf.js` (docs/34, step N4.9a). The drawing's own SVG (what the engine renders) is turned into PDF
+//! File > Export > PDF, first half: a Rust port of the converter of `web/svgpdf.js` (now removed) (docs/34, step N4.9a). The drawing's own SVG (what the engine renders) is turned into PDF
 //! drawing operators (real paths, text and gradients, not a picture). Handled: svg, g, rect (also rounded), path, polygon, polyline, line, circle, ellipse, text / tspan (the 14
 //! standard fonts), solid fills and strokes with opacity, linear gradients in user space, dashes, caps, joins, fill rules. Anything else is `Unsupported` and the caller keeps a raster
 //! page. Text in a family that the host's fonts (`ttf::PdfFonts`) know is shown in an embedded TrueType subset (`svg_to_pdf_page_with`); without fonts the standard fonts are used.

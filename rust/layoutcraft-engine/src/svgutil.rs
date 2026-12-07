@@ -1,4 +1,4 @@
-//! The small SVG reading helpers the exporters share: a Rust port of the first part of `web/svgpdf.js` (a tree of the engine's SVG, transforms, colours, arcs)
+//! The small SVG reading helpers the exporters share: a Rust port of the first part of `web/svgpdf.js` (now removed) (a tree of the engine's SVG, transforms, colours, arcs)
 //! with the same results, quirks included (docs/34, step N4.5; the PDF export will use them too).
 use std::collections::HashMap;
 
