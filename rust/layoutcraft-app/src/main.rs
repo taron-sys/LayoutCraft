@@ -1095,6 +1095,46 @@ fn window_title(path: Option<&Path>, open: bool, changed: bool) -> String {
     format!("{name}{} - LayoutCraft", if changed { " (unsaved changes)" } else { "" })
 }
 
+/// The smallest side of a shape's card in the Shapes panel (a picture and two lines of its name fit), and the space between cards.
+const TILE_SIDE: f32 = 80.0;
+const TILE_GAP: f32 = 4.0;
+
+/// The side of the square cards that fill a row `width` wide.
+fn tile_side(width: f32) -> f32 {
+    let columns = ((width + TILE_GAP) / (TILE_SIDE + TILE_GAP)).floor().max(1.0);
+    ((width - TILE_GAP * (columns - 1.0)) / columns).floor().clamp(TILE_SIDE, TILE_SIDE * 1.5) - 1.0
+}
+
+/// A shape's card: its picture over its name. At rest it has no border. Under the pointer it is filled; with the keyboard focus it
+/// has an outline; picked to be placed it is also tinted and has a mark in its corner, so the state does not rest on a colour.
+fn shape_tile(ui: &egui::Ui, rect: egui::Rect, response: &egui::Response, picture: Option<&egui::TextureHandle>, name: &str, armed: bool) {
+    let visuals = ui.visuals();
+    let painter = ui.painter();
+    if armed {
+        painter.rect_filled(rect, 4.0, visuals.selection.bg_fill);
+    } else if response.hovered() {
+        painter.rect_filled(rect, 4.0, visuals.widgets.hovered.weak_bg_fill);
+    }
+    let paper = egui::Rect::from_min_size(egui::pos2(rect.center().x - 22.0, rect.top() + 5.0), egui::Vec2::splat(44.0));
+    painter.rect_filled(paper, 3.0, appearance::mark::THUMB_PAPER);
+    if let Some(texture) = picture {
+        painter.image(texture.id(), paper.shrink(2.0), egui::Rect::from_min_max(egui::pos2(0.0, 0.0), egui::pos2(1.0, 1.0)), egui::Color32::WHITE);
+    }
+    let colour = visuals.text_color();
+    let mut job = egui::text::LayoutJob::simple(name.to_string(), egui::FontId::proportional(11.0), colour, rect.width() - 6.0);
+    job.wrap.max_rows = 2;
+    job.halign = egui::Align::Center;
+    painter.galley(egui::pos2(rect.center().x, paper.bottom() + 2.0), painter.layout_job(job), colour);
+    let accent = visuals.selection.stroke.color;
+    if armed {
+        let corner = rect.right_top() + egui::vec2(-1.0, 1.0);
+        painter.add(egui::Shape::convex_polygon(vec![corner + egui::vec2(-13.0, 0.0), corner, corner + egui::vec2(0.0, 13.0)], accent, egui::Stroke::NONE));
+    }
+    if armed || response.has_focus() {
+        painter.rect_stroke(rect, 4.0, egui::Stroke::new(2.0, if response.has_focus() { visuals.strong_text_color() } else { accent }), egui::StrokeKind::Inside);
+    }
+}
+
 /// A ribbon tab: its name, with a line under the chosen one (not a filled box).
 fn ribbon_tab(ui: &mut egui::Ui, name: &str, chosen: bool) -> egui::Response {
     let text = egui::RichText::new(name);
@@ -1112,9 +1152,6 @@ fn ribbon_tab(ui: &mut egui::Ui, name: &str, chosen: bool) -> egui::Response {
     ui.painter().line_segment([egui::pos2(response.rect.left() + 4.0, y), egui::pos2(response.rect.right() - 4.0, y)], line);
     response
 }
-
-/// The frame drawn round a container that a dragged shape would join: dark enough against the white page.
-const CONTAINER_MARK: egui::Color32 = egui::Color32::from_rgb(0, 110, 60);
 
 /// What Home > Select picks.
 #[derive(Clone, Copy)]
@@ -2434,9 +2471,6 @@ mod recent_tests {
 const SNAP_REACH_PX: f32 = 8.0;
 const SNAP_REACHES: std::ops::RangeInclusive<f32> = 2.0..=30.0;
 
-/// The colour of the marks across equal gaps: a darker orange than the snap guides, readable on white.
-const SPACING_MARK: egui::Color32 = egui::Color32::from_rgb(184, 80, 0);
-
 /// A range (low, high) along one axis of the page, inches.
 type Span = (f64, f64);
 
@@ -3069,7 +3103,7 @@ label"), 0.0, 0.0, 0.0, 0.0, 0).unwrap();
             driver
                 .drawn
                 .iter()
-                .filter(|clipped| matches!(&clipped.shape, egui::Shape::LineSegment { stroke, .. } if stroke.color == super::SPACING_MARK))
+                .filter(|clipped| matches!(&clipped.shape, egui::Shape::LineSegment { stroke, .. } if stroke.color == super::appearance::mark::SPACING))
                 .count()
         };
         assert_eq!(marks(&driver), 0);
@@ -4148,7 +4182,7 @@ label"), 0.0, 0.0, 0.0, 0.0, 0).unwrap();
         }
         assert_eq!(driver.app.joining.iter().map(|(id, _)| id.clone()).collect::<Vec<_>>(), [frame.clone()], "{}", driver.app.status);
         assert!(driver.app.status.contains("add to container"), "{}", driver.app.status);
-        let marked = |driver: &Driver| driver.drawn.iter().any(|clipped| matches!(&clipped.shape, egui::Shape::LineSegment { stroke, .. } if stroke.color == super::CONTAINER_MARK));
+        let marked = |driver: &Driver| driver.drawn.iter().any(|clipped| matches!(&clipped.shape, egui::Shape::LineSegment { stroke, .. } if stroke.color == super::appearance::mark::CONTAINER));
         assert!(marked(&driver));
         driver.run(vec![Event::PointerButton { pos: target, button: egui::PointerButton::Primary, pressed: false, modifiers: Modifiers::NONE }]);
         driver.frames(3);
@@ -10555,7 +10589,7 @@ impl LayoutCraftApp {
             let scene = egui::pos2((at * self.ppi()) as f32, ((self.page_height_in - at) * self.ppi()) as f32);
             let screen = self.scene_to_screen(scene, image_rect);
             let ends = if vertical { [egui::pos2(screen.x, canvas.top()), egui::pos2(screen.x, canvas.bottom())] } else { [egui::pos2(canvas.left(), screen.y), egui::pos2(canvas.right(), screen.y)] };
-            let stroke = egui::Stroke::new(if selected { 2.5 } else { 1.0 }, egui::Color32::from_rgb(20, 110, 220));
+            let stroke = egui::Stroke::new(if selected { 2.5 } else { 1.0 }, appearance::mark::GUIDE);
             painter.extend(egui::Shape::dashed_line(&ends, stroke, 7.0, 4.0));
         }
     }
@@ -11624,29 +11658,17 @@ impl eframe::App for LayoutCraftApp {
                             ui.weak(heading);
                         }
                         ui.horizontal_wrapped(|ui| {
-                            ui.spacing_mut().item_spacing = egui::vec2(4.0, 4.0);
-                            let columns = if ui.available_width() >= 200.0 { 2.0 } else { 1.0 };
-                            let width = ((ui.available_width() - 4.0 * (columns - 1.0)) / columns).floor() - 1.0;
+                            ui.spacing_mut().item_spacing = egui::Vec2::splat(TILE_GAP);
+                            let side = tile_side(ui.available_width());
                             for (index, id, mname) in &masters {
                                 let index = *index;
-                                let (rect, response) = ui.allocate_exact_size(egui::vec2(width, 40.0), egui::Sense::click_and_drag());
+                                let (rect, response) = ui.allocate_exact_size(egui::Vec2::splat(side), egui::Sense::click_and_drag());
                                 name_control(ui, &response, mname);
+                                let armed = self.armed_master.as_ref().is_some_and(|(i, m, _)| *i == index && m == id);
+                                ui.ctx().accesskit_node_builder(response.id, |node| node.set_selected(armed));
                                 if ui.is_rect_visible(rect) {
-                                    let thumb = egui::Rect::from_min_size(rect.min + egui::vec2(3.0, 4.0), egui::vec2(32.0, 32.0));
-                                    ui.painter().rect_filled(thumb, 3.0, egui::Color32::from_rgb(242, 242, 242));
-                                    if let Some(texture) = self.stencil_thumb_texture(&ctx, index, id) {
-                                        ui.painter().image(texture.id(), thumb, egui::Rect::from_min_max(egui::pos2(0.0, 0.0), egui::pos2(1.0, 1.0)), egui::Color32::WHITE);
-                                    }
-                                    // the name beside the picture, on at most two lines
-                                    let colour = ui.visuals().text_color();
-                                    let mut job = egui::text::LayoutJob::simple(mname.clone(), egui::FontId::proportional(11.5), colour, (width - 42.0).max(20.0));
-                                    job.wrap.max_rows = 2;
-                                    let galley = ui.painter().layout_job(job);
-                                    ui.painter().galley(egui::pos2(thumb.right() + 5.0, rect.center().y - galley.size().y / 2.0), galley, colour);
-                                    let armed = self.armed_master.as_ref().is_some_and(|(i, m, _)| *i == index && m == id);
-                                    if armed || response.hovered() || response.has_focus() {
-                                        ui.painter().rect_stroke(rect, 4.0, egui::Stroke::new(2.0, if armed { appearance::chrome(ui.visuals().dark_mode).warning } else { egui::Color32::from_rgb(60, 125, 200) }), egui::StrokeKind::Inside);
-                                    }
+                                    let picture = self.stencil_thumb_texture(&ctx, index, id);
+                                    shape_tile(ui, rect, &response, picture.as_ref(), mname, armed);
                                 }
                                 let response = response.on_hover_text(mname.as_str());
                                 if response.clicked() && self.change_shape {
@@ -11827,7 +11849,7 @@ impl eframe::App for LayoutCraftApp {
                             }
                             self.magnify_from = None;
                         } else {
-                            painter.rect_stroke(area, 0.0, egui::Stroke::new(1.5, egui::Color32::from_rgb(20, 110, 220)), egui::StrokeKind::Middle);
+                            painter.rect_stroke(area, 0.0, egui::Stroke::new(1.5, appearance::mark::GUIDE), egui::StrokeKind::Middle);
                         }
                     }
                     if !ctx.input(|input| input.pointer.primary_down()) {
@@ -12074,29 +12096,29 @@ impl eframe::App for LayoutCraftApp {
                             .collect();
                         // the two end handles
                         for end in [screen.first().copied(), screen.last().copied()].into_iter().flatten() {
-                            painter.circle_filled(end, 5.5, egui::Color32::from_rgb(255, 246, 210));
-                            painter.circle_stroke(end, 5.5, egui::Stroke::new(1.5, egui::Color32::from_rgb(90, 70, 0)));
+                            painter.circle_filled(end, 5.5, appearance::mark::HANDLE);
+                            painter.circle_stroke(end, 5.5, egui::Stroke::new(1.5, appearance::mark::HANDLE_RIM));
                         }
-                        painter.add(egui::Shape::line(screen, egui::Stroke::new(3.0, egui::Color32::from_rgb(255, 196, 0))));
+                        painter.add(egui::Shape::line(screen, egui::Stroke::new(3.0, appearance::mark::SELECTED)));
                     }
                 }
                 // a connector end being dragged: a line from the other end to the pointer; connectors of moved shapes follow live
                 if let (Some(state), Some(DragState { mode: DragMode::ConnEnd, end_pointer, .. })) = (&self.conn_end, &self.drag) {
                     let (from, to) = (self.scene_to_screen(state.fixed, image_rect), self.scene_to_screen(*end_pointer, image_rect));
-                    painter.line_segment([from, to], egui::Stroke::new(2.0, egui::Color32::from_rgb(255, 140, 0)));
+                    painter.line_segment([from, to], egui::Stroke::new(2.0, appearance::mark::ALSO_SELECTED));
                 }
                 // the snap guides (thin orange lines through the snapped position)
                 if let Some(x) = self.snap_guide.0 {
                     let at = self.scene_to_screen(egui::pos2(x, 0.0), image_rect).x;
-                    painter.line_segment([egui::pos2(at, image_rect.top()), egui::pos2(at, image_rect.bottom())], egui::Stroke::new(1.0, egui::Color32::from_rgb(255, 120, 0)));
+                    painter.line_segment([egui::pos2(at, image_rect.top()), egui::pos2(at, image_rect.bottom())], egui::Stroke::new(1.0, appearance::mark::SNAP));
                 }
                 if let Some(y) = self.snap_guide.1 {
                     let at = self.scene_to_screen(egui::pos2(0.0, y), image_rect).y;
-                    painter.line_segment([egui::pos2(image_rect.left(), at), egui::pos2(image_rect.right(), at)], egui::Stroke::new(1.0, egui::Color32::from_rgb(255, 120, 0)));
+                    painter.line_segment([egui::pos2(image_rect.left(), at), egui::pos2(image_rect.right(), at)], egui::Stroke::new(1.0, appearance::mark::SNAP));
                 }
                 // equal spacing: each of the two gaps gets a line with a bar at both ends
                 for [from, to] in self.spacing_marks(image_rect) {
-                    let stroke = egui::Stroke::new(1.5, SPACING_MARK);
+                    let stroke = egui::Stroke::new(1.5, appearance::mark::SPACING);
                     let bar = (to - from).normalized().rot90() * 5.0;
                     painter.line_segment([from, to], stroke);
                     painter.line_segment([from - bar, from + bar], stroke);
@@ -12107,18 +12129,18 @@ impl eframe::App for LayoutCraftApp {
                     for (_, rect) in &self.joining {
                         let shown = self.scene_rect_to_screen(*rect, image_rect).expand(3.0);
                         let corners = [shown.left_top(), shown.right_top(), shown.right_bottom(), shown.left_bottom(), shown.left_top()];
-                        painter.extend(egui::Shape::dashed_line(&corners, egui::Stroke::new(3.0, CONTAINER_MARK), 9.0, 5.0));
+                        painter.extend(egui::Shape::dashed_line(&corners, egui::Stroke::new(3.0, appearance::mark::CONTAINER), 9.0, 5.0));
                     }
                 }
                 for (_, points) in &self.live_routes {
                     let screen: Vec<egui::Pos2> = points.iter().map(|p| self.scene_to_screen(*p, image_rect)).collect();
-                    painter.add(egui::Shape::line(screen, egui::Stroke::new(2.0, egui::Color32::from_rgb(255, 140, 0))));
+                    painter.add(egui::Shape::line(screen, egui::Stroke::new(2.0, appearance::mark::ALSO_SELECTED)));
                 }
                 // the grid: a line every grid step (inches) over the page, as the web's Grid check box
                 if self.show_grid {
                     let page_w = self.page_width_in;
                     let step = self.grid_step.max(0.05);
-                    let stroke = egui::Stroke::new(1.0, egui::Color32::from_rgba_unmultiplied(120, 150, 190, 90));
+                    let stroke = egui::Stroke::new(1.0, appearance::mark::grid());
                     let mut x = step;
                     while x < page_w {
                         let a = self.scene_to_screen(egui::pos2((x * self.ppi()) as f32, 0.0), image_rect);
@@ -12140,13 +12162,13 @@ impl eframe::App for LayoutCraftApp {
                     if let Some(first) = path.first().copied() {
                         path.push(first);
                     }
-                    painter.add(egui::Shape::line(path, egui::Stroke::new(1.5, egui::Color32::from_rgb(0, 160, 255))));
+                    painter.add(egui::Shape::line(path, egui::Stroke::new(1.5, appearance::mark::BAND)));
                 }
                 // the rubber band
                 if let (Some(DragState { mode: DragMode::Marquee, .. }), Some(band)) = (&self.drag, self.preview) {
                     let band = self.scene_rect_to_screen(band, image_rect);
-                    painter.rect_filled(band, 0.0, egui::Color32::from_rgba_unmultiplied(0, 160, 255, 28));
-                    painter.rect_stroke(band, 0.0, egui::Stroke::new(1.5, egui::Color32::from_rgb(0, 160, 255)), egui::StrokeKind::Inside);
+                    painter.rect_filled(band, 0.0, appearance::mark::band_fill());
+                    painter.rect_stroke(band, 0.0, egui::Stroke::new(1.5, appearance::mark::BAND), egui::StrokeKind::Inside);
                 }
                 // while several shapes are dragged the others follow the primary one
                 let move_delta = match (&self.drag, self.preview) {
@@ -12156,7 +12178,7 @@ impl eframe::App for LayoutCraftApp {
                 for id in self.extra_selected.clone() {
                     if let Some(shape) = self.scene_shape(&id) {
                         let rect = self.scene_rect_to_screen(Self::shape_scene_rect(shape).translate(move_delta), image_rect);
-                        painter.rect_stroke(rect, 0.0, egui::Stroke::new(2.0, egui::Color32::from_rgb(255, 140, 0)), egui::StrokeKind::Outside);
+                        painter.rect_stroke(rect, 0.0, egui::Stroke::new(2.0, appearance::mark::ALSO_SELECTED), egui::StrokeKind::Outside);
                     }
                 }
                 let mut hover_handle = None;
@@ -12183,12 +12205,12 @@ impl eframe::App for LayoutCraftApp {
                                     centre + egui::vec2(x * cos - y * sin, x * sin + y * cos)
                                 })
                                 .collect();
-                            painter.add(egui::Shape::closed_line(corners, egui::Stroke::new(2.0, egui::Color32::from_rgb(255, 196, 0))));
+                            painter.add(egui::Shape::closed_line(corners, egui::Stroke::new(2.0, appearance::mark::SELECTED)));
                         } else {
                             painter.rect_stroke(
                                 screen_rect,
                                 0.0,
-                                egui::Stroke::new(2.0, egui::Color32::from_rgb(255, 196, 0)),
+                                egui::Stroke::new(2.0, appearance::mark::SELECTED),
                                 egui::StrokeKind::Outside,
                             );
                         }
@@ -12198,12 +12220,12 @@ impl eframe::App for LayoutCraftApp {
                                 painter.rect_filled(
                                     hit,
                                     1.0,
-                                    egui::Color32::from_rgb(255, 246, 210),
+                                    appearance::mark::HANDLE,
                                 );
                                 painter.rect_stroke(
                                     hit,
                                     1.0,
-                                    egui::Stroke::new(1.0, egui::Color32::from_rgb(90, 70, 0)),
+                                    egui::Stroke::new(1.0, appearance::mark::HANDLE_RIM),
                                     egui::StrokeKind::Inside,
                                 );
                             }
@@ -12215,10 +12237,10 @@ impl eframe::App for LayoutCraftApp {
                 let mut hover_rotate = false;
                 if let Some(selected) = self.selected.clone() {
                     if let Some((top, handle, centre)) = self.rotate_handle_screen(&selected, image_rect) {
-                        let accent = egui::Color32::from_rgb(255, 196, 0);
+                        let accent = appearance::mark::SELECTED;
                         painter.line_segment([top, handle], egui::Stroke::new(1.5, accent));
-                        painter.circle_filled(handle, 5.5, egui::Color32::from_rgb(255, 246, 210));
-                        painter.circle_stroke(handle, 5.5, egui::Stroke::new(1.5, egui::Color32::from_rgb(90, 70, 0)));
+                        painter.circle_filled(handle, 5.5, appearance::mark::HANDLE);
+                        painter.circle_stroke(handle, 5.5, egui::Stroke::new(1.5, appearance::mark::HANDLE_RIM));
                         if response.hover_pos().is_some_and(|p| (p - handle).length() <= 9.0) {
                             hover_rotate = true;
                         }
@@ -12234,7 +12256,7 @@ impl eframe::App for LayoutCraftApp {
                                     centre + egui::vec2(x * cos - y * sin, x * sin + y * cos)
                                 })
                                 .collect();
-                            painter.add(egui::Shape::closed_line(corners, egui::Stroke::new(2.0, egui::Color32::from_rgb(0, 160, 255))));
+                            painter.add(egui::Shape::closed_line(corners, egui::Stroke::new(2.0, appearance::mark::BAND)));
                         }
                     }
                 }
@@ -12271,7 +12293,7 @@ impl eframe::App for LayoutCraftApp {
                         for (_, site) in sites {
                             let at = self.scene_rect_to_screen(egui::Rect::from_min_size(site, egui::Vec2::ZERO), image_rect).min;
                             let hot = pointer_scene.is_some_and(|p| (p - site).length() <= reach);
-                            let colour = if hot { egui::Color32::from_rgb(255, 120, 0) } else { egui::Color32::from_rgb(0, 120, 215) };
+                            let colour = if hot { appearance::mark::SNAP } else { appearance::mark::SITE };
                             let arm = if hot { 5.0 } else { 3.5 };
                             painter.line_segment([at + egui::vec2(-arm, -arm), at + egui::vec2(arm, arm)], egui::Stroke::new(1.6, colour));
                             painter.line_segment([at + egui::vec2(-arm, arm), at + egui::vec2(arm, -arm)], egui::Stroke::new(1.6, colour));
@@ -12281,7 +12303,7 @@ impl eframe::App for LayoutCraftApp {
                 self.show_connect_arrows(&response, &painter, image_rect);
                 self.show_connection_points(&response, &painter, image_rect);
                 if let (Some(DragState { mode: DragMode::Draw(kind), start_pointer, end_pointer, .. }), Some(rect)) = (&self.drag, self.preview) {
-                    let stroke = egui::Stroke::new(2.0, egui::Color32::from_rgb(0, 160, 255));
+                    let stroke = egui::Stroke::new(2.0, appearance::mark::BAND);
                     if *kind == 6 {
                         let (a, b) = (self.scene_rect_to_screen(egui::Rect::from_min_size(*start_pointer, egui::Vec2::ZERO), image_rect).min, self.scene_rect_to_screen(egui::Rect::from_min_size(*end_pointer, egui::Vec2::ZERO), image_rect).min);
                         painter.line_segment([a, b], stroke);
@@ -12295,7 +12317,7 @@ impl eframe::App for LayoutCraftApp {
                 }
                 if let Some(DragState { mode: DragMode::Connect, start_pointer, end_pointer, .. }) = &self.drag {
                     let at = |p: egui::Pos2| self.scene_rect_to_screen(egui::Rect::from_min_size(p, egui::Vec2::ZERO), image_rect).min;
-                    painter.line_segment([at(*start_pointer), at(*end_pointer)], egui::Stroke::new(2.0, egui::Color32::from_rgb(255, 140, 0)));
+                    painter.line_segment([at(*start_pointer), at(*end_pointer)], egui::Stroke::new(2.0, appearance::mark::ALSO_SELECTED));
                 }
                 if magnifier && response.hovered() {
                     ui.ctx().set_cursor_icon(egui::CursorIcon::ZoomIn);

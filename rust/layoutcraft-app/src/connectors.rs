@@ -235,7 +235,7 @@ impl LayoutCraftApp {
             let step = screen_step(direction);
             let side = egui::vec2(-step.y, step.x);
             let points = vec![at + step * size, at - step * size + side * size, at - step * size - side * size];
-            let colour = if hot { egui::Color32::from_rgb(200, 80, 0) } else { egui::Color32::from_rgb(0, 100, 190) };
+            let colour = if hot { super::appearance::mark::HOT_ARROW } else { super::appearance::mark::POINT };
             painter.add(egui::Shape::convex_polygon(points, colour, egui::Stroke::new(1.5, egui::Color32::WHITE)));
             if hot {
                 response.ctx.set_cursor_icon(egui::CursorIcon::PointingHand);
