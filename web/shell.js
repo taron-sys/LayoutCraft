@@ -1294,6 +1294,24 @@ async function exportData({ format = 'svg', scope = 'page', scale = 2 } = {}) {
     return { bytes: new Uint8Array(await blob.arrayBuffer()), mime: 'image/png', width: pw, height: ph, name: `${stem}.png` };
   } finally { URL.revokeObjectURL(url); }
 }
+/** The SVG of page number `number` drawn by the browser on paper of colour `paper`, as a JPEG at `scale` times its size. */
+async function jpegOfSvg({ text, width, height }, scale, paper, number) {
+  const pw = Math.round(width * scale), ph = Math.round(height * scale);
+  if (pw * ph > 120e6) throw new Error(`Page ${number} would be too large: choose a smaller scale`);
+  const url = URL.createObjectURL(new Blob([text], { type: 'image/svg+xml' }));
+  try {
+    const img = new Image();
+    await new Promise((ok, fail) => { img.onload = ok; img.onerror = () => fail(new Error(`The browser could not draw page ${number}`)); img.src = url; });
+    const canvas = document.createElement('canvas');
+    canvas.width = pw; canvas.height = ph;
+    const g = canvas.getContext('2d');
+    g.fillStyle = paper; g.fillRect(0, 0, pw, ph);
+    g.drawImage(img, 0, 0, pw, ph);
+    const blob = await new Promise((ok) => canvas.toBlob(ok, 'image/jpeg', 0.92));
+    if (!blob) throw new Error(`The browser could not encode page ${number}`);
+    return { bytes: new Uint8Array(await blob.arrayBuffer()), width: pw, height: ph };
+  } finally { URL.revokeObjectURL(url); }
+}
 /** A PDF of ALL pages made by the Rust core: a page the converter can draw completely is vector (paths, text, gradients), any other page is a picture of the page. */
 async function exportPdf({ scale = 2 } = {}) {
   scale = Math.max(1, Math.min(4, Number(scale) || 1));
@@ -1307,7 +1325,21 @@ async function exportPdf({ scale = 2 } = {}) {
   let loaded = null;
   try { loaded = await loadPdfFonts(familiesInSvg(texts)); } catch { loaded = null; }
   engine.setPdfFonts(loaded ? loaded.manifest : null, loaded ? loaded.files : {});
-  const made = engine.exportPdf({ scale, paper: $('paperColor').value });
+  const paper = $('paperColor').value;
+  engine.setPdfPicture();
+  let made = engine.exportPdf({ scale, paper });
+  // a page the core cannot draw as vectors is pictured here: only the browser has the fonts for its text
+  if (made.drawnPictures.length) {
+    for (const p of made.drawnPictures) {
+      let svg;
+      page = p;
+      try { svg = exportSvg('page'); } finally { page = saved; }
+      const picture = await jpegOfSvg(svg, scale, paper, p + 1);
+      engine.setPdfPicture(p, picture.width, picture.height, picture.bytes);
+    }
+    made = engine.exportPdf({ scale, paper });
+    engine.setPdfPicture();
+  }
   const names = engine.pageNames();
   return { bytes: made.bytes, mime: 'application/pdf', pages: made.pages, vectorPages: made.vectorPages, fallbacks: made.fallbacks, embeddedFonts: made.embeddedFonts, name: `${(names[0] || 'drawing').replace(/[^\w.-]+/g, '_')}.pdf` };
 }
@@ -2325,12 +2357,12 @@ $('file').onchange = async (event) => {
     if (/\.excalidraw$/i.test(file.name)) {
       // an Excalidraw scene becomes a new drawing; a file that is no scene is refused before the open drawing is touched
       const text = new TextDecoder().decode(bytes);
-      const before = engine.pageCount() ? engine.export() : null;
+      const before = engine.pageCount() > 0 ? engine.export() : null;   // -1 with nothing open
       try { const res = engine.importExcalidraw(text); const n = Object.values(res.skipped).reduce((a, b) => a + b, 0); note = n ? `Opened ${file.name}; not imported: ${Object.entries(res.skipped).map(([k, v]) => `${v} ${k}`).join(', ')}.` : ''; }
       catch (error) { if (before) engine.import(before); throw error; }
     } else if (/\.drawio$/i.test(file.name)) {
       // a draw.io file (plain or compressed diagrams) becomes a drawing with one page per diagram; a bad file leaves the open drawing as it was
-      const before = engine.pageCount() ? engine.export() : null;
+      const before = engine.pageCount() > 0 ? engine.export() : null;   // -1 with nothing open
       try {
         const res = engine.importDrawio(bytes);
         const parts = [...Object.entries(res.approximated).map(([k, v]) => `${v} ${k} drawn as rectangle`), ...Object.entries(res.skipped).map(([k, v]) => `${v} ${k} not imported`)];
@@ -2342,7 +2374,7 @@ $('file').onchange = async (event) => {
       note = engine.conversion();
     }
   } catch (error) {
-    say(`Could not open ${file.name}: ${error.message}${engine.pageCount() ? ' The drawing that was open is unchanged.' : ''}`);
+    say(`Could not open ${file.name}: ${error.message}${engine.pageCount() > 0 ? ' The drawing that was open is unchanged.' : ''}`);
     event.target.value = '';
     return;
   }
