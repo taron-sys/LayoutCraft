@@ -1,10 +1,11 @@
 //! File > Export > PDF, first half: a Rust port of the converter of `web/svgpdf.js` (docs/34, step N4.9a). The drawing's own SVG (what the engine renders) is turned into PDF
 //! drawing operators (real paths, text and gradients, not a picture). Handled: svg, g, rect (also rounded), path, polygon, polyline, line, circle, ellipse, text / tspan (the 14
 //! standard fonts), solid fills and strokes with opacity, linear gradients in user space, dashes, caps, joins, fill rules. Anything else is `Unsupported` and the caller keeps a raster
-//! page. Embedded TrueType subsets (`ttf.js`, the web's `fontSource`) are not ported: the native app has no font files to embed, it uses the standard fonts.
+//! page. Text in a family that the host's fonts (`ttf::PdfFonts`) know is shown in an embedded TrueType subset (`svg_to_pdf_page_with`); without fonts the standard fonts are used.
 use std::collections::HashMap;
 
 use crate::svgutil::*;
+use crate::ttf::PdfFonts;
 
 fn num(n: f64) -> String {
     js_string(js_round(n * 10000.0) / 10000.0)
@@ -288,6 +289,8 @@ pub struct PdfPage {
     pub gstates: Vec<(String, String, String)>,
     /// (resource name, dictionary)
     pub patterns: Vec<(String, String)>,
+    /// font key (as in `fonts`) -> index of an embedded font in the `PdfFonts` the page was made with
+    pub embedded: Vec<(String, usize)>,
     pub width_pt: f64,
     pub height_pt: f64,
 }
@@ -295,6 +298,9 @@ pub struct PdfPage {
 struct Conv<'a> {
     out: String,
     fonts: Vec<(String, String)>,
+    /// the fonts the PDF may embed, and the ones this page uses
+    embed: Option<&'a mut PdfFonts>,
+    embedded: Vec<(String, usize)>,
     gstates: Vec<(String, String, String)>,
     patterns: Vec<(String, String)>,
     gradients: HashMap<String, &'a Node>,
@@ -455,7 +461,65 @@ impl<'a> Conv<'a> {
         Ok(())
     }
 
+    /// Text in an embedded TrueType font: the glyph ids are shown through an Identity-H Type0 font. `None` when no font is given for the family or the font has
+    /// no glyph for a character (the run then takes the standard font path).
+    fn embedded_run(&mut self, s: &str, x: f64, y: f64, st: &Style, node: &Node, ctm: &Matrix) -> Result<Option<f64>, Unsupported> {
+        let weight = st.get("font-weight").map_or("", String::as_str);
+        let bold = weight.contains("bold") || weight.as_bytes().windows(3).any(|w| (b'6'..=b'9').contains(&w[0]) && w[1] == b'0' && w[2] == b'0');
+        let style = st.get("font-style").map_or("", String::as_str);
+        let italic = style.contains("italic") || style.contains("oblique");
+        let Some(fonts) = self.embed.as_deref_mut() else { return Ok(None) };
+        let Some(index) = fonts.pick(st.get("font-family").map_or("", String::as_str), bold, italic) else { return Ok(None) };
+        let cps: Vec<u32> = s.chars().map(|c| if matches!(c, '\t' | '\n' | '\r' | '\u{a0}') { ' ' } else { c }).map(|c| c as u32).collect();
+        if cps.is_empty() {
+            return Ok(Some(0.0));
+        }
+        let gids: Vec<u16> = cps.iter().map(|cp| fonts.font(index).gid_of(*cp)).collect();
+        if gids.contains(&0) {
+            return Ok(None);
+        }
+        let size = style_num(st, "font-size", 16.0);
+        let fill_v = st.get("fill").map_or("#000000", String::as_str);
+        if fill_v == "none" {
+            return Ok(Some(0.0));
+        }
+        let natural = gids.iter().map(|g| fonts.font(index).width(*g)).sum::<f64>() * size / 1000.0;
+        let want = node.attr("textLength").map_or(natural, js_number);
+        let width = if want.is_finite() && want > 0.0 { want } else { natural };
+        let anchor = st.get("text-anchor").map_or("start", String::as_str);
+        let x0 = if anchor == "middle" { x - width / 2.0 } else if anchor == "end" { x - width } else { x };
+        let tz = if natural > 0.0 { js_round((width / natural) * 10000.0) / 100.0 } else { 100.0 };
+        for (g, cp) in gids.iter().zip(&cps) {
+            fonts.font_mut(index).use_glyph(*g, *cp);
+        }
+        let key = format!("emb:{}", fonts.font(index).name);
+        let resource = match self.fonts.iter().find(|(n, _)| *n == key) {
+            Some((_, res)) => res.clone(),
+            None => {
+                let res = format!("F{}", self.fonts.len() + 1);
+                self.fonts.push((key.clone(), res.clone()));
+                res
+            }
+        };
+        if !self.embedded.iter().any(|(k, _)| *k == key) {
+            self.embedded.push((key, index));
+        }
+        self.out.push_str("q\n");
+        if let Some(gs) = self.gstate(style_num(st, "fill-opacity", 1.0), 1.0) {
+            self.out.push_str(&format!("/{gs} gs\n"));
+        }
+        self.fill_ops(fill_v, ctm)?;
+        let shown: String = gids.iter().map(|g| format!("{g:04x}")).collect();
+        self.out.push_str(&format!("BT /{resource} {} Tf {} Tz 1 0 0 -1 {} {} Tm <{shown}> Tj ET\nQ\n", num(size), num(tz), num(x0), num(y)));
+        Ok(Some(width))
+    }
+
     fn text_run(&mut self, s: &str, x: f64, y: f64, st: &Style, node: &Node, ctm: &Matrix) -> Result<f64, Unsupported> {
+        if self.embed.is_some() {
+            if let Some(done) = self.embedded_run(s, x, y, st, node, ctm)? {
+                return Ok(done);
+            }
+        }
         let codes = win_ansi(s)?;
         if codes.is_empty() {
             return Ok(0.0);
@@ -644,6 +708,11 @@ fn collect_gradients<'a>(node: &'a Node, gradients: &mut HashMap<String, &'a Nod
 
 /// `svgToPdfPage(svgText, {paper})` without embedded fonts: the PDF operators of one page.
 pub fn svg_to_pdf_page(svg_text: &str, paper: Option<&str>) -> Result<PdfPage, Unsupported> {
+    svg_to_pdf_page_with(svg_text, paper, None)
+}
+
+/// `svgToPdfPage(svgText, {paper, fontSource})`: with `fonts`, text in a family the fonts know is shown in an embedded TrueType font (the glyphs used are noted in `fonts`).
+pub fn svg_to_pdf_page_with(svg_text: &str, paper: Option<&str>, fonts: Option<&mut PdfFonts>) -> Result<PdfPage, Unsupported> {
     let root = parse_xml(svg_text)?;
     let vb: Vec<f64> = split_space_comma(root.attr("viewBox").unwrap_or("")).iter().map(|s| js_number(s)).collect();
     let (w_px, h_px) = (root.attr("width").map_or(f64::NAN, js_parse_float), root.attr("height").map_or(f64::NAN, js_parse_float));
@@ -655,14 +724,14 @@ pub fn svg_to_pdf_page(svg_text: &str, paper: Option<&str>) -> Result<PdfPage, U
     let base: Matrix = [sx, 0.0, 0.0, -sy, -vb[0] * sx, (vb[1] + vb[3]) * sy];
     let mut gradients: HashMap<String, &Node> = HashMap::new();
     collect_gradients(&root, &mut gradients)?;
-    let mut conv = Conv { out: String::new(), fonts: Vec::new(), gstates: Vec::new(), patterns: Vec::new(), gradients };
+    let mut conv = Conv { out: String::new(), fonts: Vec::new(), embed: fonts, embedded: Vec::new(), gstates: Vec::new(), patterns: Vec::new(), gradients };
     if let Some(p) = paper {
         conv.out.push_str(&format!("q {} rg 0 0 {} {} re f Q\n", nums(&parse_colour(p)?), num(width_pt), num(height_pt)));
     }
     conv.out.push_str(&format!("q {} cm\n", nums(&base)));
     conv.draw(&root, &Style::new(), &base)?;
     conv.out.push_str("Q\n");
-    Ok(PdfPage { content: conv.out, fonts: conv.fonts, gstates: conv.gstates, patterns: conv.patterns, width_pt, height_pt })
+    Ok(PdfPage { content: conv.out, fonts: conv.fonts, gstates: conv.gstates, patterns: conv.patterns, embedded: conv.embedded, width_pt, height_pt })
 }
 
 #[cfg(test)]
@@ -707,7 +776,12 @@ mod tests {
 impl crate::Engine {
     /// One page of the drawing as PDF operators (the plain-view SVG of the page through `svg_to_pdf_page`, on white paper).
     pub fn pdf_page(&self, page: usize) -> Result<Result<PdfPage, Unsupported>, String> {
+        self.pdf_page_with(page, "#ffffff", None)
+    }
+
+    /// The same on paper of the colour `paper`, with the fonts the PDF may embed (`None`: the standard fonts only).
+    pub fn pdf_page_with(&self, page: usize, paper: &str, fonts: Option<&mut PdfFonts>) -> Result<Result<PdfPage, Unsupported>, String> {
         let svg = crate::webpage::page_svg(self, page)?;
-        Ok(svg_to_pdf_page(&svg, Some("#ffffff")))
+        Ok(svg_to_pdf_page_with(&svg, Some(paper), fonts))
     }
 }
