@@ -1,9 +1,5 @@
 import { loadEngine } from './engine.js';
 import { svgToDxf } from './svgdxf.js';
-import { importExcalidraw } from './excalidraw.js';
-import { exportExcalidraw } from './excalidraw-export.js';
-import { exportDrawio } from './drawio-export.js';
-import { importDrawio } from './drawio.js';
 import { familiesInSvg, loadPdfFonts } from './pdffonts.js';
 import { buildZip } from './zip.js';
 import { applyBorder, removeBorder, BORDER_STYLES } from './borders.js';
@@ -1263,14 +1259,14 @@ function exportSvg(scope) {
 }
 /** The export as bytes: `{bytes, mime, width, height, name}` (PNG at `scale` times 96 dpi). */
 async function exportData({ format = 'svg', scope = 'page', scale = 2 } = {}) {
-  // draw.io (FILE-20): every page as one diagram of an uncompressed .drawio file (web/drawio-export.js), built from the document model
+  // draw.io (FILE-20): every page as one diagram of an uncompressed .drawio file (the Rust export), built from the document model
   if (format === 'drawio') {
-    const xml = exportDrawio(engine);
+    const xml = engine.exportDrawio();
     return { bytes: new TextEncoder().encode(xml), mime: 'application/vnd.jgraph.mxfile', width: 0, height: 0, name: 'drawing.drawio', stats: { pages: engine.pageCount() } };
   }
-  // Excalidraw (FILE-19): the page as an .excalidraw scene (web/excalidraw-export.js), built from the document model
+  // Excalidraw (FILE-19): the page as an .excalidraw scene (the Rust export), built from the document model
   if (format === 'excalidraw') {
-    const scene = exportExcalidraw(engine, page);
+    const scene = engine.exportExcalidraw(page);
     const stem = (engine.pageNames()[page] || `page${page + 1}`).replace(/[^\w.-]+/g, '_');
     return { bytes: new TextEncoder().encode(JSON.stringify(scene, null, 1)), mime: 'application/json', width: 0, height: 0, name: `${stem}.excalidraw`, stats: { elements: scene.elements.length } };
   }
@@ -1832,8 +1828,8 @@ $('compareFile').onchange = async () => {
     const other = await loadEngine('./layoutcraft.wasm');
     // the file is read the way File > Open reads it (a .drawio or .excalidraw file through its importer into the second engine, so the open drawing is never touched)
     const bytes = new Uint8Array(await file.arrayBuffer());
-    if (/\.excalidraw$/i.test(file.name)) importExcalidraw(other, new TextDecoder().decode(bytes));
-    else if (/\.drawio$/i.test(file.name)) await importDrawio(other, bytes);
+    if (/\.excalidraw$/i.test(file.name)) other.importExcalidraw(new TextDecoder().decode(bytes));
+    else if (/\.drawio$/i.test(file.name)) other.importDrawio(bytes);
     else other.import(bytes);
     const diffs = compareModels(engine.model(), other.model());
     compareDiffs = diffs; compareName = file.name;
@@ -2336,13 +2332,13 @@ $('file').onchange = async (event) => {
       // an Excalidraw scene becomes a new drawing; a file that is no scene is refused before the open drawing is touched
       const text = new TextDecoder().decode(bytes);
       const before = engine.pageCount() ? engine.export() : null;
-      try { const res = importExcalidraw(engine, text); const n = Object.values(res.skipped).reduce((a, b) => a + b, 0); note = n ? `Opened ${file.name}; not imported: ${Object.entries(res.skipped).map(([k, v]) => `${v} ${k}`).join(', ')}.` : ''; }
+      try { const res = engine.importExcalidraw(text); const n = Object.values(res.skipped).reduce((a, b) => a + b, 0); note = n ? `Opened ${file.name}; not imported: ${Object.entries(res.skipped).map(([k, v]) => `${v} ${k}`).join(', ')}.` : ''; }
       catch (error) { if (before) engine.import(before); throw error; }
     } else if (/\.drawio$/i.test(file.name)) {
       // a draw.io file (plain or compressed diagrams) becomes a drawing with one page per diagram; a bad file leaves the open drawing as it was
       const before = engine.pageCount() ? engine.export() : null;
       try {
-        const res = await importDrawio(engine, bytes);
+        const res = engine.importDrawio(bytes);
         const parts = [...Object.entries(res.approximated).map(([k, v]) => `${v} ${k} drawn as rectangle`), ...Object.entries(res.skipped).map(([k, v]) => `${v} ${k} not imported`)];
         note = parts.length ? `Opened ${file.name}; ${parts.join(', ')}.` : '';
       } catch (error) { if (before) engine.import(before); throw error; }

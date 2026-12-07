@@ -19,6 +19,15 @@ export async function loadEngine(source) {
   const output = () => decoder.decode(new Uint8Array(x.memory.buffer, x.vl_out_ptr(), x.vl_out_len()));
   const check = (status) => { if (status !== 0) throw new Error(output() || `engine error ${status}`); };
   const text = (status) => { check(status); return output(); };
+  /** Call an export that reads `bytes` from wasm memory; returns its output text. */
+  const withBytes = (bytes, call) => {
+    const size = Math.max(1, bytes.length);
+    const ptr = x.vl_alloc(size);
+    new Uint8Array(x.memory.buffer, ptr, bytes.length).set(bytes);
+    const status = call(ptr, bytes.length);
+    x.vl_dealloc(ptr, size);
+    return text(status);
+  };
 
   function pageOp(op, a, b, name) {
     const bytes = encoder.encode(String(name));
@@ -326,6 +335,14 @@ export async function loadEngine(source) {
       const bytes = new Uint8Array(x.memory.buffer, x.vl_out_ptr(), x.vl_out_len()).slice();
       return { bytes, ...JSON.parse(text(x.vl_export_pdf_info())) };
     },
+    /** The whole drawing as the text of a .drawio file (the Rust export). */
+    exportDrawio: () => text(x.vl_export_drawio()),
+    /** Page `page` as an Excalidraw scene object (the Rust export). */
+    exportExcalidraw: (page) => JSON.parse(text(x.vl_export_excalidraw(page))),
+    /** Open a draw.io file (its bytes) as a new drawing: `{pages, shapes, connectors, approximated, skipped, map}`. */
+    importDrawio: (bytes) => JSON.parse(withBytes(bytes, x.vl_import_drawio)),
+    /** Open an Excalidraw scene (the text of the file) as a new drawing: `{page, shapes, connectors, skipped, map}`. */
+    importExcalidraw: (scene) => JSON.parse(withBytes(encoder.encode(scene), x.vl_import_excalidraw)),
     /** The drawing as one self-contained web page (the Rust export): `{html, links, dropped}`. */
     exportWebPage: () => JSON.parse(text(x.vl_export_webpage())),
     /** Frame of every shape on the page: [{id, parentId, isGroup, editable, pin, size, loc, angle (radians)}]. */

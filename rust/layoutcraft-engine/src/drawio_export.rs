@@ -1,4 +1,4 @@
-//! File > Export > draw.io: a Rust port of `web/drawio-export.js` (docs/34, step N4.8a). Every page of the open drawing becomes one `<diagram>` of an uncompressed
+//! File > Export > draw.io: a Rust port of `web/drawio-export.js` (now removed; this is the one implementation, also for the web shell) (docs/34, step N4.8a). Every page of the open drawing becomes one `<diagram>` of an uncompressed
 //! .drawio file, built from the document model. Same text as the web (`tests/drawio_export_oracle.rs` compares them on 145 drawings).
 use std::collections::{HashMap, HashSet};
 

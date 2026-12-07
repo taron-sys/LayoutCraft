@@ -483,6 +483,62 @@ pub extern "C" fn vl_export_pdf_info() -> i32 {
     0
 }
 
+/// File > Export > draw.io (`Engine::export_drawio`): the text of the .drawio file in the output buffer.
+#[no_mangle]
+pub extern "C" fn vl_export_drawio() -> i32 {
+    match STATE.with(|state| state.borrow().engine.export_drawio()) {
+        Ok(xml) => {
+            set_out(xml);
+            0
+        }
+        Err(message) => fail(message),
+    }
+}
+
+/// File > Export > Excalidraw (`Engine::export_excalidraw`): page `page` as scene JSON in the output buffer.
+#[no_mangle]
+pub extern "C" fn vl_export_excalidraw(page: usize) -> i32 {
+    match STATE.with(|state| state.borrow().engine.export_excalidraw(page)) {
+        Ok(scene) => {
+            set_out(scene.to_string());
+            0
+        }
+        Err(message) => fail(message),
+    }
+}
+
+/// File > Open of a draw.io file (`Engine::import_drawio`): `len` bytes at `ptr`. The output buffer holds `{pages, shapes, connectors, approximated, skipped, map}`.
+///
+/// # Safety
+/// `ptr` must point to `len` initialised bytes.
+#[no_mangle]
+pub unsafe extern "C" fn vl_import_drawio(ptr: *const u8, len: usize) -> i32 {
+    let bytes = std::slice::from_raw_parts(ptr, len).to_vec();
+    match STATE.with(|state| state.borrow_mut().engine.import_drawio(&bytes)) {
+        Ok(made) => {
+            set_out(serde_json::json!({ "pages": made.pages, "shapes": made.shapes, "connectors": made.connectors, "approximated": made.approximated, "skipped": made.skipped, "map": made.map }).to_string());
+            0
+        }
+        Err(message) => fail(message),
+    }
+}
+
+/// File > Open of an Excalidraw scene (`Engine::import_excalidraw`): `len` bytes of UTF-8 at `ptr`. The output buffer holds `{page, shapes, connectors, skipped, map}`.
+///
+/// # Safety
+/// `ptr` must point to `len` initialised bytes.
+#[no_mangle]
+pub unsafe extern "C" fn vl_import_excalidraw(ptr: *const u8, len: usize) -> i32 {
+    let text = String::from_utf8_lossy(std::slice::from_raw_parts(ptr, len)).into_owned();
+    match STATE.with(|state| state.borrow_mut().engine.import_excalidraw(&text)) {
+        Ok(made) => {
+            set_out(serde_json::json!({ "page": made.page, "shapes": made.shapes, "connectors": made.connectors, "skipped": made.skipped, "map": made.map }).to_string());
+            0
+        }
+        Err(message) => fail(message),
+    }
+}
+
 fn render_svg(page: i32, print: bool) -> i32 {
     STATE.with(|state| {
         let svg = state.borrow().engine.svg(page.max(0) as usize, print);

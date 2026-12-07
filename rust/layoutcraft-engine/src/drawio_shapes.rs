@@ -1,4 +1,4 @@
-//! draw.io shape fidelity: a Rust port of `web/drawio-shapes.js` (docs/34, step N4.8). The outlines of the draw.io built-in shapes the engine has no native shape for,
+//! draw.io shape fidelity: a Rust port of `web/drawio-shapes.js` (now removed; this is the one implementation, also for the web shell) (docs/34, step N4.8). The outlines of the draw.io built-in shapes the engine has no native shape for,
 //! written from plain geometry. Used by the draw.io export (recognising shapes the importer drew) and, later, the import.
 use std::collections::HashMap;
 

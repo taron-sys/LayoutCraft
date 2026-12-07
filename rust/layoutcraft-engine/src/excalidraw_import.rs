@@ -1,4 +1,4 @@
-//! File > Open of an Excalidraw scene: a Rust port of `web/excalidraw.js` (docs/34, step N4.7b). A scene (.excalidraw JSON) becomes a new drawing in the engine,
+//! File > Open of an Excalidraw scene: a Rust port of `web/excalidraw.js` (now removed; this is the one implementation, also for the web shell) (docs/34, step N4.7b). A scene (.excalidraw JSON) becomes a new drawing in the engine,
 //! with the same engine calls as the web code (draw, style, text, rotate, picture, connector, polyline). `tests/excalidraw_import_oracle.rs` compares the drawings
 //! the two make from the same scenes.
 use std::collections::BTreeMap;

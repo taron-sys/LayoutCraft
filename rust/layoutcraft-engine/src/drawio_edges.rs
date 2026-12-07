@@ -1,4 +1,4 @@
-//! draw.io edge fidelity: a Rust port of `web/drawio-edges.js` (docs/34, step N4.8b): pure helpers for the draw.io importer. Arrowheads use Visio's own numbering.
+//! draw.io edge fidelity: a Rust port of `web/drawio-edges.js` (now removed; this is the one implementation, also for the web shell) (docs/34, step N4.8b): pure helpers for the draw.io importer. Arrowheads use Visio's own numbering.
 use crate::dxf::hypot;
 
 /// The Visio arrowhead number of a draw.io arrow name (`filled` = endFill / startFill is not 0): `Ok(Some(0))` for none, `Ok(None)`-like `Err(())` for an unknown name,
