@@ -131,10 +131,10 @@ jobs:
           persist-credentials: false
       - name: Pinned tool versions
         run: grep -Ev '^(#|$)' tools/packaging/versions.env >> "$GITHUB_ENV"
-      - name: Packaging tools (rpm for rpmbuild, desktop-file-utils for the .desktop check, the cross compiler for aarch64)
+      - name: Packaging tools (rpm for rpmbuild, desktop-file-utils for the .desktop check, zsync for the AppImage updates, the cross compiler for aarch64)
         run: |
           sudo apt-get update
-          sudo apt-get install -y --no-install-recommends rpm desktop-file-utils libxkbcommon0 libxkbcommon-x11-0 libxcb-xkb1 ${{ matrix.cross_packages }}
+          sudo apt-get install -y --no-install-recommends rpm desktop-file-utils zsync libxkbcommon0 libxkbcommon-x11-0 libxcb-xkb1 ${{ matrix.cross_packages }}
       - uses: dtolnay/rust-toolchain@39008827e6b4319a349e9a42dfc90579dd25f1ca # stable branch; the toolchain input pins the version
         with:
           toolchain: ${{ env.RUST_VERSION }}

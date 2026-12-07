@@ -26,6 +26,7 @@ pkgver="$(lc_pkg_version "$version")"
 bin="${LC_BIN_DIR:-${CARGO_TARGET_DIR:-$LC_ROOT/rust/target}/$triple/release}"
 base="LayoutCraft-$version-linux-$arch"
 appimage_name="LayoutCraft-$version-$arch.AppImage" # the AppImage catalog rejects "linux" in the name of an AppImage
+repository="${GITHUB_REPOSITORY:-taron-sys/LayoutCraft}" # whose releases the AppImage updates from (a fork's build updates from the fork)
 summary="Diagram editor that opens .vsdx files"
 work="$(mktemp -d)"
 trap 'rm -rf "$work"' EXIT
@@ -157,9 +158,12 @@ APPRUN_END
   cp "$here/layoutcraft.desktop" "$appdir/layoutcraft.desktop"
   cp "$LC_ROOT/rust/resources/layoutcraft-256.png" "$appdir/layoutcraft.png"
   cp "$LC_ROOT/rust/resources/layoutcraft-256.png" "$appdir/.DirIcon"
-  # APPIMAGE_EXTRACT_AND_RUN: the tool is itself an AppImage and the runners have no FUSE
-  ARCH="$arch" VERSION="$version" APPIMAGE_EXTRACT_AND_RUN=1 "$tool" --no-appstream --runtime-file "$runtime" "$appdir" "$LC_DIST/$appimage_name" > "$work/appimagetool.log" 2>&1 \
+  # Where AppImageUpdate and similar tools find the next version: the .zsync file of the latest GitHub release (a pre-release is never "latest").
+  local update="gh-releases-zsync|${repository%/*}|${repository#*/}|latest|LayoutCraft-*-$arch.AppImage.zsync"
+  # APPIMAGE_EXTRACT_AND_RUN: the tool is itself an AppImage and the runners have no FUSE. It writes the .zsync file into the current folder.
+  (cd "$LC_DIST" && ARCH="$arch" VERSION="$version" APPIMAGE_EXTRACT_AND_RUN=1 "$tool" --no-appstream --updateinformation "$update" --runtime-file "$runtime" "$appdir" "$appimage_name") > "$work/appimagetool.log" 2>&1 \
     || { cat "$work/appimagetool.log" >&2; lc_die "appimagetool failed"; }
+  [ -s "$LC_DIST/$appimage_name.zsync" ] || { cat "$work/appimagetool.log" >&2; lc_die "appimagetool wrote no $appimage_name.zsync (apt: zsync)"; }
 }
 
 for format in "${formats[@]}"; do

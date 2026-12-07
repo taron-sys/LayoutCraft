@@ -35,6 +35,13 @@ grep -q '/layoutcraft-mcp$' <<<"$listing" || lc_die "the tarball has no layoutcr
 lc_log ".AppImage header"
 file "$appimage"
 
+lc_log ".AppImage update information"
+grep -qaF "gh-releases-zsync|" "$appimage" || lc_die "the AppImage carries no update information"
+[ -s "$appimage.zsync" ] || lc_die "$appimage.zsync is missing"
+# the .zsync header names the file to download, relative to itself: it must be the AppImage published next to it
+header="$(sed '/^$/q' "$appimage.zsync")"
+grep -qxF "URL: $(basename "$appimage")" <<<"$header" || lc_die "$appimage.zsync does not point at $(basename "$appimage")"
+
 if [ "$arch" = "$(uname -m)" ]; then
   lc_log "install the .deb"
   sudo apt-get install -y --no-install-recommends "$base.deb"
@@ -42,6 +49,9 @@ if [ "$arch" = "$(uname -m)" ]; then
   # the shared libraries the program links must all be there; what it loads later (window system, OpenGL) is not a link-time dependency
   if ldd /usr/bin/layoutcraft-app | grep 'not found'; then lc_die "layoutcraft-app has unresolved shared libraries"; fi
   desktop-file-validate /usr/share/applications/layoutcraft.desktop
+
+  lc_log "the AppImage reports where it updates from"
+  APPIMAGE_EXTRACT_AND_RUN=1 "$appimage" --appimage-updateinformation | grep "^gh-releases-zsync|.*|LayoutCraft-\*-$arch\.AppImage\.zsync$" || lc_die "the update information is wrong"
 
   lc_log "unpack the AppImage"
   scratch="$(mktemp -d)"
