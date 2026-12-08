@@ -323,6 +323,12 @@ editable shapes.
 Some connector route changes in Visio may not preserve dynamic rerouting after a
 patch save; see [VSDX save](05-vsdx-save.md).
 
+## A connector needs begin and end cells
+
+A shape without `BeginX`/`EndX` is a 2-D shape even with `ObjType` 2. A converter that writes the ends inside an
+`<XForm1D>` element (the older XML layout) gets 2-D shapes in Visio (COM: `OneD` false), drawn from their geometry. We took
+them for connectors without ends and drew nothing.
+
 ## Shape Data and data graphics
 
 Visio Shape Data is `Section N='Property'` with one `Row N='Row_N'` per property.
