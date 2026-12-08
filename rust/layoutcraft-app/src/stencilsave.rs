@@ -35,6 +35,8 @@ struct Naming {
 /// A change to one master of a stencil, or to the stencil's history.
 #[derive(Clone, Copy, PartialEq)]
 pub(crate) enum MasterOp {
+    /// Open it in a view of its own.
+    Edit,
     Rename,
     Duplicate,
     Delete,
@@ -155,6 +157,7 @@ impl LayoutCraftApp {
         use egui::{Key, Modifiers};
         ctx.input_mut(|input| {
             [
+                (Modifiers::COMMAND, Key::E, MasterOp::Edit),
                 (Modifiers::NONE, Key::F2, MasterOp::Rename),
                 (Modifiers::COMMAND, Key::D, MasterOp::Duplicate),
                 (Modifiers::NONE, Key::Delete, MasterOp::Delete),
@@ -170,6 +173,8 @@ impl LayoutCraftApp {
     pub(crate) fn manage_master(&mut self, index: usize, id: &str, op: MasterOp) {
         let Some((at, name)) = self.stencils.iter().find(|s| s.index == index).and_then(|s| s.masters.iter().enumerate().find(|(_, (one, _))| one == id).map(|(at, (_, name))| (at, name.clone()))) else { return };
         let (done, said) = match op {
+            // needs the window: `edit_master`
+            MasterOp::Edit => return,
             MasterOp::Rename => {
                 self.stencil_ui.renaming = Some(Renaming { stencil: index, id: id.to_string(), name, focused: false });
                 return;
@@ -190,7 +195,7 @@ impl LayoutCraftApp {
         self.after_stencil_change(index, done, if redo { "Did the stencil change again." } else { "Took back the last stencil change." }.to_string());
     }
 
-    fn after_stencil_change(&mut self, index: usize, done: Result<String, String>, said: String) {
+    pub(crate) fn after_stencil_change(&mut self, index: usize, done: Result<String, String>, said: String) {
         match done.and_then(|json| serde_json::from_str::<serde_json::Value>(&json).map_err(|e| e.to_string())) {
             Ok(changed) => {
                 self.stencil_changed(index, &changed);
@@ -241,6 +246,10 @@ impl LayoutCraftApp {
 
     /// Close stencil `index`, asking first when it has unsaved changes.
     pub(crate) fn close_stencil(&mut self, index: usize) {
+        if self.master_view.as_ref().is_some_and(|view| view.stencil == index) {
+            self.master_view_blocks();
+            return;
+        }
         if self.stencil_ui.dirty.contains(&index) {
             self.stencil_ui.asking = Some(Asking::CloseStencil(index));
             return;

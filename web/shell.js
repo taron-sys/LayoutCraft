@@ -926,7 +926,49 @@ $('stencilAll').onchange = renderMasters;
 $('stencilSource').onchange = renderMasters;
 /** The shown stencil when its shapes can be added, changed and downloaded. */
 function writableStencil() { return stencils.find((s) => String(s.index) === $('stencilSource').value && engine.stencilWritable(s.index)); }
-function showSaveStencil() { $('saveStencil').hidden = $('masterBar').hidden = !writableStencil(); }
+function showSaveStencil() { $('saveStencil').hidden = $('masterBar').hidden = !writableStencil() || !!masterView; }
+
+// Editing one shape of a stencil: the engine puts the drawing aside and shows the master as the drawing.
+var masterView = null; // {name, page}
+function showDrawingAgain(shown) {
+  page = shown; selection = []; selected = null; armedMaster = null;
+  $('masterEdit').hidden = !masterView;
+  loadMasters(); render(); fit();
+}
+function editMaster(id) {
+  const entry = writableStencil();
+  const master = entry?.masters.find((m) => String(m.id) === String(id));
+  if (!master) { say('Click a shape of the stencil first.'); return; }
+  try {
+    if (!svgEl()) { engine.newDrawing({ width: 11, height: 8.5, metric: false, name: 'Page-1' }); page = 0; }
+    engine.masterEditBegin(entry.index, id);
+    masterView = { name: master.name, page };
+    $('masterEditName').textContent = `Editing the stencil shape "${master.name}"`;
+    showDrawingAgain(0);
+    say('Shapes already placed from it stay as they are.');
+    $('stage').focus();
+  } catch (error) { say(error.message); }
+}
+function leaveMaster(save) {
+  if (!masterView) return;
+  if (!save && engine.undoDepth() && !confirm('Discard the changes to this shape?')) return;
+  try {
+    const done = engine.masterEditEnd(save);
+    const { name, page: shown } = masterView;
+    masterView = null;
+    const entry = stencils.find((s) => s.index === done.index);
+    if (save && entry) {
+      entry.masters = done.masters;
+      for (const key of [...thumbs.keys()]) if (key.startsWith(`${entry.index}:`)) thumbs.delete(key);
+      stencilStore.put(entry.name, engine.stencilExport(entry.index), true).catch(() => {});
+    }
+    showDrawingAgain(shown);
+    say(save ? `Saved "${name}" to the stencil. Download the stencil to keep it as a file.` : `Left "${name}" unchanged.`);
+  } catch (error) { say(error.message); }
+}
+$('masterSave').onclick = () => leaveMaster(true);
+$('masterBack').onclick = () => leaveMaster(false);
+$('editMaster').onclick = () => editMaster(armedHere());
 /** One change to the shown stencil; `id` is a master of it (not needed to undo or redo). */
 function changeStencil(what, id = '') {
   const entry = writableStencil();
@@ -956,6 +998,7 @@ $('masters').addEventListener('keydown', (event) => {
   const li = event.target.closest('li');
   if (!li) return;
   if (event.key === 'Enter' || event.key === ' ') { event.preventDefault(); li.click(); return; }
+  if (event.ctrlKey && event.key.toLowerCase() === 'e' && writableStencil()) { event.preventDefault(); event.stopPropagation(); editMaster(li.dataset.master); return; }
   const what = event.key === 'F2' ? 'rename' : event.key === 'Delete' ? 'delete' : event.ctrlKey && event.key.toLowerCase() === 'd' ? 'duplicate'
     : event.altKey && event.key === 'ArrowLeft' ? 'earlier' : event.altKey && event.key === 'ArrowRight' ? 'later' : null;
   if (!what || !writableStencil()) return;
@@ -2576,6 +2619,7 @@ $('showGuides').addEventListener('change', () => { selectedGuide = null; if (svg
 $('paneShapes').addEventListener('change', () => { $('stencil').hidden = !$('paneShapes').checked; });
 $('paneSizePos').addEventListener('change', () => { updateSizePos(); });
 $('save').onclick = () => {
+  if (masterView) { say('Finish editing the stencil shape first: Save to stencil, or Back.'); return; }
   const link = document.createElement('a');
   link.href = URL.createObjectURL(new Blob([engine.export()], { type: 'application/vnd.ms-visio.drawing' }));
   link.download = 'edited.vsdx';

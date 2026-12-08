@@ -100,6 +100,10 @@ export async function loadEngine(source) {
     stencilWritable: (index) => x.vl_stencil_writable(index) === 1,
     /** "rename" (arg: name), "delete", "duplicate", "move" (arg: place), "undo" or "redo": {masters, ..}. */
     stencilChange: (index, what, id = '', arg = '') => JSON.parse(withBytes(encoder.encode(`${what}\n${id}\n${arg}`), (ptr, len) => x.vl_stencil_change(index, ptr, len))),
+    /** Edit a master: it becomes the open drawing until `masterEditEnd`. */
+    masterEditBegin: (index, id) => { withBytes(encoder.encode(String(id)), (ptr, len) => x.vl_master_edit_begin(index, ptr, len)); },
+    /** Finish editing a master (`save`: put it back into its stencil): {index, saved, masters}. */
+    masterEditEnd: (save) => JSON.parse(text(x.vl_master_edit_end(save ? 1 : 0))),
     /** The .vssx file of a stencil that takes shapes. */
     stencilExport(index) {
       check(x.vl_stencil_export(index));

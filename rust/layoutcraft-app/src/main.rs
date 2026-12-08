@@ -21,6 +21,7 @@ mod gallery;
 mod styles;
 mod titlebar;
 mod help;
+mod masteredit;
 mod mcpinfo;
 mod myshapes;
 mod print;
@@ -4759,6 +4760,35 @@ label"), 0.0, 0.0, 0.0, 0.0, 0).unwrap();
     }
 
     #[test]
+    fn a_stencil_shape_is_edited_in_its_own_view_and_the_drawing_comes_back_as_it_was() {
+        let (mut driver, ids) = Driver::new();
+        let ctx = driver.ctx.clone();
+        let index = driver.app.new_stencil().unwrap();
+        let made = driver.app.engine.stencil_add_master(index, 0, &ids[..1], "Alpha").unwrap();
+        let id = serde_json::from_str::<serde_json::Value>(&made).unwrap()["id"].as_str().unwrap().to_string();
+        driver.app.stencils.iter_mut().find(|s| s.index == index).unwrap().masters = vec![(id.clone(), "Alpha".to_string())];
+        let drawing = driver.app.engine.json();
+        driver.app.edit_master(&ctx, index, &id);
+        driver.frames(3);
+        // the view holds the one shape; the stencil is still in the pane's engine, and nothing else can be opened
+        assert_eq!(driver.app.engine.document().unwrap().pages[0].shapes.len(), 1, "{}", driver.app.status);
+        assert!(driver.app.engine.stencil_writable(index));
+        driver.app.new_drawing(&ctx);
+        assert_eq!(driver.app.engine.document().unwrap().pages[0].shapes.len(), 1);
+        driver.app.engine.draw(0, 2, 0.2, 0.2, 0.8, 0.8).unwrap();
+        let save = driver.texts("Save to stencil")[0];
+        driver.click(save.center(), Modifiers::NONE);
+        driver.frames(3);
+        assert!(driver.app.master_view.is_none() && driver.app.engine.json() == drawing, "{}", driver.app.status);
+        assert!(driver.app.engine.stencil_can_undo_redo(index).0 && driver.app.stencil_ui.dirty.contains(&index));
+        // the saved master holds the added shape
+        driver.app.edit_master(&ctx, index, &id);
+        assert!(driver.app.engine.document().unwrap().pages[0].shapes.len() >= 2);
+        driver.app.leave_master(&ctx, false);
+        assert!(driver.app.engine.json() == drawing);
+    }
+
+    #[test]
     fn svg_files_are_asked_about_and_become_what_was_chosen() {
         let folder = std::env::temp_dir().join(format!("layoutcraft-svg-choice-{}", std::process::id()));
         std::fs::create_dir_all(&folder).unwrap();
@@ -6315,6 +6345,8 @@ struct LayoutCraftApp {
     painter: Option<(usize, String, String)>,
     /// SVG files waiting for the answer to how they are brought in.
     svg_asking: Option<svgimport::Asking>,
+    /// The stencil shape being edited, with the drawing put aside.
+    master_view: Option<masteredit::MasterView>,
     /// The recently opened drawings shown on the File page, with when each was last changed (read once per visit).
     recent_dates: Vec<(std::path::PathBuf, String)>,
     /// The Shape Formulas window, while it is open.
@@ -6535,6 +6567,7 @@ impl LayoutCraftApp {
             lasso: Vec::new(),
             painter: None,
             svg_asking: None,
+            master_view: None,
             recent_dates: Vec::new(),
             sheet_pane: None,
             canvas_keys: false,
@@ -6653,6 +6686,9 @@ impl LayoutCraftApp {
     }
 
     fn load(&mut self, ctx: &egui::Context, path: &Path) {
+        if self.master_view_blocks() {
+            return;
+        }
         self.status = format!("Opening {}...", path.display());
         let bytes = match fs::read(path) {
             Ok(bytes) => bytes,
@@ -6726,6 +6762,9 @@ impl LayoutCraftApp {
     }
 
     fn new_drawing_sized(&mut self, ctx: &egui::Context, width: f64, height: f64, metric: bool) {
+        if self.master_view_blocks() {
+            return;
+        }
         if let Err(error) = self.engine.new_blank(width, height, metric, "Page-1") {
             self.status = format!("Could not create a drawing: {error}");
             return;
@@ -8313,6 +8352,9 @@ impl LayoutCraftApp {
     }
 
     fn save_copy(&mut self) {
+        if self.master_view_blocks() {
+            return;
+        }
         let (Some(bytes), Some(path)) = (self.engine.export().map(|bytes| bytes.to_vec()), self.loaded_path.clone())
         else {
             return;
@@ -8440,6 +8482,9 @@ impl LayoutCraftApp {
 
     /// Open the repaired copy of the package `path`. The file is not changed and the copy has no path, so Save asks where to put it.
     fn load_repaired(&mut self, ctx: &egui::Context, path: &Path) {
+        if self.master_view_blocks() {
+            return;
+        }
         let name = path.file_name().map_or_else(|| path.display().to_string(), |name| name.to_string_lossy().into_owned());
         let bytes = match fs::read(path) {
             Ok(bytes) => bytes,
@@ -8476,6 +8521,9 @@ impl LayoutCraftApp {
     }
 
     fn save_as_dialog(&mut self) {
+        if self.master_view_blocks() {
+            return;
+        }
         let Some(bytes) = self.engine.export().map(|bytes| bytes.to_vec()) else {
             return;
         };
@@ -11317,6 +11365,7 @@ impl eframe::App for LayoutCraftApp {
             return;
         }
         self.tab_before_file = self.ribbon_tab;
+        self.master_banner(&ctx, ui);
 
         self.space_down = !ctx.egui_wants_keyboard_input() && ctx.input(|input| input.key_down(egui::Key::Space));
         if !ctx.egui_wants_keyboard_input() {
@@ -11933,7 +11982,7 @@ impl eframe::App for LayoutCraftApp {
                                         manage = Some((index, id.clone(), op));
                                     }
                                 }
-                                let response = response.on_hover_text(if writable { format!("{mname}\nF2 renames, Ctrl+D copies, Delete removes, Alt+Left or Right moves") } else { mname.clone() });
+                                let response = response.on_hover_text(if writable { format!("{mname}\nCtrl+E edits, F2 renames, Ctrl+D copies, Delete removes, Alt+Left or Right moves") } else { mname.clone() });
                                 if response.clicked() && self.change_shape {
                                     replace = Some((index, id.clone(), mname.clone()));
                                 } else if response.clicked() {
@@ -11962,7 +12011,7 @@ impl eframe::App for LayoutCraftApp {
                                     }
                                     if writable {
                                         ui.separator();
-                                        for (label, op) in [("Rename\u{2026}", stencilsave::MasterOp::Rename), ("Duplicate", stencilsave::MasterOp::Duplicate), ("Delete from the stencil", stencilsave::MasterOp::Delete), ("Move earlier", stencilsave::MasterOp::Move(false)), ("Move later", stencilsave::MasterOp::Move(true))] {
+                                        for (label, op) in [("Edit shape", stencilsave::MasterOp::Edit), ("Rename\u{2026}", stencilsave::MasterOp::Rename), ("Duplicate", stencilsave::MasterOp::Duplicate), ("Delete from the stencil", stencilsave::MasterOp::Delete), ("Move earlier", stencilsave::MasterOp::Move(false)), ("Move later", stencilsave::MasterOp::Move(true))] {
                                             if ui.button(label).clicked() {
                                                 manage = Some((index, id.clone(), op));
                                                 ui.close();
@@ -11981,7 +12030,11 @@ impl eframe::App for LayoutCraftApp {
             }
             self.stencil_ui.pane = Some(pane.response.rect);
             if let Some((index, master, op)) = manage {
-                self.manage_master(index, &master, op);
+                if op == stencilsave::MasterOp::Edit {
+                    self.edit_master(&ctx, index, &master);
+                } else {
+                    self.manage_master(index, &master, op);
+                }
             }
             if let Some(index) = close {
                 self.close_stencil(index);

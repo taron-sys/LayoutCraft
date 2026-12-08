@@ -54,6 +54,7 @@ pub mod draw;
 pub mod pageops;
 pub mod repair;
 pub mod stencil;
+pub mod stencil_edit;
 pub mod stencil_manage;
 pub mod stencil_write;
 pub mod validate;

@@ -614,18 +614,43 @@ impl Server {
                     return Err("only a .vssx stencil can be changed".into());
                 }
                 let what = a.get("change").and_then(Value::as_str).unwrap_or("");
-                if !["rename", "delete", "duplicate", "move"].contains(&what) {
-                    return Err("change must be rename, delete, duplicate or move".into());
+                if !["rename", "delete", "duplicate", "move", "to_drawing", "from_drawing"].contains(&what) {
+                    return Err("change must be rename, delete, duplicate, move, to_drawing or from_drawing".into());
                 }
                 let master = a.get("master").map(id_text).unwrap_or_default();
+                // a master edited as a drawing of its own: written out, changed with the drawing tools, read back
+                let drawing = match what {
+                    "to_drawing" | "from_drawing" => {
+                        let file = self.inside(a.get("drawing"))?;
+                        if !file.extension().and_then(|e| e.to_str()).is_some_and(|e| e.eq_ignore_ascii_case("vsdx")) {
+                            return Err("\"drawing\" is a .vsdx file name".into());
+                        }
+                        Some(file)
+                    }
+                    _ => None,
+                };
                 let arg = match what {
                     "rename" => a.get("name").and_then(Value::as_str).unwrap_or("").to_string(),
                     "move" => a.get("to").and_then(Value::as_u64).ok_or("give the place to move to as \"to\", 0 for the first")?.to_string(),
                     _ => String::new(),
                 };
+                let read = match (what, &drawing) {
+                    ("from_drawing", Some(file)) => Some(std::fs::read(file).map_err(|e| e.to_string())?),
+                    _ => None,
+                };
                 let opened: Value = serde_json::from_str(&self.engine.stencil_open(std::fs::read(&full).map_err(|e| e.to_string())?)?).map_err(|e| e.to_string())?;
                 let index = opened["index"].as_u64().ok_or("no such stencil")? as usize;
-                let changed = self.engine.stencil_change(index, what, &master, &arg).and_then(|changed| Ok((changed, self.engine.stencil_export(index)?)));
+                if let ("to_drawing", Some(file)) = (what, &drawing) {
+                    let bytes = self.engine.stencil_master_drawing(index, &master);
+                    self.engine.stencil_close(index);
+                    craft_atomic::atomic_write(file, &bytes?).map_err(|e| e.to_string())?;
+                    return Ok(format!("Wrote the master as {}. Open it, change it, save it, then call edit_stencil with from_drawing.", file.display()));
+                }
+                let changed = match &read {
+                    Some(bytes) => self.engine.stencil_save_master(index, &master, bytes),
+                    None => self.engine.stencil_change(index, what, &master, &arg),
+                };
+                let changed = changed.and_then(|changed| Ok((changed, self.engine.stencil_export(index)?)));
                 self.engine.stencil_close(index);
                 let (changed, bytes) = changed?;
                 craft_atomic::atomic_write(&full, &bytes).map_err(|e| e.to_string())?;
@@ -1015,6 +1040,12 @@ mod tests {
         let (_, text) = call(&mut s, "open_stencil", json!({"path":"own.vssx"}));
         assert!(text.contains("Lid") && !text.contains("Third"), "{text}");
         assert!(call(&mut s, "edit_stencil", json!({"path":"../own.vssx","change":"delete","master":"2"})).0, "outside the root");
+        let (err, text) = call(&mut s, "edit_stencil", json!({"path":"own.vssx","change":"to_drawing","master":master,"drawing":"lid.vsdx"}));
+        assert!(!err && root.join("lid.vsdx").exists(), "{text}");
+        let before = std::fs::read(root.join("own.vssx")).unwrap();
+        let (err, text) = call(&mut s, "edit_stencil", json!({"path":"own.vssx","change":"from_drawing","master":master,"drawing":"lid.vsdx"}));
+        assert!(!err && std::fs::read(root.join("own.vssx")).unwrap() != before, "{text}");
+        assert!(call(&mut s, "edit_stencil", json!({"path":"own.vssx","change":"to_drawing","master":master,"drawing":"../lid.vsdx"})).0, "outside the root");
         std::fs::remove_dir_all(&root).ok();
     }
 

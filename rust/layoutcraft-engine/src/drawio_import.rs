@@ -1212,6 +1212,7 @@ fn finish_edge(
 impl Engine {
     /// File > Open of a draw.io file (the bytes of a .drawio file): a new drawing replaces the open one.
     pub fn import_drawio(&mut self, bytes: &[u8]) -> Result<DrawioSummary, String> {
+        self.not_while_editing_a_master()?;
         import_drawio(self, bytes, 0.5)
     }
 }
