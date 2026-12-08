@@ -576,3 +576,10 @@ Visio still shows the text their parent group carries.
 A line style of the theme that is a shaded scheme colour (`lt1` at 58 percent, a pale grey) is painted as it is, whatever the
 shape's `QuickStyleLineColor` says (Visio through COM: `LineColor` of a network diagram's Ethernet legs is RGB 200 200 200 with
 quick-style colour 102). A plain white entry still takes the quick-style colour.
+
+## A master of several shapes
+
+Measured in Visio (a hidden instance, a stencil master of four top-level shapes): the drop writes one shape of `Type='Group'`
+that names the master and no master shape, as large as the master's shapes together and centred on the drop point, with a member
+for each top-level shape (`MasterShape`). The members' place and size are formulas on the group (`Sheet.1!Width*...`). The group
+takes nothing from the master's first shape. A master of one shape is dropped as that shape.

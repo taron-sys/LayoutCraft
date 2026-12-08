@@ -3,6 +3,7 @@
 //! The canonical golden models and the editor's JSON interchange use the same
 //! field names. Unknown fields are preserved in each structure's `extra` map so
 //! a reader never silently discards a newer or extension field.
+pub mod art;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use std::collections::BTreeMap;

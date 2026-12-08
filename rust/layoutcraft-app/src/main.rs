@@ -21,6 +21,7 @@ mod gallery;
 mod styles;
 mod titlebar;
 mod help;
+mod masteredit;
 mod mcpinfo;
 mod myshapes;
 mod print;
@@ -28,6 +29,7 @@ mod ribbon;
 mod settings;
 mod staging;
 mod stencilsave;
+mod svgimport;
 #[cfg(any(test, all(unix, not(target_os = "macos"))))]
 mod system_theme;
 
@@ -4728,6 +4730,106 @@ label"), 0.0, 0.0, 0.0, 0.0, 0).unwrap();
     }
 
     #[test]
+    fn a_shape_of_a_stencil_is_renamed_copied_moved_and_deleted_and_the_change_taken_back() {
+        let (mut driver, ids) = Driver::new();
+        let index = driver.app.new_stencil().unwrap();
+        driver.app.engine.stencil_add_master(index, 0, &ids[..1], "Alpha").unwrap();
+        let made = driver.app.engine.stencil_add_master(index, 0, &ids[1..], "Beta").unwrap();
+        let masters: serde_json::Value = serde_json::from_str(&made).unwrap();
+        let listed: Vec<(String, String)> = masters["masters"].as_array().unwrap().iter().map(|m| (m["id"].as_str().unwrap().to_string(), m["name"].as_str().unwrap().to_string())).collect();
+        driver.app.stencils.iter_mut().find(|s| s.index == index).unwrap().masters = listed.clone();
+        driver.app.open_stencil_shown = Some(index);
+        driver.frames(3);
+        let names = |driver: &Driver| driver.app.stencils.iter().find(|s| s.index == index).unwrap().masters.iter().map(|(_, name)| name.clone()).collect::<Vec<_>>();
+        let first = listed[0].0.clone();
+        driver.app.manage_master(index, &first, crate::stencilsave::MasterOp::Move(true));
+        assert_eq!(names(&driver), ["Beta", "Alpha"]);
+        driver.app.manage_master(index, &first, crate::stencilsave::MasterOp::Duplicate);
+        assert_eq!(names(&driver).len(), 3);
+        // the rename asks for the name; Enter takes it
+        driver.app.manage_master(index, &first, crate::stencilsave::MasterOp::Rename);
+        driver.frames(3);
+        driver.run(vec![Event::Text("2".to_string())]);
+        driver.key(Key::Enter, Modifiers::NONE);
+        driver.frames(3);
+        assert!(names(&driver).iter().any(|name| name.contains('2') && name.starts_with("Alpha")), "{:?}", names(&driver));
+        driver.app.manage_master(index, &first, crate::stencilsave::MasterOp::Delete);
+        assert_eq!(names(&driver).len(), 2);
+        driver.app.undo_stencil(index, false);
+        assert_eq!(names(&driver).len(), 3, "{}", driver.app.status);
+    }
+
+    #[test]
+    fn a_stencil_shape_is_edited_in_its_own_view_and_the_drawing_comes_back_as_it_was() {
+        let (mut driver, ids) = Driver::new();
+        let ctx = driver.ctx.clone();
+        let index = driver.app.new_stencil().unwrap();
+        let made = driver.app.engine.stencil_add_master(index, 0, &ids[..1], "Alpha").unwrap();
+        let id = serde_json::from_str::<serde_json::Value>(&made).unwrap()["id"].as_str().unwrap().to_string();
+        driver.app.stencils.iter_mut().find(|s| s.index == index).unwrap().masters = vec![(id.clone(), "Alpha".to_string())];
+        let drawing = driver.app.engine.json();
+        driver.app.edit_master(&ctx, index, &id);
+        driver.frames(3);
+        // the view holds the one shape; the stencil is still in the pane's engine, and nothing else can be opened
+        assert_eq!(driver.app.engine.document().unwrap().pages[0].shapes.len(), 1, "{}", driver.app.status);
+        assert!(driver.app.engine.stencil_writable(index));
+        driver.app.new_drawing(&ctx);
+        assert_eq!(driver.app.engine.document().unwrap().pages[0].shapes.len(), 1);
+        driver.app.engine.draw(0, 2, 0.2, 0.2, 0.8, 0.8).unwrap();
+        let save = driver.texts("Save to stencil")[0];
+        driver.click(save.center(), Modifiers::NONE);
+        driver.frames(3);
+        assert!(driver.app.master_view.is_none() && driver.app.engine.json() == drawing, "{}", driver.app.status);
+        assert!(driver.app.engine.stencil_can_undo_redo(index).0 && driver.app.stencil_ui.dirty.contains(&index));
+        // the saved master holds the added shape
+        driver.app.edit_master(&ctx, index, &id);
+        assert!(driver.app.engine.document().unwrap().pages[0].shapes.len() >= 2);
+        driver.app.leave_master(&ctx, false);
+        assert!(driver.app.engine.json() == drawing);
+    }
+
+    #[test]
+    fn svg_files_are_asked_about_and_become_what_was_chosen() {
+        let folder = std::env::temp_dir().join(format!("layoutcraft-svg-choice-{}", std::process::id()));
+        std::fs::create_dir_all(&folder).unwrap();
+        let files: Vec<std::path::PathBuf> = ["one.svg", "two.svg"]
+            .iter()
+            .map(|name| {
+                let path = folder.join(name);
+                std::fs::write(&path, "<svg xmlns='http://www.w3.org/2000/svg' width='96' height='96'><rect width='90' height='90' fill='#336699'/><circle cx='48' cy='48' r='20' fill='#ffcc00'/></svg>").unwrap();
+                path
+            })
+            .collect();
+        let (mut driver, _) = Driver::new();
+        let ctx = driver.ctx.clone();
+        let shapes = |driver: &Driver| driver.app.engine.document().unwrap().pages[0].shapes.len();
+        let before = shapes(&driver);
+        driver.app.bring_svg(&ctx, &files, false);
+        driver.frames(3);
+        // nothing is placed before the answer
+        assert!(driver.app.svg_asking.is_some() && shapes(&driver) == before, "{}", driver.app.status);
+        let at = driver.texts("Editable shapes (colours and outlines can be changed)")[0];
+        driver.click(at.center(), Modifiers::NONE);
+        driver.frames(2);
+        let insert = driver.texts("Insert").into_iter().max_by(|a, b| a.min.y.total_cmp(&b.min.y)).unwrap();
+        driver.click(insert.center(), Modifiers::NONE);
+        driver.frames(3);
+        // each file is a group of two shapes
+        assert!(driver.app.svg_asking.is_none() && shapes(&driver) == before + 4, "{}: {}", shapes(&driver), driver.app.status);
+        // asked again about several files, the stencil is chosen from the start: one shape for each file, named after it
+        driver.app.bring_svg(&ctx, &files, true);
+        driver.frames(3);
+        let insert = driver.texts("Insert").into_iter().max_by(|a, b| a.min.y.total_cmp(&b.min.y)).unwrap();
+        driver.click(insert.center(), Modifiers::NONE);
+        driver.frames(3);
+        let made = driver.app.stencils.last().expect("a new stencil");
+        let names: Vec<&str> = made.masters.iter().map(|(_, name)| name.as_str()).collect();
+        assert!(names == ["one", "two"] && shapes(&driver) == before + 4, "{names:?}: {}", driver.app.status);
+        assert!(driver.app.stencil_ui.dirty.contains(&made.index));
+        let _ = std::fs::remove_dir_all(folder);
+    }
+
+    #[test]
     fn copy_format_gives_the_next_clicked_shape_the_look_of_the_first() {
         let (mut driver, ids) = Driver::new();
         driver.app.engine.edit(0, 10, &format!("{}\n{}", ids[0], serde_json::json!({ "fill": "#ff8800", "weight": 5 })), 0.0, 0.0, 0.0, 0.0, 0).unwrap();
@@ -5574,7 +5676,7 @@ mod file_dialog {
     use std::os::windows::ffi::OsStringExt;
     use std::path::PathBuf;
     use windows_sys::Win32::UI::Controls::Dialogs::{
-        GetOpenFileNameW, GetSaveFileNameW, OFN_EXPLORER, OFN_FILEMUSTEXIST, OFN_OVERWRITEPROMPT,
+        GetOpenFileNameW, GetSaveFileNameW, OFN_ALLOWMULTISELECT, OFN_EXPLORER, OFN_FILEMUSTEXIST, OFN_OVERWRITEPROMPT,
         OFN_PATHMUSTEXIST, OPENFILENAMEW,
     };
 
@@ -5658,6 +5760,26 @@ mod file_dialog {
         Some(PathBuf::from(OsString::from_wide(&buffer[..end])))
     }
 
+    pub fn open_svg_files() -> Vec<PathBuf> {
+        let filter: Vec<u16> = "SVG files (*.svg)\0*.svg\0\0".encode_utf16().collect();
+        let title = wide("New stencil from SVG files");
+        let mut buffer = vec![0u16; 65536];
+        let mut dialog: OPENFILENAMEW = unsafe { std::mem::zeroed() };
+        dialog.lStructSize = std::mem::size_of::<OPENFILENAMEW>() as u32;
+        dialog.lpstrFilter = filter.as_ptr();
+        dialog.lpstrFile = buffer.as_mut_ptr();
+        dialog.nMaxFile = buffer.len() as u32;
+        dialog.lpstrTitle = title.as_ptr();
+        dialog.Flags = OFN_EXPLORER | OFN_PATHMUSTEXIST | OFN_FILEMUSTEXIST | OFN_ALLOWMULTISELECT;
+        if unsafe { GetOpenFileNameW(&mut dialog) } == 0 {
+            return Vec::new();
+        }
+        let mut names = buffer.split(|code| *code == 0).take_while(|part| !part.is_empty()).map(|part| PathBuf::from(OsString::from_wide(part)));
+        let Some(first) = names.next() else { return Vec::new() };
+        let rest: Vec<PathBuf> = names.map(|name| first.join(name)).collect();
+        if rest.is_empty() { vec![first] } else { rest }
+    }
+
     fn run_ext(save: bool, title: &str, default_name: Option<&str>, label: &str, ext: &str) -> Option<PathBuf> {
         let filter: Vec<u16> =
             format!("{label} (*.{ext})\0*.{ext}\0All files (*.*)\0*.*\0\0")
@@ -5709,7 +5831,7 @@ mod file_dialog {
     }
 
     pub fn open_picture() -> Option<PathBuf> {
-        run_ext(false, "Insert picture", None, "Pictures", "png;*.jpg;*.jpeg;*.gif;*.bmp")
+        run_ext(false, "Insert picture", None, "Pictures", "png;*.jpg;*.jpeg;*.gif;*.bmp;*.svg")
     }
 
     pub fn save_csv(default_name: &str) -> Option<PathBuf> {
@@ -5763,8 +5885,11 @@ mod file_dialog {
             .add_filter("All files", &["*"])
             .pick_file()
     }
+    pub fn open_svg_files() -> Vec<PathBuf> {
+        FileDialog::new().set_title("New stencil from SVG files").add_filter("SVG files", &["svg"]).pick_files().unwrap_or_default()
+    }
     pub fn open_picture() -> Option<PathBuf> {
-        FileDialog::new().set_title("Insert picture").add_filter("Pictures", &["png", "jpg", "jpeg", "gif", "bmp"]).pick_file()
+        FileDialog::new().set_title("Insert picture").add_filter("Pictures", &["png", "jpg", "jpeg", "gif", "bmp", "svg"]).pick_file()
     }
 }
 
@@ -6218,6 +6343,10 @@ struct LayoutCraftApp {
     lasso: Vec<egui::Pos2>,
     /// A copied format waiting for its target: the page and shape it came from, and the style (`Engine::format_of`).
     painter: Option<(usize, String, String)>,
+    /// SVG files waiting for the answer to how they are brought in.
+    svg_asking: Option<svgimport::Asking>,
+    /// The stencil shape being edited, with the drawing put aside.
+    master_view: Option<masteredit::MasterView>,
     /// The recently opened drawings shown on the File page, with when each was last changed (read once per visit).
     recent_dates: Vec<(std::path::PathBuf, String)>,
     /// The Shape Formulas window, while it is open.
@@ -6437,6 +6566,8 @@ impl LayoutCraftApp {
             recent_masters: Vec::new(),
             lasso: Vec::new(),
             painter: None,
+            svg_asking: None,
+            master_view: None,
             recent_dates: Vec::new(),
             sheet_pane: None,
             canvas_keys: false,
@@ -6555,6 +6686,9 @@ impl LayoutCraftApp {
     }
 
     fn load(&mut self, ctx: &egui::Context, path: &Path) {
+        if self.master_view_blocks() {
+            return;
+        }
         self.status = format!("Opening {}...", path.display());
         let bytes = match fs::read(path) {
             Ok(bytes) => bytes,
@@ -6628,6 +6762,9 @@ impl LayoutCraftApp {
     }
 
     fn new_drawing_sized(&mut self, ctx: &egui::Context, width: f64, height: f64, metric: bool) {
+        if self.master_view_blocks() {
+            return;
+        }
         if let Err(error) = self.engine.new_blank(width, height, metric, "Page-1") {
             self.status = format!("Could not create a drawing: {error}");
             return;
@@ -8215,6 +8352,9 @@ impl LayoutCraftApp {
     }
 
     fn save_copy(&mut self) {
+        if self.master_view_blocks() {
+            return;
+        }
         let (Some(bytes), Some(path)) = (self.engine.export().map(|bytes| bytes.to_vec()), self.loaded_path.clone())
         else {
             return;
@@ -8342,6 +8482,9 @@ impl LayoutCraftApp {
 
     /// Open the repaired copy of the package `path`. The file is not changed and the copy has no path, so Save asks where to put it.
     fn load_repaired(&mut self, ctx: &egui::Context, path: &Path) {
+        if self.master_view_blocks() {
+            return;
+        }
         let name = path.file_name().map_or_else(|| path.display().to_string(), |name| name.to_string_lossy().into_owned());
         let bytes = match fs::read(path) {
             Ok(bytes) => bytes,
@@ -8378,6 +8521,9 @@ impl LayoutCraftApp {
     }
 
     fn save_as_dialog(&mut self) {
+        if self.master_view_blocks() {
+            return;
+        }
         let Some(bytes) = self.engine.export().map(|bytes| bytes.to_vec()) else {
             return;
         };
@@ -9543,6 +9689,41 @@ impl LayoutCraftApp {
         };
     }
 
+    /// Where a dropped file goes, in page inches: at the pointer when it is over the page and else in its middle.
+    fn drop_point(&self, ctx: &egui::Context) -> (f64, f64) {
+        let image = self.image_rect(self.last_viewport);
+        let over = ctx.pointer_latest_pos().filter(|at| image.contains(*at) && self.last_viewport.contains(*at));
+        let at = self.screen_to_scene(over.unwrap_or_else(|| image.center()), image);
+        (at.x as f64 / self.ppi(), self.page_height_in - at.y as f64 / self.ppi())
+    }
+
+    /// SVG files as shapes of a stencil: the shown one, or a `new` one.
+    fn add_svg_files_to_stencil(&mut self, paths: &[std::path::PathBuf], new: bool) {
+        let mut files = Vec::new();
+        for path in paths {
+            match fs::read(path) {
+                Ok(bytes) => files.push((path.clone(), bytes)),
+                Err(error) => self.status = format!("Could not read {}: {error}", path.display()),
+            }
+        }
+        if !files.is_empty() {
+            self.add_svgs_to_stencil(&files, new);
+        }
+    }
+
+    /// SVG files that were dropped or chosen. With no drawing open there is a new one to put them on.
+    fn bring_svg(&mut self, ctx: &egui::Context, paths: &[PathBuf], ask: bool) {
+        if self.engine.document().is_none() {
+            self.new_drawing(ctx);
+        }
+        if self.file_page_open() {
+            self.ribbon_tab = self.tab_before_file;
+        }
+        // a drawing made just now has not been laid out yet: its middle
+        let at = if self.last_viewport.is_positive() { self.drop_point(ctx) } else { (5.5, 4.25) };
+        self.import_svg(ctx, paths, at, ask);
+    }
+
     /// Put the picture file `path` on the shown page, at the pointer when it is over the page and else in its middle.
     /// `false`: `path` is not named as a picture, or no drawing is open.
     fn drop_picture(&mut self, ctx: &egui::Context, path: &Path) -> bool {
@@ -9550,16 +9731,16 @@ impl LayoutCraftApp {
         if !picture || self.texture.is_none() || self.file_page_open() {
             return false;
         }
-        let image = self.image_rect(self.last_viewport);
-        let over = ctx.pointer_latest_pos().filter(|at| image.contains(*at) && self.last_viewport.contains(*at));
-        let at = self.screen_to_scene(over.unwrap_or_else(|| image.center()), image);
-        let (x, y) = (at.x as f64 / self.ppi(), self.page_height_in - at.y as f64 / self.ppi());
+        let (x, y) = self.drop_point(ctx);
         let page = self.page_index;
         let placed = fs::read(path).map_err(|error| error.to_string()).and_then(|bytes| self.engine.place_picture(page, &bytes, x, y));
         match placed {
             Ok(id) => {
                 self.extra_selected.clear();
                 self.finish_edit(ctx, Ok(()), "Put the picture on the page", Some(id));
+                if let Some(notice) = self.engine.take_picture_notice() {
+                    self.status = format!("Put the picture on the page. {notice}");
+                }
             }
             Err(error) => self.status = format!("Could not insert {}: {error}", path.display()),
         }
@@ -11158,14 +11339,16 @@ impl eframe::App for LayoutCraftApp {
             self.shown_title = title;
         }
 
-        let dropped = ctx.input(|input| {
-            input
-                .raw
-                .dropped_files
-                .iter()
-                .map(|file| file.path().to_path_buf())
-                .next()
-        });
+        let all_dropped: Vec<PathBuf> = ctx.input(|input| input.raw.dropped_files.iter().map(|file| file.path().to_path_buf()).collect());
+        // SVG files, however many, go onto the page
+        let svgs: Vec<PathBuf> = all_dropped.iter().filter(|path| svgimport::is_svg_name(path)).cloned().collect();
+        let on_pane = ctx.pointer_latest_pos().zip(self.stencil_ui.pane).is_some_and(|(at, pane)| pane.contains(at));
+        if !svgs.is_empty() && on_pane {
+            self.add_svg_files_to_stencil(&svgs, false);
+        } else if !svgs.is_empty() {
+            self.bring_svg(&ctx, &svgs, false);
+        }
+        let dropped = all_dropped.into_iter().next().filter(|_| svgs.is_empty());
         // a picture dropped on an open drawing goes onto the page; anything else is opened
         if let Some(path) = dropped.filter(|path| !self.drop_picture(&ctx, path)) {
             self.path_input = path.display().to_string();
@@ -11182,6 +11365,7 @@ impl eframe::App for LayoutCraftApp {
             return;
         }
         self.tab_before_file = self.ribbon_tab;
+        self.master_banner(&ctx, ui);
 
         self.space_down = !ctx.egui_wants_keyboard_input() && ctx.input(|input| input.key_down(egui::Key::Space));
         if !ctx.egui_wants_keyboard_input() {
@@ -11644,8 +11828,10 @@ impl eframe::App for LayoutCraftApp {
             let mut my_shape: Option<PathBuf> = None;
             let mut builtin = false;
             let mut new_stencil = false;
+            let mut new_from_svg = false;
             let mut close = None;
             let mut replace: Option<(usize, String, String)> = None;
+            let mut manage: Option<(usize, String, stencilsave::MasterOp)> = None;
             let can_replace = self.selected.is_some();
             let pane = egui::Panel::left("shapes").default_size(250.0).resizable(true).show(ui, |ui| {
                 ui.horizontal(|ui| {
@@ -11666,6 +11852,10 @@ impl eframe::App for LayoutCraftApp {
                     }
                     if ui.button("New stencil").clicked() {
                         new_stencil = true;
+                        ui.close();
+                    }
+                    if ui.button("New stencil from SVG files\u{2026}").clicked() {
+                        new_from_svg = true;
                         ui.close();
                     }
                     if ui.button("Add the basic shapes").clicked() {
@@ -11786,7 +11976,13 @@ impl eframe::App for LayoutCraftApp {
                                     let picture = self.stencil_thumb_texture(&ctx, index, id);
                                     shape_tile(ui, rect, &response, picture.as_ref(), mname, armed);
                                 }
-                                let response = response.on_hover_text(mname.as_str());
+                                let writable = self.engine.stencil_writable(index);
+                                if writable && response.has_focus() {
+                                    if let Some(op) = Self::master_key(ui.ctx()) {
+                                        manage = Some((index, id.clone(), op));
+                                    }
+                                }
+                                let response = response.on_hover_text(if writable { format!("{mname}\nCtrl+E edits, F2 renames, Ctrl+D copies, Delete removes, Alt+Left or Right moves") } else { mname.clone() });
                                 if response.clicked() && self.change_shape {
                                     replace = Some((index, id.clone(), mname.clone()));
                                 } else if response.clicked() {
@@ -11813,6 +12009,15 @@ impl eframe::App for LayoutCraftApp {
                                         replace = Some((index, id.clone(), mname.clone()));
                                         ui.close();
                                     }
+                                    if writable {
+                                        ui.separator();
+                                        for (label, op) in [("Edit shape", stencilsave::MasterOp::Edit), ("Rename\u{2026}", stencilsave::MasterOp::Rename), ("Duplicate", stencilsave::MasterOp::Duplicate), ("Delete from the stencil", stencilsave::MasterOp::Delete), ("Move earlier", stencilsave::MasterOp::Move(false)), ("Move later", stencilsave::MasterOp::Move(true))] {
+                                            if ui.button(label).clicked() {
+                                                manage = Some((index, id.clone(), op));
+                                                ui.close();
+                                            }
+                                        }
+                                    }
                                 });
                             }
                         });
@@ -11824,11 +12029,22 @@ impl eframe::App for LayoutCraftApp {
                 self.change_selected_shapes(&ctx, index as i32, &master, &name);
             }
             self.stencil_ui.pane = Some(pane.response.rect);
+            if let Some((index, master, op)) = manage {
+                if op == stencilsave::MasterOp::Edit {
+                    self.edit_master(&ctx, index, &master);
+                } else {
+                    self.manage_master(index, &master, op);
+                }
+            }
             if let Some(index) = close {
                 self.close_stencil(index);
             }
             if new_stencil {
                 self.new_stencil();
+            }
+            if new_from_svg {
+                let chosen = file_dialog::open_svg_files();
+                self.add_svg_files_to_stencil(&chosen, true);
             }
             if open_stencil {
                 self.open_stencil_dialog();
@@ -12544,12 +12760,14 @@ impl eframe::App for LayoutCraftApp {
                 } else if ext == "drawio" {
                     self.engine.export_drawio().map(|xml| {
                         let n = xml.matches("<mxCell ").count();
-                        (xml.into_bytes(), format!("{n} cells"))
+                        let notice = self.engine.export_notice("drawio", page).map(|n| format!(" ({n})")).unwrap_or_default();
+                        (xml.into_bytes(), format!("{n} cells{notice}"))
                     })
                 } else if ext == "excalidraw" {
                     self.engine.export_excalidraw(page).and_then(|scene| {
                         let n = scene["elements"].as_array().map_or(0, Vec::len);
-                        serde_json::to_string_pretty(&scene).map(|text| (text.into_bytes(), format!("{n} elements"))).map_err(|e| e.to_string())
+                        let notice = self.engine.export_notice("excalidraw", page).map(|n| format!(" ({n})")).unwrap_or_default();
+                        serde_json::to_string_pretty(&scene).map(|text| (text.into_bytes(), format!("{n} elements{notice}"))).map_err(|e| e.to_string())
                     })
                 } else if ext == "html" {
                     self.engine.export_webpage().map(|w| (w.html.clone().into_bytes(), format!("{} link(s) in a web page", w.links)))
@@ -12577,6 +12795,7 @@ impl eframe::App for LayoutCraftApp {
             self.export_open = open;
         }
         self.print_window(&ctx);
+        self.draw_svg_question(&ctx);
         if self.borders_open {
             let mut open = true;
             let mut apply = false;
@@ -13340,8 +13559,10 @@ impl LayoutCraftApp {
             Some(Action::SelectKind(kind)) => self.select_kind(kind),
             Some(Action::InsertPicture) => {
                 if let Some(path) = file_dialog::open_picture() {
-                    if !self.drop_picture(&ctx, &path) {
-                        self.status = format!("{} is not named as a PNG, JPEG, GIF or BMP picture.", path.display());
+                    if svgimport::is_svg_name(&path) {
+                        self.bring_svg(&ctx, &[path], true);
+                    } else if !self.drop_picture(&ctx, &path) {
+                        self.status = format!("{} is not named as a PNG, JPEG, GIF, BMP or SVG picture.", path.display());
                     }
                 }
             }

@@ -53,7 +53,7 @@ fn master_tags(xml: &str) -> Vec<String> {
 }
 
 /// The masters of a stencil (or drawing) as JSON `[{id, name, w, h}]`: size in inches of the master's
-/// top shape (0 when unknown), hidden masters left out, in the order of their IDs.
+/// top shape (0 when unknown), hidden masters left out, in the order the stencil keeps them.
 pub fn master_list(package: &Package) -> Result<serde_json::Value> {
     let catalog = MasterCatalog::load(package)?;
     let xml = if package.contains(MASTERS) { package.text(MASTERS)?.to_string() } else { String::new() };
@@ -62,7 +62,9 @@ pub fn master_list(package: &Package) -> Result<serde_json::Value> {
         .filter(|tag| attr(tag, "Hidden").as_deref() == Some("1"))
         .filter_map(|tag| attr(tag, "ID"))
         .collect();
-    let mut list: Vec<(u64, serde_json::Value)> = catalog
+    // the order of the masters is the order of masters.xml, as Visio shows them
+    let order: std::collections::HashMap<String, usize> = master_tags(&xml).iter().filter_map(|tag| attr(tag, "ID")).enumerate().map(|(at, id)| (id, at)).collect();
+    let mut list: Vec<(usize, serde_json::Value)> = catalog
         .masters
         .values()
         .filter(|master| !hidden.contains(&master.id))
@@ -75,12 +77,13 @@ pub fn master_list(package: &Package) -> Result<serde_json::Value> {
                     .unwrap_or(0.0)
             };
             (
-                master.id.parse::<u64>().unwrap_or(u64::MAX),
-                serde_json::json!({ "id": master.id, "name": master.name, "w": size("Width"), "h": size("Height") }),
+                order.get(&master.id).copied().unwrap_or(usize::MAX),
+                // the shown name (Name); the universal one (NameU) stays when a master is renamed
+                serde_json::json!({ "id": master.id, "name": if master.display_name.is_empty() { &master.name } else { &master.display_name }, "w": size("Width"), "h": size("Height") }),
             )
         })
         .collect();
-    list.sort_by_key(|(id, _)| *id);
+    list.sort_by_key(|(at, _)| *at);
     Ok(serde_json::Value::Array(list.into_iter().map(|(_, v)| v).collect()))
 }
 
@@ -489,6 +492,10 @@ pub fn import_master(target: &Package, stencil: &Package, master_id: &str) -> Re
             }
             let Some(source) = resolved.get(id).map(|r| r.target.clone()) else { continue };
             let Some(bytes) = stencil.entry(&source) else { continue };
+            // our SVG beside a picture: copied with the picture below, under the name that belongs to the copy
+            if source.ends_with(".svg") && source.contains("layoutcraft") {
+                continue;
+            }
             let file = source.rsplit('/').next().unwrap_or("media").to_string();
             let (stem, extension) = file.rsplit_once('.').map_or((file.as_str(), ""), |(s, e)| (s, e));
             let mut k = 1;
@@ -501,6 +508,22 @@ pub fn import_master(target: &Package, stencil: &Package, master_id: &str) -> Re
             };
             taken.push(new_name.clone());
             extras.insert(new_name.clone(), bytes.to_vec());
+            // the SVG kept beside a picture of ours goes with it (docs/58)
+            if let Some(vector) = crate::media::svg_sibling(&source, bytes).and_then(|part| stencil.entry(&part)) {
+                if let Some(copy) = crate::media::svg_sibling(&new_name, bytes) {
+                    rels_out.push_str(&format!(
+                        "<Relationship Id='{}Svg' Type='{}' Target='../media/{}'/>",
+                        escape_attr(id),
+                        escape_attr(kind),
+                        escape_attr(copy.rsplit('/').next().unwrap_or(""))
+                    ));
+                    extras.insert(copy, vector.to_vec());
+                    if !content_types.contains("Extension='svg'") && !content_types.contains("Extension=\"svg\"") {
+                        let at = content_types.rfind("</Types>").ok_or_else(|| Error("bad [Content_Types].xml".to_string()))?;
+                        content_types.insert_str(at, "<Default Extension='svg' ContentType='image/svg+xml'/>");
+                    }
+                }
+            }
             if !extension.is_empty() && !content_types.to_ascii_lowercase().contains(&format!("extension=\"{}\"", extension.to_ascii_lowercase())) && !content_types.to_ascii_lowercase().contains(&format!("extension='{}'", extension.to_ascii_lowercase())) {
                 let at = content_types.rfind("</Types>").ok_or_else(|| Error("bad [Content_Types].xml".to_string()))?;
                 content_types.insert_str(at, &format!("<Default Extension='{}' ContentType='{}'/>", escape_attr(extension), content_type_for(extension)));
