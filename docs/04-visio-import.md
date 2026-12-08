@@ -102,6 +102,11 @@ Special handling:
 - Imported `z` is assigned from source order; connectors and shapes share the
   page stack.
 
+## `HideText` on a page shape without a master
+
+A page shape's `HideText` hides its text whether or not it comes from a master (observed on rendered pages: a pasted rack
+picture whose own text is hidden shows no caption).
+
 ## Containers and lists
 
 Container/list shapes are identified from `User.msvSDContainer*` /
