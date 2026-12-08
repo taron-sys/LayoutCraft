@@ -286,6 +286,12 @@ quick-style colour 102). A plain white entry still takes the quick-style colour.
 The editable model keeps the shape's base style plus an optional rich-text
 model; ordinary single-run labels still use only `label`/style fields.
 
+## A saved shadow pattern of 0
+
+A page shape's saved `ShdwPattern` (formula `Inh`) is the value the theme gave when the file was saved. A master cell with a
+formula of its own wins over it. When the master's cell has none, a saved 0 counts: Visio reports pattern 0 through COM and
+draws no shadow, neither the flat one nor one from the theme.
+
 ## Text
 
 `textOf` produces the plain label:
