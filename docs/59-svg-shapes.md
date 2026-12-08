@@ -1,8 +1,14 @@
 # SVG as editable shapes
 
 Stage 2 of SVG import (stage 1: `58-svg-pictures.md`): an SVG file can become native shapes, one for each path, grouped when
-there are several (`Engine::insert_svg_shapes`, MCP `insert_picture` with `"as": "shapes"`). The choice in the desktop app and
-the browser comes with the next stage.
+there are several (`Engine::insert_svg_shapes`, MCP `insert_picture` with `"as": "shapes"`).
+
+## The question (stage 3)
+
+Dropping an SVG file, or choosing one with Insert > Picture, asks: picture or editable shapes, with a preview and what would be
+left out. "Remember my choice" is used by later drops and pastes; Insert > Picture always asks, which is where the answer is
+changed or forgotten. Several dropped files get one question. With no drawing open a blank one is made. The question comes from
+`Engine::svg_choice`, so both hosts say the same.
 
 ## What is carried over
 

@@ -147,6 +147,27 @@ pub unsafe extern "C" fn vl_insert_svg_shapes(page: i32, ptr: *const u8, len: us
     }
 }
 
+/// What an SVG file can become (`Engine::svg_choice`): `{"notes": [..], "lost": [..] | null, "why": "" }` in the output buffer;
+/// `lost` is null, and `why` says why, when the file cannot become editable shapes.
+///
+/// # Safety
+/// `ptr` must point to `len` initialised bytes.
+#[no_mangle]
+pub unsafe extern "C" fn vl_svg_choice(ptr: *const u8, len: usize) -> i32 {
+    let data = std::slice::from_raw_parts(ptr, len);
+    match STATE.with(|state| state.borrow().engine.svg_choice(data)) {
+        Ok(choice) => {
+            let (lost, why) = match choice.shapes {
+                Ok(lost) => (Some(lost), String::new()),
+                Err(why) => (None, why),
+            };
+            set_out(serde_json::json!({ "notes": choice.notes, "lost": lost, "why": why }).to_string());
+            0
+        }
+        Err(message) => fail(message),
+    }
+}
+
 /// What the draw.io (`excalidraw` 0) or Excalidraw (1, page `page`) export turns into pictures (`Engine::export_notice`);
 /// empty when nothing does.
 #[no_mangle]

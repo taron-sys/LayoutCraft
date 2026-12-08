@@ -28,6 +28,7 @@ mod ribbon;
 mod settings;
 mod staging;
 mod stencilsave;
+mod svgimport;
 #[cfg(any(test, all(unix, not(target_os = "macos"))))]
 mod system_theme;
 
@@ -4728,6 +4729,37 @@ label"), 0.0, 0.0, 0.0, 0.0, 0).unwrap();
     }
 
     #[test]
+    fn svg_files_are_asked_about_and_become_what_was_chosen() {
+        let folder = std::env::temp_dir().join(format!("layoutcraft-svg-choice-{}", std::process::id()));
+        std::fs::create_dir_all(&folder).unwrap();
+        let files: Vec<std::path::PathBuf> = ["one.svg", "two.svg"]
+            .iter()
+            .map(|name| {
+                let path = folder.join(name);
+                std::fs::write(&path, "<svg xmlns='http://www.w3.org/2000/svg' width='96' height='96'><rect width='90' height='90' fill='#336699'/><circle cx='48' cy='48' r='20' fill='#ffcc00'/></svg>").unwrap();
+                path
+            })
+            .collect();
+        let (mut driver, _) = Driver::new();
+        let ctx = driver.ctx.clone();
+        let shapes = |driver: &Driver| driver.app.engine.document().unwrap().pages[0].shapes.len();
+        let before = shapes(&driver);
+        driver.app.bring_svg(&ctx, &files, false);
+        driver.frames(3);
+        // nothing is placed before the answer
+        assert!(driver.app.svg_asking.is_some() && shapes(&driver) == before, "{}", driver.app.status);
+        let at = driver.texts("Editable shapes (colours and outlines can be changed)")[0];
+        driver.click(at.center(), Modifiers::NONE);
+        driver.frames(2);
+        let insert = driver.texts("Insert").into_iter().max_by(|a, b| a.min.y.total_cmp(&b.min.y)).unwrap();
+        driver.click(insert.center(), Modifiers::NONE);
+        driver.frames(3);
+        // each file is a group of two shapes
+        assert!(driver.app.svg_asking.is_none() && shapes(&driver) == before + 4, "{}: {}", shapes(&driver), driver.app.status);
+        let _ = std::fs::remove_dir_all(folder);
+    }
+
+    #[test]
     fn copy_format_gives_the_next_clicked_shape_the_look_of_the_first() {
         let (mut driver, ids) = Driver::new();
         driver.app.engine.edit(0, 10, &format!("{}\n{}", ids[0], serde_json::json!({ "fill": "#ff8800", "weight": 5 })), 0.0, 0.0, 0.0, 0.0, 0).unwrap();
@@ -6218,6 +6250,8 @@ struct LayoutCraftApp {
     lasso: Vec<egui::Pos2>,
     /// A copied format waiting for its target: the page and shape it came from, and the style (`Engine::format_of`).
     painter: Option<(usize, String, String)>,
+    /// SVG files waiting for the answer to how they are brought in.
+    svg_asking: Option<svgimport::Asking>,
     /// The recently opened drawings shown on the File page, with when each was last changed (read once per visit).
     recent_dates: Vec<(std::path::PathBuf, String)>,
     /// The Shape Formulas window, while it is open.
@@ -6437,6 +6471,7 @@ impl LayoutCraftApp {
             recent_masters: Vec::new(),
             lasso: Vec::new(),
             painter: None,
+            svg_asking: None,
             recent_dates: Vec::new(),
             sheet_pane: None,
             canvas_keys: false,
@@ -9543,17 +9578,35 @@ impl LayoutCraftApp {
         };
     }
 
-    /// Put the picture file `path` on the shown page, at the pointer when it is over the page and else in its middle.
-    /// `false`: `path` is not named as a picture, or no drawing is open.
-    fn drop_picture(&mut self, ctx: &egui::Context, path: &Path) -> bool {
-        let picture = path.extension().and_then(|extension| extension.to_str()).is_some_and(|extension| ["png", "jpg", "jpeg", "gif", "bmp", "svg"].iter().any(|known| extension.eq_ignore_ascii_case(known)));
-        if !picture || self.texture.is_none() || self.file_page_open() {
-            return false;
-        }
+    /// Where a dropped file goes, in page inches: at the pointer when it is over the page and else in its middle.
+    fn drop_point(&self, ctx: &egui::Context) -> (f64, f64) {
         let image = self.image_rect(self.last_viewport);
         let over = ctx.pointer_latest_pos().filter(|at| image.contains(*at) && self.last_viewport.contains(*at));
         let at = self.screen_to_scene(over.unwrap_or_else(|| image.center()), image);
-        let (x, y) = (at.x as f64 / self.ppi(), self.page_height_in - at.y as f64 / self.ppi());
+        (at.x as f64 / self.ppi(), self.page_height_in - at.y as f64 / self.ppi())
+    }
+
+    /// SVG files that were dropped or chosen. With no drawing open there is a new one to put them on.
+    fn bring_svg(&mut self, ctx: &egui::Context, paths: &[PathBuf], ask: bool) {
+        if self.engine.document().is_none() {
+            self.new_drawing(ctx);
+        }
+        if self.file_page_open() {
+            self.ribbon_tab = self.tab_before_file;
+        }
+        // a drawing made just now has not been laid out yet: its middle
+        let at = if self.last_viewport.is_positive() { self.drop_point(ctx) } else { (5.5, 4.25) };
+        self.import_svg(ctx, paths, at, ask);
+    }
+
+    /// Put the picture file `path` on the shown page, at the pointer when it is over the page and else in its middle.
+    /// `false`: `path` is not named as a picture, or no drawing is open.
+    fn drop_picture(&mut self, ctx: &egui::Context, path: &Path) -> bool {
+        let picture = path.extension().and_then(|extension| extension.to_str()).is_some_and(|extension| ["png", "jpg", "jpeg", "gif", "bmp"].iter().any(|known| extension.eq_ignore_ascii_case(known)));
+        if !picture || self.texture.is_none() || self.file_page_open() {
+            return false;
+        }
+        let (x, y) = self.drop_point(ctx);
         let page = self.page_index;
         let placed = fs::read(path).map_err(|error| error.to_string()).and_then(|bytes| self.engine.place_picture(page, &bytes, x, y));
         match placed {
@@ -11161,14 +11214,13 @@ impl eframe::App for LayoutCraftApp {
             self.shown_title = title;
         }
 
-        let dropped = ctx.input(|input| {
-            input
-                .raw
-                .dropped_files
-                .iter()
-                .map(|file| file.path().to_path_buf())
-                .next()
-        });
+        let all_dropped: Vec<PathBuf> = ctx.input(|input| input.raw.dropped_files.iter().map(|file| file.path().to_path_buf()).collect());
+        // SVG files, however many, go onto the page
+        let svgs: Vec<PathBuf> = all_dropped.iter().filter(|path| svgimport::is_svg_name(path)).cloned().collect();
+        if !svgs.is_empty() {
+            self.bring_svg(&ctx, &svgs, false);
+        }
+        let dropped = all_dropped.into_iter().next().filter(|_| svgs.is_empty());
         // a picture dropped on an open drawing goes onto the page; anything else is opened
         if let Some(path) = dropped.filter(|path| !self.drop_picture(&ctx, path)) {
             self.path_input = path.display().to_string();
@@ -12582,6 +12634,7 @@ impl eframe::App for LayoutCraftApp {
             self.export_open = open;
         }
         self.print_window(&ctx);
+        self.draw_svg_question(&ctx);
         if self.borders_open {
             let mut open = true;
             let mut apply = false;
@@ -13345,7 +13398,9 @@ impl LayoutCraftApp {
             Some(Action::SelectKind(kind)) => self.select_kind(kind),
             Some(Action::InsertPicture) => {
                 if let Some(path) = file_dialog::open_picture() {
-                    if !self.drop_picture(&ctx, &path) {
+                    if svgimport::is_svg_name(&path) {
+                        self.bring_svg(&ctx, &[path], true);
+                    } else if !self.drop_picture(&ctx, &path) {
                         self.status = format!("{} is not named as a PNG, JPEG, GIF, BMP or SVG picture.", path.display());
                     }
                 }
