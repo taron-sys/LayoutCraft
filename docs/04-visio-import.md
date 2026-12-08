@@ -236,6 +236,12 @@ Large container-like shapes get a light tint (85%) of a quick colour rather
 than the raw accent, which keeps swimlanes from becoming solid colour blocks.
 Explicit cached fill/stroke values take priority over quick styles.
 
+## A theme's own grey line
+
+A line style of the theme that is a shaded scheme colour (`lt1` at 58 percent, a pale grey) is painted as it is, whatever the
+shape's `QuickStyleLineColor` says (Visio through COM: `LineColor` of a network diagram's Ethernet legs is RGB 200 200 200 with
+quick-style colour 102). A plain white entry still takes the quick-style colour.
+
 ## Styling
 
 - `styleOf` collects fill, stroke, stroke width and dash from the shape, master

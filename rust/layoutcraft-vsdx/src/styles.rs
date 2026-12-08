@@ -1316,10 +1316,13 @@ impl Theme {
         // 100-103 paint the variant colour instead.
         let variation_matrix = variant_line
             && matrix.is_some_and(|value| (100.0..=103.0).contains(&value.round()));
-        let color = if style.color.eq_ignore_ascii_case("phClr")
-            || (color.is_none() && !variation_matrix)
-        {
-            self.apply_theme_style(style, &ph)?
+        let own = self.apply_theme_style(style, &ph);
+        // A shaded scheme colour (`lt1` at 58 percent) is the theme's own grey line, which Visio paints whatever the quick-style colour says.
+        let shaded_grey = !style.color.eq_ignore_ascii_case("phClr")
+            && style.modifiers.iter().any(|(name, _)| name == "shade")
+            && own.as_deref().is_some_and(|color| !color.eq_ignore_ascii_case("#ffffff"));
+        let color = if style.color.eq_ignore_ascii_case("phClr") || shaded_grey || (color.is_none() && !variation_matrix) {
+            own?
         } else {
             ph
         };
@@ -2135,5 +2138,32 @@ mod quick_fill_tests {
         assert_eq!(theme.quick_fill_paint(Some(1.0), Some(2.0)).map(|paint| paint.color).as_deref(), Some("#ffffff"));
         // no quick fill colour of its own: the theme's white stays
         assert_eq!(theme.quick_fill_paint(Some(1.0), None).map(|paint| paint.color).as_deref(), Some("#ffffff"));
+    }
+}
+
+#[cfg(test)]
+mod shaded_line_style_tests {
+    use super::*;
+
+    /// A variation's line style that is a shaded `lt1` (a pale grey) keeps its colour whatever the quick-style colour says, while a
+    /// plain white entry still takes the quick-style colour (measured in Visio, docs/04).
+    #[test]
+    fn a_shaded_scheme_line_keeps_its_grey_and_plain_white_does_not() {
+        let line = |modifiers: Vec<(String, f64)>| ThemeStyle { color: "lt1".into(), modifiers, gradient: None, width_pt: Some(0.25), dash: None };
+        let themed = || {
+            let mut theme = office_theme();
+            theme.present = true;
+            theme.slots.insert("variant3".into(), "#41719c".into());
+            theme
+        };
+        let painted = |style: ThemeStyle| {
+            let mut theme = themed();
+            theme.line_styles = vec![style];
+            theme.quick_line_paint(Some(1.0), Some(102.0), false).unwrap().color
+        };
+        let quick = themed().quick_color(Some(102.0)).unwrap();
+        let grey = painted(line(vec![("shade".into(), 58000.0)]));
+        assert!(grey != quick && grey != "#ffffff", "{grey} {quick}");
+        assert_eq!(painted(line(Vec::new())), quick);
     }
 }
