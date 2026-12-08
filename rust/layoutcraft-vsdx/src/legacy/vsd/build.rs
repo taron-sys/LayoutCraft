@@ -1164,6 +1164,7 @@ fn complete_instances(shapes: &mut [Shape], inherited: Option<u32>, masters: &Ha
             None => None,
         });
         if let Some(source) = source {
+            follow_row_numbers(shape, source);
             for section in &mut shape.sheet.sections {
                 let starts_fresh = matches!(section.rows.first().and_then(|row| row.kind.as_deref()), Some("MoveTo" | "Ellipse" | "SplineStart" | "InfiniteLine"));
                 if section.name != "Geometry" || !starts_fresh {
@@ -1293,6 +1294,44 @@ fn number_sections(sheet: &mut Sheet, ids: &[u32], order: &[u32]) {
     sheet.sections.sort_by_key(|section| if section.name == "Geometry" { section.index } else { None });
 }
 
+/// A row keeps its id through edits, so a list can name them in any order, while a `.vsdx` row number is the row's place in the
+/// list (and readers sort by it). Where the ids do not rise, number the rows by place.
+fn number_rows(shape: &mut Shape) {
+    for section in shape.sheet.sections.iter_mut().filter(|section| section.name == "Geometry") {
+        let ids: Vec<u32> = section.rows.iter().filter_map(|row| row.index).collect();
+        if ids.windows(2).all(|pair| pair[0] < pair[1]) {
+            continue;
+        }
+        let geometry = section.index.unwrap_or(0);
+        for (place, row) in section.rows.iter_mut().enumerate() {
+            let number = place as u32 + 1;
+            if let Some(id) = row.index.replace(number) {
+                shape.row_numbers.push((geometry, id, number));
+            }
+        }
+    }
+}
+
+/// The rows an instance takes over from its master carry the master's ids: give them the numbers the master's rows got.
+fn follow_row_numbers(shape: &mut Shape, source: &Shape) {
+    for section in shape.sheet.sections.iter_mut().filter(|section| section.name == "Geometry") {
+        let geometry = section.index.unwrap_or(0);
+        let numbers: HashMap<u32, u32> = source.row_numbers.iter().filter(|row| row.0 == geometry).map(|row| (row.1, row.2)).collect();
+        if numbers.is_empty() {
+            continue;
+        }
+        let mut next = numbers.len() as u32;
+        for row in &mut section.rows {
+            row.index = row.index.map(|id| {
+                numbers.get(&id).copied().unwrap_or_else(|| {
+                    next += 1;
+                    next
+                })
+            });
+        }
+    }
+}
+
 fn finish_shape(raw: &mut Raw, version: u8, drawing: &mut Drawing) {
     // An embedded object keeps the picture Visio saved with it (its presentation), which is what the shape shows.
     let ole = std::mem::take(&mut raw.ole);
@@ -1347,6 +1386,9 @@ fn finish_shape(raw: &mut Raw, version: u8, drawing: &mut Drawing) {
         }
     }
     number_sections(&mut raw.shape.sheet, &raw.geometry_ids, &raw.section_order);
+    if !has_master {
+        number_rows(&mut raw.shape);
+    }
     raw.shape.text = text_pieces(raw, version, drawing);
 }
 
@@ -1427,4 +1469,33 @@ fn ole_picture(ole: &[u8]) -> Option<Picture> {
         }
     }
     None
+}
+
+#[cfg(test)]
+mod row_number_tests {
+    use super::{follow_row_numbers, number_rows, Row, Shape};
+
+    fn shape(ids: &[u32]) -> Shape {
+        let mut shape = Shape::default();
+        shape.sheet.section("Geometry", Some(0)).rows = ids.iter().map(|&id| Row { index: Some(id), ..Row::default() }).collect();
+        shape
+    }
+
+    fn numbers(shape: &Shape) -> Vec<u32> {
+        shape.sheet.sections[0].rows.iter().filter_map(|row| row.index).collect()
+    }
+
+    #[test]
+    fn rows_listed_out_of_id_order_are_numbered_by_place_and_instances_follow() {
+        let mut master = shape(&[6, 7, 5, 1]);
+        number_rows(&mut master);
+        assert!(numbers(&master).windows(2).all(|pair| pair[0] < pair[1]), "sorting by number keeps the listed order");
+        // an instance overrides the master's third row, by its id
+        let mut instance = shape(&[5]);
+        follow_row_numbers(&mut instance, &master);
+        assert_eq!(numbers(&instance), vec![numbers(&master)[2]]);
+        let mut plain = shape(&[1, 4, 9]);
+        number_rows(&mut plain);
+        assert_eq!(numbers(&plain), vec![1, 4, 9], "rising ids stay: instances address rows by them");
+    }
 }

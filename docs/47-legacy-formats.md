@@ -125,6 +125,9 @@ connector holds no formula of its own (it comes from the master). Only one of th
 connections the same); three more version 6 samples without a `.vsdx` copy give connections that were not compared with anything.
 The row and cell numbers are those of the published automation interface (`visSectionConnectionPts` = 7, `visCnnctX` = 0).
 
+A geometry row keeps its id through edits, so a list can name the ids in any order; a `.vsdx` row number is the row's place.
+Such rows are numbered by place, in instances too (compared 2026-12-08 with the `.vsdx` Visio saved from the same file).
+
 ## Measured on the samples (2026-11-26)
 
 240 files with an old extension under `examples/Documents/`: 233 converted and imported. The 7 others: five of file version 5 (two of
