@@ -570,3 +570,10 @@ records on the media record (`displayWidth`, the first shape's width).
 `HideText` hides a master-backed group's own label (cached value, even when the
 formula reads an action row); nested `Type="Shape"` children are left alone because
 Visio still shows the text their parent group carries.
+
+## An EMF whose bounds reach far outside its frame
+
+`PlayEnhMetaFile` maps the header's frame onto the display rectangle. Some metafiles store bounds that start at the origin,
+far outside the frame; showing those bounds shrank the picture into a corner. Bounds that reach more than a tenth of the frame
+outside it are ignored (pen overshoot of icon metafiles stays below that). A frame that does not look like a window onto the bounds
+(apart from them, or under a quarter of their size) is not trusted either: a damaged header can name any frame.

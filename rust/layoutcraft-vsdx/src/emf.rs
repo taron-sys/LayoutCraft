@@ -619,8 +619,17 @@ pub fn emf_to_svg_at(bytes: &[u8], display_width_px: Option<f64>) -> Option<EmfS
         bottom += 1.0;
         // The picture starts at the frame's corner, not at the corner of what it draws (a 15 px wide drawing that starts at pixel 1 keeps that pixel of margin).
         if frame.2 > frame.0 && frame.3 > frame.1 {
-            left = left.min(frame.0 / 100.0 * px_per_mm.0);
-            top = top.min(frame.1 / 100.0 * px_per_mm.1);
+            let (fl, ft) = (frame.0 / 100.0 * px_per_mm.0, frame.1 / 100.0 * px_per_mm.1);
+            let (fr, fb) = (frame.2 / 100.0 * px_per_mm.0, frame.3 / 100.0 * px_per_mm.1);
+            left = left.min(fl);
+            top = top.min(ft);
+            // GDI shows the frame. Bounds that reach well outside it (some writers count the origin) must not shrink the picture.
+            let (slack_x, slack_y) = ((fr - fl) / 10.0 + 2.0, (fb - ft) / 10.0 + 2.0);
+            // only a frame that is a plausible window onto them: overlapping and at least a quarter of their size (a damaged header can name any frame)
+            let plausible = fr - fl >= (right - left) / 4.0 && fb - ft >= (bottom - top) / 4.0 && fl < right && fr > left && ft < bottom && fb > top;
+            if plausible && (left < fl - slack_x || top < ft - slack_y || right > fr + slack_x || bottom > fb + slack_y) {
+                (left, top, right, bottom) = (fl, ft, fr, fb);
+            }
         }
     }
     let (vw, vh) = (right - left, bottom - top);
@@ -1870,6 +1879,18 @@ mod tests {
         let (mut stack, mut dc) = (vec![7, 8], 0);
         restore_dc(&mut stack, &mut dc, 5);
         assert_eq!((stack.as_slice(), dc), (&[7][..], 8), "a positive count pops one");
+    }
+
+    #[test]
+    fn bounds_far_outside_the_frame_do_not_shrink_the_picture() {
+        // the frame covers the lower right quarter; the bounds start at the origin, as some writers leave them
+        let mut data = header(100, 100);
+        for (index, value) in [500i32, 500, 1000, 1000].iter().enumerate() {
+            data[24 + index * 4..28 + index * 4].copy_from_slice(&value.to_le_bytes()); // frame, 0.01 mm
+        }
+        data.extend(polygon16(&[(60, 60), (90, 60), (90, 90)]));
+        let svg = emf_to_svg(&data).expect("svg");
+        assert!(svg.svg.contains("viewBox=\"50.00 50.00 50.00 50.00\""), "{}", svg.svg);
     }
 
     #[test]
