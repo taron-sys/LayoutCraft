@@ -3120,8 +3120,7 @@ fn convert_shape(
     // row). Nested `Type="Shape"` children inherit it too but still show text
     // carried by their parent group, so they are left alone. A top-level master-backed shape hides
     // its own label the same way (ENTITY Category: `HideText = GUARD(User.DBHideDiscriminator)`).
-    if (node.shape_type.as_deref() == Some("Group") || node.parent.is_none())
-        && node.master_id.is_some()
+    if (node.parent.is_none() || (node.shape_type.as_deref() == Some("Group") && node.master_id.is_some()))
         && cell_num(node, "HideText").is_some_and(|value| value != 0.0)
     {
         shape.label.clear();
