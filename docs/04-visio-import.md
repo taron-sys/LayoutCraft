@@ -483,6 +483,12 @@ controls with an explanation.
 path passes no rels. `.vsd` remains unsupported. OLE objects and ink are not
 imported.
 
+## EMF+ objects stored in pieces
+
+Every record of a continued EMF+ object starts with the total object size ([MS-EMFPLUS]; seen in the bytes of an Office-written
+picture: both pieces begin with it and the payloads add up to it). Only the first one was skipped, so a large embedded picture
+got four stray bytes and was not drawn.
+
 ## VDX differences
 
 `.vdx` is parsed from one XML document. The importer uses inline page shapes and

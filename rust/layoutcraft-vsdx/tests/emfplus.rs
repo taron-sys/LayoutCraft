@@ -280,7 +280,7 @@ fn bitmap_object_bytes(width: u32, height: u32) -> Vec<u8> {
     data
 }
 
-/// A large image object is stored in pieces (the continued-object flag): the first record states the total size, the others carry data only.
+/// A large image object is stored in pieces (the continued-object flag): every record states the total size first, though some writers state it only once.
 #[test]
 fn an_image_object_stored_in_several_records_is_put_together_and_drawn() {
     let whole = bitmap_object_bytes(8, 8);
@@ -295,4 +295,13 @@ fn an_image_object_stored_in_several_records_is_put_together_and_drawn() {
     ]);
     let svg = emf_to_svg_at(&outer, None).unwrap().svg;
     assert!(svg.contains("<image") && svg.contains("data:image/png;base64,"), "the image is missing: {svg}");
+
+    let mut repeated = (whole.len() as u32).to_le_bytes().to_vec();
+    repeated.extend(second);
+    let outer = picture(vec![
+        plus(0x4008, flags, &head),
+        plus(0x4008, flags, &repeated),
+        draw_image_points(1, [0.0, 0.0, 8.0, 8.0], [10.0, 10.0, 60.0, 10.0, 10.0, 60.0]),
+    ]);
+    assert_eq!(emf_to_svg_at(&outer, None).unwrap().svg, svg, "the repeated total size is not part of the image");
 }

@@ -671,10 +671,11 @@ fn play(conv: &mut Converter, st: &mut Plus, kind: u16, flags: u16, data: &[u8])
         0x4008 => {
             let object_type = ((flags >> 8) & 0x7f) as u8;
             let id = (flags & 0xff) as u8;
-            // A continued object (a large image) comes in pieces: the first holds the total size, the others only data.
+            // A continued object (a large image) comes in pieces, each starting with the total size ([MS-EMFPLUS]; some writers state it once).
             if flags & 0x8000 != 0 {
-                if let Some((_, buffer)) = st.pending.get_mut(&id) {
-                    buffer.extend_from_slice(data);
+                if let Some((total, buffer)) = st.pending.get_mut(&id) {
+                    let repeated = u32_at(data, 0).is_some_and(|value| value as usize == *total);
+                    buffer.extend_from_slice(if repeated { data.get(4..)? } else { data });
                 } else {
                     let total = u32_at(data, 0)? as usize;
                     if total > MAX_OBJECT {
