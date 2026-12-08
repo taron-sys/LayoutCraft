@@ -96,6 +96,11 @@ Special handling:
 - Imported `z` is assigned from source order; connectors and shapes share the
   page stack.
 
+## `HideText` on a page shape without a master
+
+A page shape's `HideText` hides its text whether or not it comes from a master (observed on rendered pages: a pasted rack
+picture whose own text is hidden shows no caption).
+
 ## Containers and lists
 
 Container/list shapes are identified from `User.msvSDContainer*` /
@@ -570,11 +575,6 @@ records on the media record (`displayWidth`, the first shape's width).
 `HideText` hides a master-backed group's own label (cached value, even when the
 formula reads an action row); nested `Type="Shape"` children are left alone because
 Visio still shows the text their parent group carries.
-
-## `HideText` on a page shape without a master
-
-A page shape's `HideText` hides its text whether or not it comes from a master (observed on rendered pages: a pasted rack
-picture whose own text is hidden shows no caption).
 
 ## A master of several shapes
 
