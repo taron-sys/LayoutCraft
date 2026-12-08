@@ -921,7 +921,64 @@ $('masters').addEventListener('click', (event) => {
 });
 $('stencilFilter').oninput = renderMasters;
 $('stencilAll').onchange = renderMasters;
-$('stencilSource').onchange = renderMasters;
+$('stencilSource').onchange = () => { showSaveStencil(); renderMasters(); };
+/** The shown stencil when it was made here (it takes shapes and can be downloaded). */
+const madeStencil = () => stencils.find((s) => s.made && String(s.index) === $('stencilSource').value);
+function showSaveStencil() { $('saveStencil').hidden = !madeStencil(); }
+/** One master for each SVG file in the shown stencil made here, else in a new one (always a new one when `fresh`). */
+async function addSvgsToStencil(files, fresh = false) {
+  try {
+    let entry = fresh ? null : madeStencil();
+    if (!entry) {
+      const taken = new Set(stencils.map((s) => s.name));
+      let name = 'New stencil';
+      for (let n = 2; taken.has(name); n++) name = `New stencil ${n}`;
+      addOpenedStencil(name, engine.newStencil(), false);
+      entry = stencils[stencils.length - 1];
+      entry.made = true;
+    }
+    const said = [];
+    let added = 0;
+    for (const file of files) {
+      try {
+        const out = engine.stencilAddSvg(entry.index, (file.name || 'Shape').replace(/\.svg$/i, ''), new Uint8Array(await file.arrayBuffer()));
+        entry.masters = out.masters;
+        added++;
+        said.push(...out.notes.map((n) => `${file.name}: ${n}`));
+      } catch (error) { said.push(`Could not add ${file.name}: ${error.message}`); }
+    }
+    if (added) stencilStore.put(entry.name, engine.stencilExport(entry.index), true).catch(() => {});
+    $('stencilSource').value = String(entry.index);
+    showSaveStencil();
+    renderMasters();
+    say([added ? `Added ${added} shape${added > 1 ? 's' : ''} to ${entry.name}. Download the stencil to keep it as a file.` : '', ...said].join(' ').trim());
+  } catch (error) { say(error.message); }
+}
+$('svgStencil').onclick = () => $('svgStencilFiles').click();
+$('svgStencilFiles').onchange = () => {
+  const files = [...$('svgStencilFiles').files];
+  $('svgStencilFiles').value = '';
+  if (files.length) addSvgsToStencil(files, true);
+};
+$('saveStencil').onclick = () => {
+  const entry = madeStencil();
+  if (!entry) return;
+  const link = document.createElement('a');
+  link.href = URL.createObjectURL(new Blob([engine.stencilExport(entry.index)], { type: 'application/vnd.ms-visio.stencil' }));
+  link.download = `${entry.name}.vssx`;
+  link.click();
+  setTimeout(() => URL.revokeObjectURL(link.href), 10000);
+};
+// SVG files dropped on the Shapes panel become shapes of a stencil
+$('masters').parentElement.addEventListener('dragover', (event) => {
+  if ([...(event.dataTransfer?.items || [])].some((item) => item.type === 'image/svg+xml')) { event.preventDefault(); event.dataTransfer.dropEffect = 'copy'; }
+});
+$('masters').parentElement.addEventListener('drop', (event) => {
+  const files = [...(event.dataTransfer?.files || [])].filter((f) => f.type === 'image/svg+xml');
+  if (!files.length) return;
+  event.preventDefault();
+  addSvgsToStencil(files);
+});
 $('addStencil').onclick = () => $('stencilFile').click();
 /** Register the built-in "Basic shapes" stencil as a source (once); `select` makes it the shown source. */
 function useBuiltinStencil(select) {
@@ -958,7 +1015,7 @@ const stencilStore = {
       tx.onerror = () => reject(tx.error);
     });
   },
-  put(name, bytes) { return this.run('readwrite', (st) => st.put({ name, bytes })); },
+  put(name, bytes, made = false) { return this.run('readwrite', (st) => st.put({ name, bytes, made })); },
   remove(name) { return this.run('readwrite', (st) => st.delete(name)); },
   all() { return this.run('readonly', (st) => st.getAll()); },
 };
@@ -970,7 +1027,7 @@ function addOpenedStencil(name, opened, select) {
 (async () => {
   try {
     for (const saved of await stencilStore.all()) {
-      try { addOpenedStencil(saved.name, engine.openStencil(saved.bytes), false); } catch { await stencilStore.remove(saved.name); }
+      try { addOpenedStencil(saved.name, engine.openStencil(saved.bytes), false); stencils[stencils.length - 1].made = !!saved.made; } catch { await stencilStore.remove(saved.name); }
     }
   } catch { /* no IndexedDB: nothing remembered */ }
 })();
@@ -996,6 +1053,7 @@ $('closeStencil').onclick = () => {
   [...$('stencilSource').options].find((o) => o.value === index)?.remove();
   stencilStore.remove(entry.name).catch(() => {});
   $('stencilSource').value = 'doc';
+  showSaveStencil();
   renderMasters();
   say(`Closed ${entry.name}.`);
 };
@@ -2019,25 +2077,29 @@ function askSvg(files, bytes, choice, known) {
     $('svgPreview').alt = `Preview of ${name}`;
     $('svgAsShapes').disabled = !choice.lost;
     const shapes = known === 'shapes' && !!choice.lost;
+    // several files are most likely a set of symbols
+    const keep = known === 'stencil' || (!known && files.length > 1);
     $('svgAsShapes').checked = shapes;
-    $('svgAsPicture').checked = !shapes;
+    $('svgAsStencil').checked = keep;
+    $('svgAsPicture').checked = !shapes && !keep;
+    $('svgStencilLabel').textContent = `Add to ${madeStencil()?.name || 'a new stencil'} (one shape for each file)`;
     $('svgRemember').checked = !!known;
     const notes = () => {
-      const lost = $('svgAsShapes').checked ? choice.lost : choice.lost ? [] : [choice.why];
+      const lost = $('svgAsPicture').checked ? [] : choice.lost || [choice.why];
       $('svgNotes').textContent = [...choice.notes, ...lost].map((n) => `Note: ${n}`).join(' ');
     };
-    $('svgAsShapes').onchange = $('svgAsPicture').onchange = notes;
+    $('svgAsShapes').onchange = $('svgAsPicture').onchange = $('svgAsStencil').onchange = notes;
     notes();
     let answer = null;
     $('svgInsert').onclick = () => {
-      answer = $('svgAsShapes').checked ? 'shapes' : 'picture';
+      answer = $('svgAsShapes').checked ? 'shapes' : $('svgAsStencil').checked ? 'stencil' : 'picture';
       if ($('svgRemember').checked) localStorage.setItem(SVG_ANSWER, answer); else localStorage.removeItem(SVG_ANSWER);
       $('svgDialog').close();
     };
     $('svgCancel').onclick = () => $('svgDialog').close();
     $('svgDialog').onclose = () => { URL.revokeObjectURL(url); resolve(answer); };
     $('svgDialog').showModal();
-    $(shapes ? 'svgAsShapes' : 'svgAsPicture').focus();
+    $(shapes ? 'svgAsShapes' : keep ? 'svgAsStencil' : 'svgAsPicture').focus();
   });
 }
 /** Insert picture files at `at`, several a little apart; SVG files after the question (asked even with a remembered answer when `ask`). */
@@ -2055,8 +2117,13 @@ async function insertPictureFiles(files, at = null, ask = false) {
       const bytes = new Uint8Array(await svgs[0].arrayBuffer());
       const choice = engine.svgChoice(bytes);
       const known = localStorage.getItem(SVG_ANSWER);
-      answer = !ask && known && (known === 'picture' || choice.lost) ? known : await askSvg(svgs, bytes, choice, known);
+      answer = !ask && known && (known !== 'shapes' || choice.lost) ? known : await askSvg(svgs, bytes, choice, known);
       if (!answer) return;
+    }
+    if (answer === 'stencil') {
+      await addSvgsToStencil(svgs);
+      files = files.filter((f) => !svgs.includes(f));
+      answer = 'picture';
     }
     for (const [n, file] of files.entries()) {
       await insertPictureFile(file, at ? [at[0] + n * 0.3, at[1] - n * 0.3] : null, answer === 'shapes' && file.type === 'image/svg+xml');

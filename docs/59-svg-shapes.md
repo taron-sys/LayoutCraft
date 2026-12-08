@@ -25,6 +25,13 @@ resolved styles and transforms.
 
 The members' position and size are formulas of the group's size, so the group resizes as one.
 
+## Stencils (stage 4)
+
+"New stencil from SVG files" and SVG files dropped on the Shapes panel make one master for each file, named after it; the import
+question offers the same and chooses it for several files. A master is the converted shapes, or the picture when the file cannot
+become shapes (`Engine::stencil_add_svg`; MCP `save_to_stencil` with `svg`). The stencil is then saved as `.vssx` (see
+`57-stencil-writing.md`). In Visio the saved masters open and drop as the files look; a picture master shows its PNG.
+
 ## draw.io and Excalidraw
 
 Both exports turned a freely drawn outline into lines, which lost its fill. Now:
