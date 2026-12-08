@@ -185,7 +185,7 @@
  <span id="msg" role="status" aria-live="polite"></span>
 </header>
 <main><aside id="stencil"><b>Shapes</b>
- <p id="stencilBar"><select id="stencilSource" aria-label="Shape source"><option value="doc">This drawing</option><option value="fav">Favourites</option></select> <button id="addStencil" title="Open a .vssx / .vstx (or old .vss / .vsx) stencil file">Add stencil...</button> <button id="closeStencil" title="Close the shown stencil file (it is also forgotten after a reload)">Close stencil</button><input type="file" id="stencilFile" accept=".vssx,.vstx,.vsdx,.vsd,.vss,.vst,.vdx,.vsx,.vtx" hidden></p>
+ <p id="stencilBar"><select id="stencilSource" aria-label="Shape source"><option value="doc">This drawing</option><option value="fav">Favourites</option></select> <button id="addStencil" title="Open a .vssx / .vstx (or old .vss / .vsx) stencil file">Add stencil...</button> <button id="closeStencil" title="Close the shown stencil file (it is also forgotten after a reload)">Close stencil</button> <button id="svgStencil" title="Make a stencil with one shape for each SVG file chosen">New stencil from SVG files...</button> <button id="saveStencil" title="Download the shown stencil as a .vssx file" hidden>Download stencil</button><input type="file" id="svgStencilFiles" accept=".svg,image/svg+xml" multiple hidden aria-label="Choose SVG files"><input type="file" id="stencilFile" accept=".vssx,.vstx,.vsdx,.vsd,.vss,.vst,.vdx,.vsx,.vtx" hidden></p>
  <input id="stencilFilter" placeholder="Search shapes" aria-label="Search shapes"> <label title="Search the drawing and every opened stencil, not only the shown source"><input type="checkbox" id="stencilAll" checked> in all stencils</label>
  <ul id="masters"></ul><p id="stencilHint"></p></aside>
 <div id="stage" tabindex="0" role="group" aria-label="Drawing page. Tab and Shift+Tab select the next or previous shape; arrow keys move it; Tab on a selected shape reaches its handles, where arrow keys resize or rotate.">Open a Visio file. Click a shape to select it; drag a grouped shape to move it.</div>
@@ -318,6 +318,7 @@
  <img id="svgPreview" style="max-width:320px;max-height:220px;display:block" alt="">
  <label><input type="radio" name="svgAs" id="svgAsPicture" value="picture"> Picture (looks exactly as the file)</label>
  <label><input type="radio" name="svgAs" id="svgAsShapes" value="shapes"> Editable shapes (colours and outlines can be changed)</label>
+ <label><input type="radio" name="svgAs" id="svgAsStencil" value="stencil"> <span id="svgStencilLabel">Add to a stencil</span></label>
  <div id="svgNotes" role="status"></div>
  <label><input type="checkbox" id="svgRemember"> Remember my choice for dropped files</label>
  <menu><button id="svgCancel">Cancel</button><button id="svgInsert">Insert</button></menu>

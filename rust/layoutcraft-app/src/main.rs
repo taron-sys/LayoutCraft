@@ -4756,6 +4756,16 @@ label"), 0.0, 0.0, 0.0, 0.0, 0).unwrap();
         driver.frames(3);
         // each file is a group of two shapes
         assert!(driver.app.svg_asking.is_none() && shapes(&driver) == before + 4, "{}: {}", shapes(&driver), driver.app.status);
+        // asked again about several files, the stencil is chosen from the start: one shape for each file, named after it
+        driver.app.bring_svg(&ctx, &files, true);
+        driver.frames(3);
+        let insert = driver.texts("Insert").into_iter().max_by(|a, b| a.min.y.total_cmp(&b.min.y)).unwrap();
+        driver.click(insert.center(), Modifiers::NONE);
+        driver.frames(3);
+        let made = driver.app.stencils.last().expect("a new stencil");
+        let names: Vec<&str> = made.masters.iter().map(|(_, name)| name.as_str()).collect();
+        assert!(names == ["one", "two"] && shapes(&driver) == before + 4, "{names:?}: {}", driver.app.status);
+        assert!(driver.app.stencil_ui.dirty.contains(&made.index));
         let _ = std::fs::remove_dir_all(folder);
     }
 
@@ -5606,7 +5616,7 @@ mod file_dialog {
     use std::os::windows::ffi::OsStringExt;
     use std::path::PathBuf;
     use windows_sys::Win32::UI::Controls::Dialogs::{
-        GetOpenFileNameW, GetSaveFileNameW, OFN_EXPLORER, OFN_FILEMUSTEXIST, OFN_OVERWRITEPROMPT,
+        GetOpenFileNameW, GetSaveFileNameW, OFN_ALLOWMULTISELECT, OFN_EXPLORER, OFN_FILEMUSTEXIST, OFN_OVERWRITEPROMPT,
         OFN_PATHMUSTEXIST, OPENFILENAMEW,
     };
 
@@ -5688,6 +5698,26 @@ mod file_dialog {
         }
         let end = buffer.iter().position(|code| *code == 0)?;
         Some(PathBuf::from(OsString::from_wide(&buffer[..end])))
+    }
+
+    pub fn open_svg_files() -> Vec<PathBuf> {
+        let filter: Vec<u16> = "SVG files (*.svg)\0*.svg\0\0".encode_utf16().collect();
+        let title = wide("New stencil from SVG files");
+        let mut buffer = vec![0u16; 65536];
+        let mut dialog: OPENFILENAMEW = unsafe { std::mem::zeroed() };
+        dialog.lStructSize = std::mem::size_of::<OPENFILENAMEW>() as u32;
+        dialog.lpstrFilter = filter.as_ptr();
+        dialog.lpstrFile = buffer.as_mut_ptr();
+        dialog.nMaxFile = buffer.len() as u32;
+        dialog.lpstrTitle = title.as_ptr();
+        dialog.Flags = OFN_EXPLORER | OFN_PATHMUSTEXIST | OFN_FILEMUSTEXIST | OFN_ALLOWMULTISELECT;
+        if unsafe { GetOpenFileNameW(&mut dialog) } == 0 {
+            return Vec::new();
+        }
+        let mut names = buffer.split(|code| *code == 0).take_while(|part| !part.is_empty()).map(|part| PathBuf::from(OsString::from_wide(part)));
+        let Some(first) = names.next() else { return Vec::new() };
+        let rest: Vec<PathBuf> = names.map(|name| first.join(name)).collect();
+        if rest.is_empty() { vec![first] } else { rest }
     }
 
     fn run_ext(save: bool, title: &str, default_name: Option<&str>, label: &str, ext: &str) -> Option<PathBuf> {
@@ -5794,6 +5824,9 @@ mod file_dialog {
             .add_filter("Visio files", &["vsdx", "vssx", "vstx", "vsdm", "vssm", "vstm", "vsd", "vss", "vst", "vdx", "vsx", "vtx"])
             .add_filter("All files", &["*"])
             .pick_file()
+    }
+    pub fn open_svg_files() -> Vec<PathBuf> {
+        FileDialog::new().set_title("New stencil from SVG files").add_filter("SVG files", &["svg"]).pick_files().unwrap_or_default()
     }
     pub fn open_picture() -> Option<PathBuf> {
         FileDialog::new().set_title("Insert picture").add_filter("Pictures", &["png", "jpg", "jpeg", "gif", "bmp", "svg"]).pick_file()
@@ -9586,6 +9619,20 @@ impl LayoutCraftApp {
         (at.x as f64 / self.ppi(), self.page_height_in - at.y as f64 / self.ppi())
     }
 
+    /// SVG files as shapes of a stencil: the shown one, or a `new` one.
+    fn add_svg_files_to_stencil(&mut self, paths: &[std::path::PathBuf], new: bool) {
+        let mut files = Vec::new();
+        for path in paths {
+            match fs::read(path) {
+                Ok(bytes) => files.push((path.clone(), bytes)),
+                Err(error) => self.status = format!("Could not read {}: {error}", path.display()),
+            }
+        }
+        if !files.is_empty() {
+            self.add_svgs_to_stencil(&files, new);
+        }
+    }
+
     /// SVG files that were dropped or chosen. With no drawing open there is a new one to put them on.
     fn bring_svg(&mut self, ctx: &egui::Context, paths: &[PathBuf], ask: bool) {
         if self.engine.document().is_none() {
@@ -11217,7 +11264,10 @@ impl eframe::App for LayoutCraftApp {
         let all_dropped: Vec<PathBuf> = ctx.input(|input| input.raw.dropped_files.iter().map(|file| file.path().to_path_buf()).collect());
         // SVG files, however many, go onto the page
         let svgs: Vec<PathBuf> = all_dropped.iter().filter(|path| svgimport::is_svg_name(path)).cloned().collect();
-        if !svgs.is_empty() {
+        let on_pane = ctx.pointer_latest_pos().zip(self.stencil_ui.pane).is_some_and(|(at, pane)| pane.contains(at));
+        if !svgs.is_empty() && on_pane {
+            self.add_svg_files_to_stencil(&svgs, false);
+        } else if !svgs.is_empty() {
             self.bring_svg(&ctx, &svgs, false);
         }
         let dropped = all_dropped.into_iter().next().filter(|_| svgs.is_empty());
@@ -11699,6 +11749,7 @@ impl eframe::App for LayoutCraftApp {
             let mut my_shape: Option<PathBuf> = None;
             let mut builtin = false;
             let mut new_stencil = false;
+            let mut new_from_svg = false;
             let mut close = None;
             let mut replace: Option<(usize, String, String)> = None;
             let can_replace = self.selected.is_some();
@@ -11721,6 +11772,10 @@ impl eframe::App for LayoutCraftApp {
                     }
                     if ui.button("New stencil").clicked() {
                         new_stencil = true;
+                        ui.close();
+                    }
+                    if ui.button("New stencil from SVG files\u{2026}").clicked() {
+                        new_from_svg = true;
                         ui.close();
                     }
                     if ui.button("Add the basic shapes").clicked() {
@@ -11884,6 +11939,10 @@ impl eframe::App for LayoutCraftApp {
             }
             if new_stencil {
                 self.new_stencil();
+            }
+            if new_from_svg {
+                let chosen = file_dialog::open_svg_files();
+                self.add_svg_files_to_stencil(&chosen, true);
             }
             if open_stencil {
                 self.open_stencil_dialog();

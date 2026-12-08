@@ -560,14 +560,23 @@ impl Server {
                 Ok(pretty(&answer))
             }
             "save_to_stencil" => {
-                let p = self.page(a)?;
+                // an SVG file instead of shapes of the drawing: no drawing is needed
+                let svg = match a.get("svg").filter(|v| !v.is_null()) {
+                    Some(shown) => {
+                        let file = self.inside(Some(shown))?;
+                        let stem = file.file_stem().map(|s| s.to_string_lossy().into_owned()).unwrap_or_default();
+                        Some((std::fs::read(&file).map_err(|e| e.to_string())?, stem))
+                    }
+                    None => None,
+                };
+                let p = if svg.is_some() { 0 } else { self.page(a)? };
                 let full = self.inside(a.get("path"))?;
                 let ending = full.extension().and_then(|e| e.to_str()).map(str::to_ascii_lowercase).unwrap_or_default();
                 if ending != "vssx" && ending != "vssm" {
                     return Err("the file name must end in .vssx".into());
                 }
                 let ids: Vec<String> = a.get("ids").and_then(Value::as_array).map(|list| list.iter().map(id_text).collect()).unwrap_or_default();
-                let name = a.get("name").and_then(Value::as_str).unwrap_or("Master");
+                let name = a.get("name").and_then(Value::as_str).filter(|n| !n.is_empty()).map(str::to_string).or_else(|| svg.as_ref().map(|s| s.1.clone())).unwrap_or_else(|| "Master".to_string());
                 let opened = if full.exists() {
                     let bytes = std::fs::read(&full).map_err(|e| e.to_string())?;
                     // an old binary or XML stencil is converted when read; it is never written over
@@ -580,7 +589,11 @@ impl Server {
                 };
                 let opened: Value = serde_json::from_str(&opened).map_err(|e| e.to_string())?;
                 let index = opened["index"].as_u64().ok_or("no such stencil")? as usize;
-                let added = self.engine.stencil_add_master(index, p, &ids, name).and_then(|added| Ok((added, self.engine.stencil_export(index)?)));
+                let added = match &svg {
+                    Some((bytes, _)) => self.engine.stencil_add_svg(index, bytes, &name),
+                    None => self.engine.stencil_add_master(index, p, &ids, &name),
+                };
+                let added = added.and_then(|added| Ok((added, self.engine.stencil_export(index)?)));
                 self.engine.stencil_close(index);
                 let (added, bytes) = added?;
                 if let Some(dir) = full.parent() {
@@ -588,7 +601,11 @@ impl Server {
                 }
                 craft_atomic::atomic_write(&full, &bytes).map_err(|e| e.to_string())?;
                 let added: Value = serde_json::from_str(&added).map_err(|e| e.to_string())?;
-                Ok(pretty(&json!({ "saved": a["path"], "master": added["id"], "name": added["name"], "masters": added["masters"].as_array().map_or(0, Vec::len) })))
+                let mut answer = json!({ "saved": a["path"], "master": added["id"], "name": added["name"], "masters": added["masters"].as_array().map_or(0, Vec::len) });
+                if added["notes"].as_array().is_some_and(|notes| !notes.is_empty()) {
+                    answer["notes"] = added["notes"].clone();
+                }
+                Ok(pretty(&answer))
             }
             "drop_master" => {
                 let p = self.page(a)?;

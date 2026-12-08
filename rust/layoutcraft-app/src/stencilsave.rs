@@ -82,21 +82,53 @@ impl LayoutCraftApp {
         match added {
             Ok(added) => {
                 let name = added["name"].as_str().unwrap_or("").to_string();
-                let masters = added["masters"].as_array().map_or_else(Vec::new, |list| list.iter().map(|m| (m["id"].as_str().map_or_else(|| m["id"].to_string(), str::to_string), m["name"].as_str().unwrap_or("").to_string())).collect());
-                let mut stencil = String::new();
-                if let Some(entry) = self.stencils.iter_mut().find(|s| s.index == index) {
-                    entry.masters = masters;
-                    stencil = entry.name.clone();
-                }
-                self.stencil_textures.retain(|(other, _), _| *other != index);
-                self.stencil_ui.dirty.insert(index);
-                self.open_stencil_shown = Some(index);
-                self.shapes_open = true;
-                self.shapes_minimised = false;
+                let stencil = self.stencil_changed(index, &added);
                 self.status = format!("Added \"{name}\" to {stencil}. Save the stencil to keep it.");
             }
             Err(error) => self.status = format!("Could not add to the stencil: {error}"),
         }
+    }
+
+    /// One master for each SVG file, named after it, in the shown stencil when it takes shapes and else in a new one. `new`:
+    /// always in a new one.
+    pub(crate) fn add_svgs_to_stencil(&mut self, files: &[(PathBuf, Vec<u8>)], new: bool) {
+        let Some(index) = self.writable_shown_stencil().filter(|_| !new).or_else(|| self.new_stencil()) else { return };
+        let (mut added, mut stencil, mut said) = (0usize, String::new(), Vec::new());
+        for (path, bytes) in files {
+            let file = path.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
+            let name = path.file_stem().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
+            let made = self.engine.stencil_add_svg(index, bytes, &name).and_then(|json| serde_json::from_str::<serde_json::Value>(&json).map_err(|e| e.to_string()));
+            match made {
+                Ok(made) => {
+                    added += 1;
+                    stencil = self.stencil_changed(index, &made);
+                    said.extend(made["notes"].as_array().into_iter().flatten().filter_map(|note| note.as_str()).map(|note| format!("{file}: {note}")));
+                }
+                Err(error) => said.push(format!("Could not add {file}: {error}")),
+            }
+        }
+        let head = match added {
+            0 => String::new(),
+            1 => format!("Added 1 shape to {stencil}. Save the stencil to keep it."),
+            n => format!("Added {n} shapes to {stencil}. Save the stencil to keep it."),
+        };
+        self.status = std::iter::once(head).chain(said).filter(|line| !line.is_empty()).collect::<Vec<_>>().join(" ");
+    }
+
+    /// Stencil `index` took a master (`added`, the engine's answer): list it, mark it unsaved and show it. Its name is returned.
+    fn stencil_changed(&mut self, index: usize, added: &serde_json::Value) -> String {
+        let masters = added["masters"].as_array().map_or_else(Vec::new, |list| list.iter().map(|m| (m["id"].as_str().map_or_else(|| m["id"].to_string(), str::to_string), m["name"].as_str().unwrap_or("").to_string())).collect());
+        let mut stencil = String::new();
+        if let Some(entry) = self.stencils.iter_mut().find(|s| s.index == index) {
+            entry.masters = masters;
+            stencil = entry.name.clone();
+        }
+        self.stencil_textures.retain(|(other, _), _| *other != index);
+        self.stencil_ui.dirty.insert(index);
+        self.open_stencil_shown = Some(index);
+        self.shapes_open = true;
+        self.shapes_minimised = false;
+        stencil
     }
 
     /// Write stencil `index` to its file, or ask for one (`ask`, a stencil without a file, or one read from another format).

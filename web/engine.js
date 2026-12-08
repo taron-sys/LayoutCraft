@@ -86,6 +86,21 @@ export async function loadEngine(source) {
       return text(status);
     },
     closeStencil: (index) => x.vl_stencil_close(index) === 0,
+    /** A new, empty stencil to add shapes to; the same answer as openStencil. */
+    newStencil: () => JSON.parse(text(x.vl_stencil_new())),
+    /** An SVG file as a master called `name` of stencil `index`: {id, name, masters, notes}. */
+    stencilAddSvg(index, name, bytes) {
+      const head = encoder.encode(`${String(name).replace(/\s+/g, ' ')}\n`);
+      const both = new Uint8Array(head.length + bytes.length);
+      both.set(head);
+      both.set(bytes, head.length);
+      return JSON.parse(withBytes(both, (ptr, len) => x.vl_stencil_add_svg(index, ptr, len)));
+    },
+    /** The .vssx file of a stencil that takes shapes. */
+    stencilExport(index) {
+      check(x.vl_stencil_export(index));
+      return new Uint8Array(x.memory.buffer, x.vl_out_ptr(), x.vl_out_len()).slice();
+    },
     /** SVG text of one master of an open stencil, drawn on its own (a thumbnail). */
     stencilThumb(index, masterId) {
       const bytes = encoder.encode(String(masterId));
@@ -253,22 +268,9 @@ export async function loadEngine(source) {
      */
     drawShape: (page, kind, x0, y0, x1, y1) => text(x.vl_draw(page, kind, x0, y0, x1, y1)),
     /** An SVG file's bytes as editable shapes in the box (x0, y0)-(x1, y1); returns the group's id. One undo step. */
-    insertSvgShapes(page, bytes, x0, y0, x1, y1) {
-      const data = new Uint8Array(bytes);
-      const ptr = x.vl_alloc(data.length);
-      new Uint8Array(x.memory.buffer, ptr, data.length).set(data);
-      const status = x.vl_insert_svg_shapes(page, ptr, data.length, x0, y0, x1, y1);
-      x.vl_dealloc(ptr, data.length);
-      return text(status);
-    },
+    insertSvgShapes: (page, bytes, x0, y0, x1, y1) => withBytes(bytes, (ptr, len) => x.vl_insert_svg_shapes(page, ptr, len, x0, y0, x1, y1)),
     /** What an SVG file's bytes can become: {notes, lost (null: no editable shapes), why}. */
-    svgChoice(bytes) {
-      const ptr = x.vl_alloc(bytes.length);
-      new Uint8Array(x.memory.buffer, ptr, bytes.length).set(bytes);
-      const status = x.vl_svg_choice(ptr, bytes.length);
-      x.vl_dealloc(ptr, bytes.length);
-      return JSON.parse(text(status));
-    },
+    svgChoice: (bytes) => JSON.parse(withBytes(bytes, (ptr, len) => x.vl_svg_choice(ptr, len))),
     /** What the draw.io (excalidraw false) or Excalidraw export turns into pictures; '' when nothing does. */
     exportNotice: (excalidraw, page) => text(x.vl_export_notice(excalidraw ? 1 : 0, page)),
     /** What was left out of the last SVG picture inserted; '' when it came in whole. */

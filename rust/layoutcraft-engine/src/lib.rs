@@ -1562,6 +1562,41 @@ impl Engine {
         Ok(serde_json::json!({ "id": id, "name": name, "masters": masters }).to_string())
     }
 
+    /// Add an SVG file to stencil `index` as a master called `name`: native shapes, or the picture when the file cannot become
+    /// shapes. JSON `{id, name, masters, notes}`; `notes` says what was left out.
+    pub fn stencil_add_svg(&mut self, index: usize, data: &[u8], name: &str) -> Result<String, String> {
+        if !layoutcraft_render::svgfile::is_svg(data) {
+            return Err("the file is not an SVG picture".to_string());
+        }
+        self.writable_stencil(index)?;
+        let picture = layoutcraft_render::svgfile::load(data)?;
+        // the master is first drawn on a page of its own: the file's size at 96 pixels to the inch, from 0.1 to 8 in
+        let (w, h) = (f64::from(picture.width) / 96.0, f64::from(picture.height) / 96.0);
+        let scale = (8.0 / w.max(h)).min(1.0);
+        let (w, h) = ((w * scale).max(0.1), (h * scale).max(0.1));
+        let options = layoutcraft_vsdx::BlankOptions { width_in: 11.0, height_in: 11.0, metric: false, name: "Page-1".to_string() };
+        let blank = Package::from_bytes(&layoutcraft_vsdx::write_blank_document(&options).map_err(|e| e.to_string())?).map_err(|e| e.to_string())?;
+        let mut notes = picture.notes.clone();
+        let drawn = match layoutcraft_render::svgart::art(&picture.svg) {
+            Ok(art) => {
+                notes.extend(art.notes.clone());
+                layoutcraft_vsdx::artwrite::insert_art(&blank, 0, &art, 1.0, 1.0, 1.0 + w, 1.0 + h)
+            }
+            Err(why) => {
+                notes.push(format!("Added as a picture: {why}."));
+                layoutcraft_vsdx::draw::insert_svg_picture(&blank, 0, &picture.png, &picture.svg, 1.0, 1.0, 1.0 + w, 1.0 + h)
+            }
+        };
+        let (bytes, shape) = drawn.map_err(|e| e.to_string())?;
+        let drawing = Package::from_bytes(&bytes).map_err(|e| e.to_string())?;
+        let stencil = self.writable_stencil(index)?;
+        let (bytes, id, name) = layoutcraft_vsdx::stencil_write::add_master_from_shapes(stencil, &drawing, 0, &[shape], name).map_err(|e| e.to_string())?;
+        let package = Package::from_bytes(&bytes).map_err(|e| e.to_string())?;
+        let masters = layoutcraft_vsdx::stencil::master_list(&package).map_err(|e| e.to_string())?;
+        self.stencils[index] = Some(package);
+        Ok(serde_json::json!({ "id": id, "name": name, "masters": masters, "notes": notes }).to_string())
+    }
+
     /// Whether shapes can be added to stencil `index` and it can be saved.
     pub fn stencil_writable(&self, index: usize) -> bool {
         self.writable_stencil(index).is_ok()

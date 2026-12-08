@@ -71,3 +71,29 @@ fn what_shapes_cannot_do_is_reported_and_an_empty_file_is_refused() {
     assert!(engine.take_picture_notice().is_some_and(|n| n.contains("filters")));
     assert!(engine.insert_svg_shapes(0, b"not svg", 1.0, 1.0, 2.0, 2.0).is_err());
 }
+
+#[test]
+fn svg_files_become_masters_of_a_stencil_that_can_be_saved_and_dropped() {
+    let mut engine = blank();
+    let made: serde_json::Value = serde_json::from_str(&engine.stencil_new().unwrap()).unwrap();
+    let stencil = made["index"].as_u64().unwrap() as usize;
+    let shapes: serde_json::Value = serde_json::from_str(&engine.stencil_add_svg(stencil, SVG.as_bytes(), "Badge").unwrap()).unwrap();
+    // a file that holds only a picture cannot become shapes: its master is the picture
+    let dot = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8DwHwAFBQIAX8jx0gAAAABJRU5ErkJggg==";
+    let only_picture = format!("<svg xmlns='http://www.w3.org/2000/svg' width='96' height='96'><image href='data:image/png;base64,{dot}' width='96' height='96'/></svg>");
+    let picture: serde_json::Value = serde_json::from_str(&engine.stencil_add_svg(stencil, only_picture.as_bytes(), "Badge").unwrap()).unwrap();
+    assert_ne!(shapes["name"], picture["name"], "a second master of a name is told apart");
+    assert!(picture["notes"].to_string().contains("picture"), "{picture}");
+
+    let saved = engine.stencil_export(stencil).unwrap();
+    let again: serde_json::Value = serde_json::from_str(&engine.stencil_open(saved).unwrap()).unwrap();
+    assert_eq!(again["masters"].as_array().unwrap().len(), 2, "{again}");
+    let reopened = again["index"].as_u64().unwrap() as usize;
+    engine.stencil_drop(0, reopened, shapes["id"].as_str().unwrap(), 3.0, 4.0).unwrap();
+    engine.stencil_drop(0, reopened, picture["id"].as_str().unwrap(), 7.0, 4.0).unwrap();
+    let page = engine.svg(0, false).unwrap().unwrap();
+    assert!(page.contains("#2f6fb5") && page.contains("#ffcc00"), "the dropped shapes keep their colours");
+    assert!(page.contains("data:image/svg+xml"), "the dropped picture is still the SVG");
+    let report = layoutcraft_vsdx::validate::validate_bytes(engine.export().unwrap());
+    assert!(!report.has_errors(), "{report:#?}");
+}

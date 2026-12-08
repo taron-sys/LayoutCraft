@@ -1,5 +1,5 @@
-//! Bringing SVG files into a drawing: the question whether they become pictures or editable shapes, with a preview and what would
-//! be lost. Dropping a file uses a remembered answer; Insert > Picture always asks, so the answer can be changed there.
+//! Bringing SVG files in: the question whether they become pictures, editable shapes or shapes of a stencil, with a preview and
+//! what would be lost. Dropping a file uses a remembered answer; Insert > Picture always asks, so the answer can be changed there.
 use super::{settings, LayoutCraftApp};
 use eframe::egui;
 use layoutcraft_engine::SvgChoice;
@@ -13,37 +13,43 @@ fn store() -> Option<PathBuf> {
     settings::file("svg-import.txt")
 }
 
+/// What the files become.
+#[derive(Clone, Copy, PartialEq, Debug)]
+pub(super) enum Answer {
+    Picture,
+    Shapes,
+    Stencil,
+}
+
+const ANSWERS: [(&str, Answer); 3] = [("picture", Answer::Picture), ("shapes", Answer::Shapes), ("stencil", Answer::Stencil)];
+
 /// The files waiting for an answer.
 pub(super) struct Asking {
     files: Vec<(PathBuf, Vec<u8>)>,
     /// What the first file would become.
     choice: SvgChoice,
     preview: Option<egui::TextureHandle>,
-    shapes: bool,
+    answer: Answer,
     remember: bool,
     /// Where the first one goes, in page inches.
     at: (f64, f64),
     focused: bool,
 }
 
-fn remembered() -> Option<bool> {
+fn remembered() -> Option<Answer> {
     let text = std::fs::read_to_string(store()?).ok()?;
-    match text.trim() {
-        "shapes" => Some(true),
-        "picture" => Some(false),
-        _ => None,
-    }
+    ANSWERS.iter().find(|(word, _)| *word == text.trim()).map(|(_, answer)| *answer)
 }
 
 /// Keep the answer, or forget it (`None`).
-fn remember(shapes: Option<bool>) {
+fn remember(answer: Option<Answer>) {
     let Some(path) = store() else { return };
-    let _ = match shapes {
-        Some(shapes) => {
+    let _ = match ANSWERS.iter().find(|(_, one)| Some(*one) == answer) {
+        Some((word, _)) => {
             if let Some(folder) = path.parent() {
                 let _ = std::fs::create_dir_all(folder);
             }
-            craft_atomic::atomic_write(&path, if shapes { b"shapes" } else { b"picture" }).map_err(|e| e.to_string())
+            craft_atomic::atomic_write(&path, word.as_bytes()).map_err(|e| e.to_string())
         }
         None => std::fs::remove_file(path).map_err(|e| e.to_string()),
     };
@@ -72,8 +78,8 @@ impl LayoutCraftApp {
             }
         };
         let known = remembered();
-        if let Some(shapes) = known.filter(|shapes| !ask && (!*shapes || choice.shapes.is_ok())) {
-            self.place_svg(ctx, &files, at, shapes);
+        if let Some(answer) = known.filter(|answer| !ask && (*answer != Answer::Shapes || choice.shapes.is_ok())) {
+            self.bring_in(ctx, &files, at, answer);
             self.status.push_str(" Insert > Picture asks again.");
             return;
         }
@@ -82,8 +88,22 @@ impl LayoutCraftApp {
             let size = [image.width() as usize, image.height() as usize];
             ctx.load_texture("svg-preview", egui::ColorImage::from_rgba_unmultiplied(size, &image), egui::TextureOptions::LINEAR)
         });
-        let shapes = known.unwrap_or(false) && choice.shapes.is_ok();
-        self.svg_asking = Some(Asking { files, choice, preview, shapes, remember: known.is_some(), at, focused: false });
+        // several files are most likely a set of symbols
+        let answer = match known {
+            Some(Answer::Shapes) if choice.shapes.is_err() => Answer::Picture,
+            Some(answer) => answer,
+            None if files.len() > 1 => Answer::Stencil,
+            None => Answer::Picture,
+        };
+        self.svg_asking = Some(Asking { files, choice, preview, answer, remember: known.is_some(), at, focused: false });
+    }
+
+    fn bring_in(&mut self, ctx: &egui::Context, files: &[(PathBuf, Vec<u8>)], at: (f64, f64), answer: Answer) {
+        match answer {
+            Answer::Stencil => self.add_svgs_to_stencil(files, false),
+            Answer::Picture => self.place_svg(ctx, files, at, false),
+            Answer::Shapes => self.place_svg(ctx, files, at, true),
+        }
     }
 
     /// Several files stand a little apart.
@@ -122,6 +142,7 @@ impl LayoutCraftApp {
     }
 
     pub(super) fn draw_svg_question(&mut self, ctx: &egui::Context) {
+        let stencil = self.writable_shown_stencil().and_then(|index| self.stencils.iter().find(|s| s.index == index)).map_or_else(|| "a new stencil".to_string(), |s| s.name.clone());
         let Some(asking) = &mut self.svg_asking else { return };
         let (mut insert, mut cancel) = (false, false);
         let modal = egui::Modal::new(egui::Id::unique("svg-import")).show(ctx, |ui| {
@@ -135,18 +156,22 @@ impl LayoutCraftApp {
             if let Some(preview) = &asking.preview {
                 ui.add(egui::Image::new(preview).alt_text(format!("Preview of {first}")));
             }
-            let picture = ui.radio_value(&mut asking.shapes, false, "Picture (looks exactly as the file)");
-            ui.add_enabled_ui(asking.choice.shapes.is_ok(), |ui| {
-                ui.radio_value(&mut asking.shapes, true, "Editable shapes (colours and outlines can be changed)");
-            });
+            let picture = ui.radio_value(&mut asking.answer, Answer::Picture, "Picture (looks exactly as the file)");
+            let shapes = ui.add_enabled_ui(asking.choice.shapes.is_ok(), |ui| ui.radio_value(&mut asking.answer, Answer::Shapes, "Editable shapes (colours and outlines can be changed)")).inner;
+            let keep = ui.radio_value(&mut asking.answer, Answer::Stencil, format!("Add to {stencil} (one shape for each file)"));
             if !asking.focused {
-                picture.request_focus();
+                match asking.answer {
+                    Answer::Picture => picture,
+                    Answer::Shapes => shapes,
+                    Answer::Stencil => keep,
+                }
+                .request_focus();
                 asking.focused = true;
             }
             let notes: Vec<&String> = match &asking.choice.shapes {
-                Ok(lost) if asking.shapes => asking.choice.notes.iter().chain(lost).collect(),
+                Ok(lost) if asking.answer != Answer::Picture => asking.choice.notes.iter().chain(lost).collect(),
                 Ok(_) => asking.choice.notes.iter().collect(),
-                Err(why) => asking.choice.notes.iter().chain(std::iter::once(why)).collect(),
+                Err(why) => asking.choice.notes.iter().chain(std::iter::once(why).filter(|_| asking.answer != Answer::Picture)).collect(),
             };
             for note in notes {
                 ui.label(format!("Note: {note}"));
@@ -162,8 +187,8 @@ impl LayoutCraftApp {
         }
         if insert {
             if let Some(asking) = self.svg_asking.take() {
-                remember(asking.remember.then_some(asking.shapes));
-                self.place_svg(ctx, &asking.files, asking.at, asking.shapes);
+                remember(asking.remember.then_some(asking.answer));
+                self.bring_in(ctx, &asking.files, asking.at, asking.answer);
             }
         } else if cancel {
             self.svg_asking = None;

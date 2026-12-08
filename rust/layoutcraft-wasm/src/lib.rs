@@ -1008,6 +1008,28 @@ pub unsafe extern "C" fn vl_stencil_add_master(index: i32, page: i32, ptr: *cons
     }
 }
 
+/// Add an SVG file to stencil `index` as a master (`Engine::stencil_add_svg`). The bytes at `ptr` are the master's name, a new
+/// line and then the file. JSON `{id, name, masters, notes}` in the output buffer.
+///
+/// # Safety
+/// `ptr` must point to `len` initialised bytes.
+#[no_mangle]
+pub unsafe extern "C" fn vl_stencil_add_svg(index: i32, ptr: *const u8, len: usize) -> i32 {
+    let data = std::slice::from_raw_parts(ptr, len);
+    let Some(line) = data.iter().position(|b| *b == 10) else {
+        return fail("the name is missing");
+    };
+    let name = String::from_utf8_lossy(&data[..line]).into_owned();
+    let result = STATE.with(|state| state.borrow_mut().engine.stencil_add_svg(index.max(0) as usize, &data[line + 1..], &name));
+    match result {
+        Ok(text) => {
+            set_out(text);
+            0
+        }
+        Err(message) => fail(message),
+    }
+}
+
 /// The bytes of stencil `index` as a `.vssx` file in the output buffer.
 #[no_mangle]
 pub extern "C" fn vl_stencil_export(index: i32) -> i32 {
