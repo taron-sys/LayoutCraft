@@ -613,3 +613,8 @@ Measured in Visio (a hidden instance, a stencil master of four top-level shapes)
 that names the master and no master shape, as large as the master's shapes together and centred on the drop point, with a member
 for each top-level shape (`MasterShape`). The members' place and size are formulas on the group (`Sheet.1!Width*...`). The group
 takes nothing from the master's first shape. A master of one shape is dropped as that shape.
+
+## `HideText` on members of a plain group
+
+A nested shape that comes from no master hides its text when its own `HideText` is set; there is nothing it could have
+inherited the cell from. Seen on a sample drawing whose groups keep hidden sheet-number labels for debugging.
