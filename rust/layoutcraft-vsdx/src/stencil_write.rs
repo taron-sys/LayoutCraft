@@ -514,7 +514,7 @@ fn to_origin(shape: &mut Element) {
 }
 
 /// A GUID made from what the master holds: the same shapes under the same name are the same master.
-fn unique_id(content: &str) -> String {
+pub(crate) fn unique_id(content: &str) -> String {
     let hash = |seed: u64| content.bytes().fold(seed, |h, b| (h ^ u64::from(b)).wrapping_mul(0x0000_0100_0000_01B3));
     let (a, b) = (hash(0xCBF2_9CE4_8422_2325), hash(0x8422_2325_CBF2_9CE4));
     format!("{{{:08X}-{:04X}-4{:03X}-8{:03X}-{:012X}}}", (a >> 32) as u32, (a >> 16) as u16, a & 0xFFF, (b >> 48) & 0xFFF, b & 0xFFFF_FFFF_FFFF)
@@ -528,7 +528,7 @@ fn master_names(package: &Package) -> Result<Vec<String>> {
 }
 
 /// `name`, or `name.2`, `name.3`, ... when the stencil has a master of that name.
-fn free_name(stencil: &Package, name: &str) -> Result<String> {
+pub(crate) fn free_name(stencil: &Package, name: &str) -> Result<String> {
     let name: String = name.chars().filter(|c| !c.is_control()).take(120).collect();
     let name = name.trim();
     let name = if name.is_empty() { "Master" } else { name };
