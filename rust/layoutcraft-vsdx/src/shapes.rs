@@ -762,7 +762,12 @@ fn resolve_node(
     } else if node.master.is_some() {
         // A master of several shapes may list a ruler guide first. The group made from it is not that guide: it takes
         // nothing from it (its members name their own master shapes).
-        master.and_then(|m| m.top.as_deref().and_then(|top| m.shapes.get(top))).filter(|top| top.shape_type.as_deref() != Some("Guide") || node.shape_type.as_deref() != Some("Group"))
+        // The same for any first shape: where a member of the group names it as its master shape, the group is the one Visio
+        // made round the master's shapes, and that shape is the member, not the group.
+        master
+            .and_then(|m| m.top.as_deref().and_then(|top| m.shapes.get(top)))
+            .filter(|top| top.shape_type.as_deref() != Some("Guide") || node.shape_type.as_deref() != Some("Group"))
+            .filter(|top| !node.children.iter().any(|child| child.master.is_none() && child.master_shape.as_deref() == Some(top.id.as_str())))
     } else {
         None
     };

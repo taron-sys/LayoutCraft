@@ -14,6 +14,8 @@ pub(crate) struct State {
     pub dirty: BTreeSet<usize>,
     /// The name being typed for a new master.
     naming: Option<Naming>,
+    /// The name being typed for a master that is renamed.
+    renaming: Option<Renaming>,
     /// What waits for the answer to "save the changes?".
     asking: Option<Asking>,
     /// Where the Shapes panel was drawn, for shapes dragged onto it.
@@ -26,6 +28,25 @@ struct Naming {
     stencil: Option<usize>,
     ids: Vec<String>,
     page: usize,
+    name: String,
+    focused: bool,
+}
+
+/// A change to one master of a stencil, or to the stencil's history.
+#[derive(Clone, Copy, PartialEq)]
+pub(crate) enum MasterOp {
+    /// Open it in a view of its own.
+    Edit,
+    Rename,
+    Duplicate,
+    Delete,
+    /// One place towards the start (false) or the end (true).
+    Move(bool),
+}
+
+struct Renaming {
+    stencil: usize,
+    id: String,
     name: String,
     focused: bool,
 }
@@ -82,20 +103,110 @@ impl LayoutCraftApp {
         match added {
             Ok(added) => {
                 let name = added["name"].as_str().unwrap_or("").to_string();
-                let masters = added["masters"].as_array().map_or_else(Vec::new, |list| list.iter().map(|m| (m["id"].as_str().map_or_else(|| m["id"].to_string(), str::to_string), m["name"].as_str().unwrap_or("").to_string())).collect());
-                let mut stencil = String::new();
-                if let Some(entry) = self.stencils.iter_mut().find(|s| s.index == index) {
-                    entry.masters = masters;
-                    stencil = entry.name.clone();
-                }
-                self.stencil_textures.retain(|(other, _), _| *other != index);
-                self.stencil_ui.dirty.insert(index);
-                self.open_stencil_shown = Some(index);
-                self.shapes_open = true;
-                self.shapes_minimised = false;
+                let stencil = self.stencil_changed(index, &added);
                 self.status = format!("Added \"{name}\" to {stencil}. Save the stencil to keep it.");
             }
             Err(error) => self.status = format!("Could not add to the stencil: {error}"),
+        }
+    }
+
+    /// One master for each SVG file, named after it, in the shown stencil when it takes shapes and else in a new one. `new`:
+    /// always in a new one.
+    pub(crate) fn add_svgs_to_stencil(&mut self, files: &[(PathBuf, Vec<u8>)], new: bool) {
+        let Some(index) = self.writable_shown_stencil().filter(|_| !new).or_else(|| self.new_stencil()) else { return };
+        let (mut added, mut stencil, mut said) = (0usize, String::new(), Vec::new());
+        for (path, bytes) in files {
+            let file = path.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
+            let name = path.file_stem().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
+            let made = self.engine.stencil_add_svg(index, bytes, &name).and_then(|json| serde_json::from_str::<serde_json::Value>(&json).map_err(|e| e.to_string()));
+            match made {
+                Ok(made) => {
+                    added += 1;
+                    stencil = self.stencil_changed(index, &made);
+                    said.extend(made["notes"].as_array().into_iter().flatten().filter_map(|note| note.as_str()).map(|note| format!("{file}: {note}")));
+                }
+                Err(error) => said.push(format!("Could not add {file}: {error}")),
+            }
+        }
+        let head = match added {
+            0 => String::new(),
+            1 => format!("Added 1 shape to {stencil}. Save the stencil to keep it."),
+            n => format!("Added {n} shapes to {stencil}. Save the stencil to keep it."),
+        };
+        self.status = std::iter::once(head).chain(said).filter(|line| !line.is_empty()).collect::<Vec<_>>().join(" ");
+    }
+
+    /// Stencil `index` took a master (`added`, the engine's answer): list it, mark it unsaved and show it. Its name is returned.
+    fn stencil_changed(&mut self, index: usize, added: &serde_json::Value) -> String {
+        let masters = added["masters"].as_array().map_or_else(Vec::new, |list| list.iter().map(|m| (m["id"].as_str().map_or_else(|| m["id"].to_string(), str::to_string), m["name"].as_str().unwrap_or("").to_string())).collect());
+        let mut stencil = String::new();
+        if let Some(entry) = self.stencils.iter_mut().find(|s| s.index == index) {
+            entry.masters = masters;
+            stencil = entry.name.clone();
+        }
+        self.stencil_textures.retain(|(other, _), _| *other != index);
+        self.stencil_ui.dirty.insert(index);
+        self.open_stencil_shown = Some(index);
+        self.shapes_open = true;
+        self.shapes_minimised = false;
+        stencil
+    }
+
+    /// Whether master `id` of stencil `index` has the keyboard keys of a master pressed on it.
+    pub(crate) fn master_key(ctx: &egui::Context) -> Option<MasterOp> {
+        use egui::{Key, Modifiers};
+        ctx.input_mut(|input| {
+            [
+                (Modifiers::COMMAND, Key::E, MasterOp::Edit),
+                (Modifiers::NONE, Key::F2, MasterOp::Rename),
+                (Modifiers::COMMAND, Key::D, MasterOp::Duplicate),
+                (Modifiers::NONE, Key::Delete, MasterOp::Delete),
+                (Modifiers::ALT, Key::ArrowLeft, MasterOp::Move(false)),
+                (Modifiers::ALT, Key::ArrowRight, MasterOp::Move(true)),
+            ]
+            .into_iter()
+            .find(|(modifiers, key, _)| input.consume_key(*modifiers, *key))
+            .map(|(.., op)| op)
+        })
+    }
+
+    pub(crate) fn manage_master(&mut self, index: usize, id: &str, op: MasterOp) {
+        let Some((at, name)) = self.stencils.iter().find(|s| s.index == index).and_then(|s| s.masters.iter().enumerate().find(|(_, (one, _))| one == id).map(|(at, (_, name))| (at, name.clone()))) else { return };
+        let (done, said) = match op {
+            // needs the window: `edit_master`
+            MasterOp::Edit => return,
+            MasterOp::Rename => {
+                self.stencil_ui.renaming = Some(Renaming { stencil: index, id: id.to_string(), name, focused: false });
+                return;
+            }
+            MasterOp::Duplicate => (self.engine.stencil_duplicate_master(index, id), format!("Copied \"{name}\".")),
+            MasterOp::Delete => (self.engine.stencil_delete_master(index, id), format!("Deleted \"{name}\". Undo in stencil brings it back.")),
+            MasterOp::Move(later) => {
+                let to = if later { at + 1 } else { at.saturating_sub(1) };
+                (self.engine.stencil_move_master(index, id, to), format!("Moved \"{name}\"."))
+            }
+        };
+        self.after_stencil_change(index, done, said);
+    }
+
+    /// Take back the last change of stencil `index`, or do it again.
+    pub(crate) fn undo_stencil(&mut self, index: usize, redo: bool) {
+        let done = self.engine.stencil_undo(index, redo);
+        self.after_stencil_change(index, done, if redo { "Did the stencil change again." } else { "Took back the last stencil change." }.to_string());
+    }
+
+    pub(crate) fn after_stencil_change(&mut self, index: usize, done: Result<String, String>, said: String) {
+        match done.and_then(|json| serde_json::from_str::<serde_json::Value>(&json).map_err(|e| e.to_string())) {
+            Ok(changed) => {
+                self.stencil_changed(index, &changed);
+                let there: Vec<String> = self.stencils.iter().find(|s| s.index == index).map_or_else(Vec::new, |s| s.masters.iter().map(|(id, _)| id.clone()).collect());
+                self.recent_masters.retain(|(other, id, _)| *other != index || there.contains(id));
+                if self.armed_master.as_ref().is_some_and(|(other, id, _)| *other == index && !there.contains(id)) {
+                    self.armed_master = None;
+                }
+                self.status = said;
+            }
+            Err(error) => self.status = format!("Could not change the stencil: {error}"),
         }
     }
 
@@ -135,6 +246,10 @@ impl LayoutCraftApp {
 
     /// Close stencil `index`, asking first when it has unsaved changes.
     pub(crate) fn close_stencil(&mut self, index: usize) {
+        if self.master_view.as_ref().is_some_and(|view| view.stencil == index) {
+            self.master_view_blocks();
+            return;
+        }
         if self.stencil_ui.dirty.contains(&index) {
             self.stencil_ui.asking = Some(Asking::CloseStencil(index));
             return;
@@ -156,6 +271,15 @@ impl LayoutCraftApp {
             let selected = self.selected.is_some();
             if ui.add_enabled(selected, egui::Button::new("Add selection\u{2026}")).on_hover_text("Add the selected shapes to a stencil as one shape").on_disabled_hover_text("Select shapes on the page to add them to a stencil").clicked() {
                 self.begin_master();
+            }
+            if let Some(index) = self.writable_shown_stencil() {
+                let (undo, redo) = self.engine.stencil_can_undo_redo(index);
+                if undo && ui.button("Undo in stencil").clicked() {
+                    self.undo_stencil(index, false);
+                }
+                if redo && ui.button("Redo in stencil").clicked() {
+                    self.undo_stencil(index, true);
+                }
             }
             if let Some(index) = self.writable_shown_stencil().filter(|index| self.stencil_ui.dirty.contains(index)) {
                 let save = ui.button("Save stencil");
@@ -183,7 +307,38 @@ impl LayoutCraftApp {
             self.stencil_ui.asking = Some(Asking::Quit);
         }
         self.draw_naming(ctx);
+        self.draw_renaming(ctx);
         self.draw_asking(ctx);
+    }
+
+    fn draw_renaming(&mut self, ctx: &egui::Context) {
+        let Some(mut renaming) = self.stencil_ui.renaming.take() else { return };
+        let (mut accept, mut cancel) = (false, false);
+        let modal = egui::Modal::new(egui::Id::unique("rename-master")).show(ctx, |ui| {
+            ui.set_width(300.0);
+            ui.heading("Rename shape");
+            let label = ui.label("Name of the shape");
+            let field = ui.add(egui::TextEdit::singleline(&mut renaming.name).desired_width(f32::INFINITY)).labelled_by(label.id);
+            if !renaming.focused {
+                field.request_focus();
+                renaming.focused = true;
+            }
+            let named = !renaming.name.trim().is_empty();
+            if field.lost_focus() && ui.input(|input| input.key_pressed(egui::Key::Enter)) {
+                accept = named;
+            }
+            ui.horizontal(|ui| {
+                accept |= ui.add_enabled(named, egui::Button::new("Rename")).clicked();
+                cancel = ui.button("Cancel").clicked();
+            });
+        });
+        if accept {
+            let done = self.engine.stencil_rename_master(renaming.stencil, &renaming.id, &renaming.name);
+            let name = done.as_ref().ok().and_then(|json| serde_json::from_str::<serde_json::Value>(json).ok()).and_then(|v| v["name"].as_str().map(str::to_string)).unwrap_or_default();
+            self.after_stencil_change(renaming.stencil, done, format!("Renamed to \"{name}\"."));
+        } else if !cancel && !modal.should_close() {
+            self.stencil_ui.renaming = Some(renaming);
+        }
     }
 
     fn draw_naming(&mut self, ctx: &egui::Context) {

@@ -143,13 +143,14 @@ fn picture_bytes(scene: &Value, e: &Value) -> Option<Vec<u8>> {
     // /^data:image\/(png|jpe?g|gif|bmp);base64,(.+)$/is
     let lower = url.to_ascii_lowercase();
     let rest = lower.strip_prefix("data:image/")?;
-    let kind_len = ["png", "jpeg", "jpg", "gif", "bmp"].iter().find(|k| rest.starts_with(*k) && rest[k.len()..].starts_with(";base64,")).map(|k| k.len())?;
+    let kind_len = ["png", "jpeg", "jpg", "gif", "bmp", "svg+xml"].iter().find(|k| rest.starts_with(*k) && rest[k.len()..].starts_with(";base64,")).map(|k| k.len())?;
     let start = "data:image/".len() + kind_len + ";base64,".len();
     let data = &url[start..];
     if data.is_empty() || !(number(e.get("width")) > 0.0) || !(number(e.get("height")) > 0.0) {
         return None;
     }
-    atob(data)
+    // an SVG that shows nothing or cannot be read is skipped like any other unreadable picture, and takes no room on the page
+    atob(data).filter(|bytes| rest.starts_with("png") || !layoutcraft_render::svgfile::is_svg(bytes) || layoutcraft_render::svgfile::load(bytes).is_ok())
 }
 
 fn bounds_of(elements: &[&Value]) -> (f64, f64, f64, f64) {
@@ -401,6 +402,7 @@ pub fn import_scene(engine: &mut Engine, input: &str, margin: f64) -> Result<Imp
 impl Engine {
     /// File > Open of an Excalidraw scene (the text of a .excalidraw file): a new drawing replaces the open one.
     pub fn import_excalidraw(&mut self, text: &str) -> Result<ImportSummary, String> {
+        self.not_while_editing_a_master()?;
         import_scene(self, text, 0.5)
     }
 }
