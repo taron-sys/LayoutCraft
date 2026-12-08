@@ -252,6 +252,17 @@ export async function loadEngine(source) {
      * second). Returns the new shape's id. One undo step.
      */
     drawShape: (page, kind, x0, y0, x1, y1) => text(x.vl_draw(page, kind, x0, y0, x1, y1)),
+    /** An SVG file's bytes as editable shapes in the box (x0, y0)-(x1, y1); returns the group's id. One undo step. */
+    insertSvgShapes(page, bytes, x0, y0, x1, y1) {
+      const data = new Uint8Array(bytes);
+      const ptr = x.vl_alloc(data.length);
+      new Uint8Array(x.memory.buffer, ptr, data.length).set(data);
+      const status = x.vl_insert_svg_shapes(page, ptr, data.length, x0, y0, x1, y1);
+      x.vl_dealloc(ptr, data.length);
+      return text(status);
+    },
+    /** What the draw.io (excalidraw false) or Excalidraw export turns into pictures; '' when nothing does. */
+    exportNotice: (excalidraw, page) => text(x.vl_export_notice(excalidraw ? 1 : 0, page)),
     /** What was left out of the last SVG picture inserted; '' when it came in whole. */
     pictureNotice: () => text(x.vl_picture_notice()),
     /** Insert a picture (PNG, JPEG, GIF, BMP or SVG bytes) in the box (x0, y0)-(x1, y1) of page `page` (inches, y up); returns the new shape's id. One undo step. */

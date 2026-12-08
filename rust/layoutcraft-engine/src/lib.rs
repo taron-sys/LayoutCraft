@@ -12,6 +12,7 @@ pub mod dxf_import;
 pub mod drawio_shapes;
 pub mod dxf;
 pub mod excalidraw_export;
+mod filled;
 pub mod excalidraw_import;
 pub mod inventory;
 mod not_a_drawing;
@@ -357,6 +358,22 @@ impl Engine {
         // a tiny picture is still large enough to pick up
         let (w, h) = ((w * scale).max(0.1), (h * scale).max(0.1));
         self.insert_picture(page, data, x - w / 2.0, y - h / 2.0, x + w / 2.0, y + h / 2.0)
+    }
+
+    /// An SVG file as editable shapes in the box (x0,y0)-(x1,y1): one shape for each path, grouped when there are several.
+    /// Returns the top shape's id; `take_picture_notice` says what could not be carried over (then the picture may be better).
+    pub fn insert_svg_shapes(&mut self, page: usize, data: &[u8], x0: f64, y0: f64, x1: f64, y1: f64) -> Result<String, String> {
+        if !layoutcraft_render::svgfile::is_svg(data) {
+            return Err("only an SVG file can be inserted as editable shapes".to_string());
+        }
+        let picture = layoutcraft_render::svgfile::load(data)?;
+        let art = layoutcraft_render::svgart::art(&picture.svg)?;
+        let package = self.package_ref()?;
+        let (bytes, id) = layoutcraft_vsdx::artwrite::insert_art(package, page, &art, x0, y0, x1, y1).map_err(|e| e.to_string())?;
+        let notes: Vec<String> = picture.notes.into_iter().chain(art.notes).collect();
+        self.picture_notice = (!notes.is_empty()).then(|| notes.join(" "));
+        self.commit(bytes)?;
+        Ok(id)
     }
 
     /// What had to be left out of the last SVG picture that was inserted, once; `None` when it came in whole.

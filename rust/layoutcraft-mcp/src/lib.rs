@@ -289,7 +289,8 @@ impl Server {
                     std::fs::create_dir_all(dir).map_err(|e| e.to_string())?;
                 }
                 craft_atomic::atomic_write(&full, text.as_bytes()).map_err(|e| e.to_string())?;
-                Ok(format!("wrote {shown} ({} characters)", text.encode_utf16().count()))
+                let notice = self.engine.export_notice(format, p).map(|n| format!(". {n}")).unwrap_or_default();
+                Ok(format!("wrote {shown} ({} characters){notice}", text.encode_utf16().count()))
             }
             "draw_shape" => {
                 let p = self.page(a)?;
@@ -599,7 +600,12 @@ impl Server {
             "insert_picture" => {
                 let p = self.page(a)?;
                 let bytes = std::fs::read(self.inside(a.get("path"))?).map_err(|e| e.to_string())?;
-                let id = self.engine.insert_picture(p, &bytes, num(a, "x0")?, num(a, "y0")?, num(a, "x1")?, num(a, "y1")?)?;
+                let (x0, y0, x1, y1) = (num(a, "x0")?, num(a, "y0")?, num(a, "x1")?, num(a, "y1")?);
+                let id = match a.get("as").and_then(Value::as_str) {
+                    Some("shapes") => self.engine.insert_svg_shapes(p, &bytes, x0, y0, x1, y1)?,
+                    None | Some("picture") => self.engine.insert_picture(p, &bytes, x0, y0, x1, y1)?,
+                    Some(other) => return Err(format!("\"as\" is picture or shapes, not {other}")),
+                };
                 let mut answer = json!({ "id": id });
                 if let Some(notice) = self.engine.take_picture_notice() {
                     answer["notes"] = json!(notice);

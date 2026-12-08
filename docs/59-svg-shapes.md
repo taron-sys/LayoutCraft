@@ -1,0 +1,37 @@
+# SVG as editable shapes
+
+Stage 2 of SVG import (stage 1: `58-svg-pictures.md`): an SVG file can become native shapes, one for each path, grouped when
+there are several (`Engine::insert_svg_shapes`, MCP `insert_picture` with `"as": "shapes"`). The choice in the desktop app and
+the browser comes with the next stage.
+
+## What is carried over
+
+The cleaned SVG of stage 1 is read with `usvg`, which has already turned basic shapes into paths, text into outlines and
+resolved styles and transforms.
+
+- Paths with straight and Bezier segments (`RelMoveTo`, `RelLineTo`, `RelCubBezTo`); several runs of one path cut holes.
+- Solid and linear-gradient fills, line colour, width, transparency, round or flat caps.
+- Dash patterns become the nearest of the drawing's patterns (dashed, dotted, dash-dot).
+- Radial gradients are filled with their middle colour and gradient lines are drawn in one colour. Filters, masks, clipping,
+  patterns, blend modes and pictures inside the SVG are not carried over. All of this is named to the user, who can insert the
+  picture instead.
+- More than 2000 paths or 100000 segments are refused: the picture is the better form.
+
+The members' position and size are formulas of the group's size, so the group resizes as one.
+
+## draw.io and Excalidraw
+
+Both exports turned a freely drawn outline into lines, which lost its fill. Now:
+
+- draw.io: a filled outline that is not one of draw.io's own shapes goes as an SVG picture of exactly what is drawn here.
+- Excalidraw: a filled outline stays a filled line. With holes, several colours or a gradient it goes as an SVG picture.
+
+This applies to all drawings, not only to converted SVG files, and the export says how many shapes became pictures. It changes
+output that the export comparison tests record.
+
+## Visio
+
+A drawing with converted files (curves, a path with a hole, a linear gradient, a dashed line, text) was opened in the installed
+Visio over COM (a hidden instance). Each file is a group (`Type` 2) with one member for each path, and the page export looks as
+the file does. Setting a member's `FillForegnd` recolours it, and setting the group's `Width` and `Height` resizes the members with
+it.

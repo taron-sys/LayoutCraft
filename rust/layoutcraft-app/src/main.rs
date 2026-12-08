@@ -12547,12 +12547,14 @@ impl eframe::App for LayoutCraftApp {
                 } else if ext == "drawio" {
                     self.engine.export_drawio().map(|xml| {
                         let n = xml.matches("<mxCell ").count();
-                        (xml.into_bytes(), format!("{n} cells"))
+                        let notice = self.engine.export_notice("drawio", page).map(|n| format!(" ({n})")).unwrap_or_default();
+                        (xml.into_bytes(), format!("{n} cells{notice}"))
                     })
                 } else if ext == "excalidraw" {
                     self.engine.export_excalidraw(page).and_then(|scene| {
                         let n = scene["elements"].as_array().map_or(0, Vec::len);
-                        serde_json::to_string_pretty(&scene).map(|text| (text.into_bytes(), format!("{n} elements"))).map_err(|e| e.to_string())
+                        let notice = self.engine.export_notice("excalidraw", page).map(|n| format!(" ({n})")).unwrap_or_default();
+                        serde_json::to_string_pretty(&scene).map(|text| (text.into_bytes(), format!("{n} elements{notice}"))).map_err(|e| e.to_string())
                     })
                 } else if ext == "html" {
                     self.engine.export_webpage().map(|w| (w.html.clone().into_bytes(), format!("{} link(s) in a web page", w.links)))
