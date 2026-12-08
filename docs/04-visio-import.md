@@ -570,3 +570,9 @@ records on the media record (`displayWidth`, the first shape's width).
 `HideText` hides a master-backed group's own label (cached value, even when the
 formula reads an action row); nested `Type="Shape"` children are left alone because
 Visio still shows the text their parent group carries.
+
+## A theme's own grey line
+
+A line style of the theme that is a shaded scheme colour (`lt1` at 58 percent, a pale grey) is painted as it is, whatever the
+shape's `QuickStyleLineColor` says (Visio through COM: `LineColor` of a network diagram's Ethernet legs is RGB 200 200 200 with
+quick-style colour 102). A plain white entry still takes the quick-style colour.
