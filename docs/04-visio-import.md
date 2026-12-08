@@ -570,3 +570,9 @@ records on the media record (`displayWidth`, the first shape's width).
 `HideText` hides a master-backed group's own label (cached value, even when the
 formula reads an action row); nested `Type="Shape"` children are left alone because
 Visio still shows the text their parent group carries.
+
+## EMF+ objects stored in pieces
+
+Every record of a continued EMF+ object starts with the total object size ([MS-EMFPLUS]; seen in the bytes of an Office-written
+picture: both pieces begin with it and the payloads add up to it). Only the first one was skipped, so a large embedded picture
+got four stray bytes and was not drawn.
