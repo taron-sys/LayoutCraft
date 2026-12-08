@@ -1832,6 +1832,18 @@ mod tests {
     }
 
     #[test]
+    fn bounds_far_outside_the_frame_do_not_shrink_the_picture() {
+        // the frame covers the lower right quarter; the bounds start at the origin, as some writers leave them
+        let mut data = header(100, 100);
+        for (index, value) in [500i32, 500, 1000, 1000].iter().enumerate() {
+            data[24 + index * 4..28 + index * 4].copy_from_slice(&value.to_le_bytes()); // frame, 0.01 mm
+        }
+        data.extend(polygon16(&[(60, 60), (90, 60), (90, 90)]));
+        let svg = emf_to_svg(&data).expect("svg");
+        assert!(svg.svg.contains("viewBox=\"50.00 50.00 50.00 50.00\""), "{}", svg.svg);
+    }
+
+    #[test]
     fn window_viewport_scales_coordinates() {
         let mut data = header(100, 100);
         data.extend(rec(17, &8u32.to_le_bytes())); // anisotropic
@@ -1879,18 +1891,6 @@ mod tests {
         let (mut stack, mut dc) = (vec![7, 8], 0);
         restore_dc(&mut stack, &mut dc, 5);
         assert_eq!((stack.as_slice(), dc), (&[7][..], 8), "a positive count pops one");
-    }
-
-    #[test]
-    fn bounds_far_outside_the_frame_do_not_shrink_the_picture() {
-        // the frame covers the lower right quarter; the bounds start at the origin, as some writers leave them
-        let mut data = header(100, 100);
-        for (index, value) in [500i32, 500, 1000, 1000].iter().enumerate() {
-            data[24 + index * 4..28 + index * 4].copy_from_slice(&value.to_le_bytes()); // frame, 0.01 mm
-        }
-        data.extend(polygon16(&[(60, 60), (90, 60), (90, 90)]));
-        let svg = emf_to_svg(&data).expect("svg");
-        assert!(svg.svg.contains("viewBox=\"50.00 50.00 50.00 50.00\""), "{}", svg.svg);
     }
 
     #[test]
