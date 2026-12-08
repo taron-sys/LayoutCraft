@@ -5,7 +5,9 @@ use std::io::{Cursor, Write};
 use layoutcraft_vsdx::{import_document, Package};
 use zip::write::SimpleFileOptions;
 
-fn shape_json(gradient_enabled: &str) -> String {
+/// `saved` is the `FillForegnd` cell's colour and formula; the quick style names a quick colour of its own.
+fn shape_json(gradient_enabled: &str, saved: (&str, &str)) -> String {
+    let (base, formula) = saved;
     let main = "http://schemas.microsoft.com/office/visio/2012/main";
     let rel = "http://schemas.openxmlformats.org/package/2006/relationships";
     let link = "http://schemas.openxmlformats.org/officeDocument/2006/relationships";
@@ -33,7 +35,7 @@ fn shape_json(gradient_enabled: &str) -> String {
 <Rel r:id='rId1'/></Page></Pages>")),
         ("visio/pages/_rels/pages.xml.rels", format!("<Relationships xmlns='{rel}'><Relationship Id='rId1' Type='http://schemas.microsoft.com/visio/2010/relationships/page' Target='page1.xml'/></Relationships>")),
         ("visio/pages/page1.xml", format!("<PageContents xmlns='{main}'><Shapes><Shape ID='1' Type='Shape'><Cell N='PinX' V='3'/><Cell N='PinY' V='3'/><Cell N='Width' V='1'/><Cell N='Height' V='1'/>\
-<Cell N='FillForegnd' V='#728653' F='Inh'/><Cell N='FillPattern' V='1'/><Cell N='FillGradientEnabled' V='{gradient_enabled}' F='Inh'/>\
+<Cell N='FillForegnd' V='{base}' F='{formula}'/><Cell N='FillPattern' V='1'/><Cell N='FillGradientEnabled' V='{gradient_enabled}' F='Inh'/>\
 <Cell N='QuickStyleFillColor' V='2'/><Cell N='QuickStyleFillMatrix' V='2'/>{square}</Shape></Shapes></PageContents>")),
     ];
     let mut buffer = Vec::new();
@@ -51,7 +53,21 @@ fn shape_json(gradient_enabled: &str) -> String {
 
 #[test]
 fn the_theme_gradient_is_painted_over_the_saved_colour() {
-    let themed = shape_json("1");
+    let themed = shape_json("1", ("#728653", "Inh"));
     assert!(themed.contains("\"stops\""), "a gradient from the theme: {themed}");
-    assert!(!shape_json("0").contains("\"stops\""), "switched off, the saved colour stays flat");
+    assert!(!shape_json("0", ("#728653", "Inh")).contains("\"stops\""), "switched off, the saved colour stays flat");
+}
+
+/// The stop colours of the shape's gradient.
+fn stops(json: &str) -> String {
+    json.split("\"stops\"").nth(1).and_then(|rest| rest.split(']').next()).expect("a gradient").to_string()
+}
+
+#[test]
+fn the_gradient_is_built_on_the_inherited_colour_only() {
+    // an inherited colour is the base of the gradient; a colour set on the shape is not
+    let inherited = |colour: &str| stops(&shape_json("1", (colour, "Inh")));
+    let own = |colour: &str| stops(&shape_json("1", (colour, "THEMEGUARD(RGB(1,2,3))")));
+    assert_ne!(inherited("#204060"), inherited("#806040"));
+    assert_eq!(own("#204060"), own("#806040"));
 }

@@ -1826,7 +1826,7 @@ fn resolve_style(node: &ResolvedShape, ctx: &StyleContext, theme: &Theme) -> Pai
     // A themed shape of a saved drawing keeps the evaluated colour in `FillForegnd`, and `FillGradientEnabled` 1 says that
     // the theme's gradient is what is painted over it.
     if fill_gradient.is_none() && numeric_cell(find_chain(&node.cells, "FillGradientEnabled")).is_some_and(|value| value != 0.0) {
-        fill_gradient = quick_fill_paint.as_ref().and_then(|quick| quick.gradient.clone());
+        fill_gradient = theme.saved_fill_gradient(quick_fill_matrix, fill_cell, quick_fill_paint.as_ref());
     }
     let fill_role = if fill_from_style {
         "fill_style"
