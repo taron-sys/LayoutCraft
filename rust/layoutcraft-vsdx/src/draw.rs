@@ -357,7 +357,7 @@ pub fn draw_arc(package: &Package, page_index: usize, a: (f64, f64), b: (f64, f6
 }
 
 /// Put the XML of a new shape into the page part `part` (whose text is `xml`) and return the new package bytes and the shape's ID.
-fn insert_shape(package: &Package, part: &str, mut xml: String, shape: &str, id: u64) -> Result<(Vec<u8>, String)> {
+pub(crate) fn insert_shape(package: &Package, part: &str, mut xml: String, shape: &str, id: u64) -> Result<(Vec<u8>, String)> {
     if let Some(at) = xml.rfind("</Shapes>") {
         xml.insert_str(at, shape);
     } else if let Some(at) = xml.find("<Shapes/>") {
@@ -392,6 +392,34 @@ pub fn picture_kind(bytes: &[u8]) -> Option<(&'static str, &'static str)> {
 pub fn picture_size(bytes: &[u8]) -> Option<(u32, u32)> {
     picture_kind(bytes)?;
     image::ImageReader::new(std::io::Cursor::new(bytes)).with_guessed_format().ok()?.into_dimensions().ok().filter(|(width, height)| *width > 0 && *height > 0)
+}
+
+/// [`insert_picture`] of `png`, with the SVG it was drawn from kept beside it. Other programs show the PNG; LayoutCraft shows and
+/// exports the SVG. `svg` must be self contained (`layoutcraft_render::svgfile` makes it so).
+#[allow(clippy::too_many_arguments)]
+pub fn insert_svg_picture(package: &Package, page_index: usize, png: &[u8], svg: &str, x0: f64, y0: f64, x1: f64, y1: f64) -> Result<(Vec<u8>, String)> {
+    let (bytes, id) = insert_picture(package, page_index, png, x0, y0, x1, y1)?;
+    let with_png = Package::from_bytes(&bytes)?;
+    let part = with_png
+        .names()
+        .find(|name| name.starts_with("visio/media/") && !package.contains(name) && with_png.entry(name) == Some(png))
+        .map(str::to_string)
+        .ok_or_else(|| Error("the picture was not stored".to_string()))?;
+    let sibling = crate::media::svg_sibling(&part, png).ok_or_else(|| Error("the picture has an unexpected name".to_string()))?;
+    let page = with_png.pages()?.get(page_index).map(|p| p.part.clone()).ok_or_else(|| Error("no such page".to_string()))?;
+    let (folder, file) = page.rsplit_once('/').ok_or_else(|| Error("unexpected page part".to_string()))?;
+    let rels_part = format!("{folder}/_rels/{file}.rels");
+    let mut rels = with_png.text(&rels_part)?.to_string();
+    let end = rels.rfind("</Relationships>").ok_or_else(|| Error("bad page relationships".to_string()))?;
+    let relation = (1..).map(|n| format!("rIdSvg{n}")).find(|rel| !rels.contains(&format!("'{rel}'")) && !rels.contains(&format!("\"{rel}\""))).unwrap_or_default();
+    rels.insert_str(end, &format!("<Relationship Id='{relation}' Type='http://schemas.openxmlformats.org/officeDocument/2006/relationships/image' Target='../media/{}'/>", sibling.trim_start_matches("visio/media/")));
+    let mut types = with_png.text("[Content_Types].xml")?.to_string();
+    if !types.contains("Extension='svg'") && !types.contains("Extension=\"svg\"") {
+        let end = types.rfind("</Types>").ok_or_else(|| Error("bad [Content_Types].xml".to_string()))?;
+        types.insert_str(end, "<Default Extension='svg' ContentType='image/svg+xml'/>");
+    }
+    let extras = [(sibling, svg.as_bytes().to_vec()), (rels_part, rels.into_bytes()), ("[Content_Types].xml".to_string(), types.into_bytes())].into_iter().collect();
+    Ok((crate::writer::write_package_edit(&with_png, extras, &[])?, id))
 }
 
 /// Insert a picture (PNG, JPEG, GIF or BMP, recognised by its first bytes, at most 30 MB) on `page_index` in the box from (`x0`, `y0`) to (`x1`, `y1`) (page inches, y up):

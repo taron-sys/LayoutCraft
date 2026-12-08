@@ -227,7 +227,7 @@ fn render_shape(out: &mut String, shape: &SceneShape, index: usize) {
             let opacity = (1.0 - image.transparency).clamp(0.0, 1.0);
             // A metafile picture (an SVG after conversion) fills its shape's box: Visio's crop cells
             // (ImgWidth/ImgOffset, 12 % margins around the WEBMAP icons) do not apply to it.
-            let metafile = uri.starts_with("data:image/svg+xml");
+            let metafile = uri.starts_with("data:image/svg+xml") && !image.bitmap;
             let x = if metafile { shape.x } else { shape.x + image.offset_x * shape.w };
             let y = if metafile { shape.y } else { shape.y + image.offset_y * shape.h };
             let w = if metafile { shape.w } else { (image.scale_x * shape.w).max(1.0) };
