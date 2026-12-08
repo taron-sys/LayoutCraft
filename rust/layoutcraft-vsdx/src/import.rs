@@ -2930,7 +2930,7 @@ fn convert_shape(
     // The band stands in for the row's own background geometry, so it follows
     // that geometry's visibility: ER attribute rows hide it with `NoShow`.
     if !hidden_geometry && !own_geometry_hidden(node) {
-        if let Some(band) = list_band_part(node, w, h) {
+        if let Some(band) = list_band_part(node, &paint.fill, w, h) {
             parts.insert(0, band);
         }
     }
@@ -4586,11 +4586,14 @@ fn section<'a>(node: &'a ResolvedShape, name: &str, index: Option<&str>) -> Opti
     })
 }
 
-/// Visio list items paint their band using `User.BackFillColor`; the entity
-/// body only covers the non-item area. Add that band behind the marker icon.
 /// True when the shape has Geometry sections of its own and every one of them
 /// is hidden by `NoShow` (evaluated like `geometry_parts` does).
 fn own_geometry_hidden(node: &ResolvedShape) -> bool {
+    own_geometry_all_set(node, "NoShow")
+}
+
+/// True when the shape has Geometry sections of its own and every one of them has the flag (`NoShow`, `NoFill`) set.
+fn own_geometry_all_set(node: &ResolvedShape, flag: &str) -> bool {
     let sections: Vec<&Section> = node
         .sections
         .iter()
@@ -4603,15 +4606,17 @@ fn own_geometry_hidden(node: &ResolvedShape) -> bool {
                 .iter()
                 .any(|own| own.name == section.name && own.index == section.index);
             if own {
-                resolved_section_num(node, section, "NoShow")
+                resolved_section_num(node, section, flag)
             } else {
-                resolved_master_section_num(node, section, "NoShow")
+                resolved_master_section_num(node, section, flag)
             }
             .is_some_and(|value| value != 0.0)
         })
 }
 
-fn list_band_part(node: &ResolvedShape, w: f64, h: f64) -> Option<ShapePart> {
+/// Visio list items paint their band using `User.BackFillColor`; the entity
+/// body only covers the non-item area. Add that band behind the marker icon.
+fn list_band_part(node: &ResolvedShape, own_fill: &str, w: f64, h: f64) -> Option<ShapePart> {
     let is_item = instance_user_value(node, "AttributeName").is_some()
         || instance_user_value(node, "PrimaryKey").is_some()
         || instance_user_value(node, "ForeignKey").is_some();
@@ -4620,6 +4625,11 @@ fn list_band_part(node: &ResolvedShape, w: f64, h: f64) -> Option<ShapePart> {
     }
     let fill = instance_user_value(node, "BackFillColor")?;
     if !fill.starts_with('#') {
+        return None;
+    }
+    // A row that fills nothing itself and whose band colour is only its own fill colour (the formula's fallback, for a list
+    // that gives no row colour) shows the list behind it: Visio paints no band there (docs/04).
+    if own_fill.eq_ignore_ascii_case(&fill) && own_geometry_all_set(node, "NoFill") {
         return None;
     }
     Some(ShapePart {

@@ -129,6 +129,12 @@ Deleting a container or list deletes what it holds, and copying one copies what 
 a deleted shape's references leave the other shapes' cells ([45](45-containers.md)). Moving a container or list moves what it holds with it;
 a shape moved wholly into a container joins it, and a member moved so that it no longer lies inside leaves it.
 
+## Row bands in database diagrams
+
+We paint a band behind a list row (database attribute) in its `User.BackFillColor`. Its formula falls back to the row's own
+fill colour when the table gives no row colour; Visio shows the table behind such a row (measured: PNG export and the cell
+read through COM). So there is no band when the colour is the row's own fill and the row's geometry has `NoFill`.
+
 ## Geometry
 
 A line shape (one with begin and end points) may have a zero width, or a negative width or height when it runs left or
