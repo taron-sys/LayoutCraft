@@ -130,6 +130,62 @@ pub unsafe extern "C" fn vl_insert_picture(page: i32, ptr: *const u8, len: usize
     }
 }
 
+/// An SVG file as editable shapes (`Engine::insert_svg_shapes`); the new top shape's ID is in the output buffer.
+///
+/// # Safety
+/// `ptr` must point to `len` initialised bytes.
+#[no_mangle]
+pub unsafe extern "C" fn vl_insert_svg_shapes(page: i32, ptr: *const u8, len: usize, x0: f64, y0: f64, x1: f64, y1: f64) -> i32 {
+    let data = std::slice::from_raw_parts(ptr, len);
+    let result = STATE.with(|state| state.borrow_mut().engine.insert_svg_shapes(page.max(0) as usize, data, x0, y0, x1, y1));
+    match result {
+        Ok(id) => {
+            set_out(id);
+            0
+        }
+        Err(message) => fail(message),
+    }
+}
+
+/// What an SVG file can become (`Engine::svg_choice`): `{"notes": [..], "lost": [..] | null, "why": "" }` in the output buffer;
+/// `lost` is null, and `why` says why, when the file cannot become editable shapes.
+///
+/// # Safety
+/// `ptr` must point to `len` initialised bytes.
+#[no_mangle]
+pub unsafe extern "C" fn vl_svg_choice(ptr: *const u8, len: usize) -> i32 {
+    let data = std::slice::from_raw_parts(ptr, len);
+    match STATE.with(|state| state.borrow().engine.svg_choice(data)) {
+        Ok(choice) => {
+            let (lost, why) = match choice.shapes {
+                Ok(lost) => (Some(lost), String::new()),
+                Err(why) => (None, why),
+            };
+            set_out(serde_json::json!({ "notes": choice.notes, "lost": lost, "why": why }).to_string());
+            0
+        }
+        Err(message) => fail(message),
+    }
+}
+
+/// What the draw.io (`excalidraw` 0) or Excalidraw (1, page `page`) export turns into pictures (`Engine::export_notice`);
+/// empty when nothing does.
+#[no_mangle]
+pub extern "C" fn vl_export_notice(excalidraw: i32, page: usize) -> i32 {
+    let format = if excalidraw != 0 { "excalidraw" } else { "drawio" };
+    let notice = STATE.with(|state| state.borrow().engine.export_notice(format, page));
+    set_out(notice.unwrap_or_default());
+    0
+}
+
+/// What was left out of the last SVG picture that was inserted (`Engine::take_picture_notice`); empty when nothing was.
+#[no_mangle]
+pub extern "C" fn vl_picture_notice() -> i32 {
+    let notice = STATE.with(|state| state.borrow_mut().engine.take_picture_notice());
+    set_out(notice.unwrap_or_default());
+    0
+}
+
 /// Draw a smooth curve (Visio's spline) through the page points "x,y;x,y;..." (4 to 200, inches, y up) on `page`, ONE undo step. The new shape's ID is in the output buffer.
 ///
 /// # Safety
@@ -944,6 +1000,82 @@ pub unsafe extern "C" fn vl_stencil_add_master(index: i32, page: i32, ptr: *cons
     let ids: Vec<String> = lines.map(str::trim).filter(|l| !l.is_empty()).map(str::to_string).collect();
     let result = STATE.with(|state| state.borrow_mut().engine.stencil_add_master(index.max(0) as usize, page.max(0) as usize, &ids, &name));
     match result {
+        Ok(text) => {
+            set_out(text);
+            0
+        }
+        Err(message) => fail(message),
+    }
+}
+
+/// Add an SVG file to stencil `index` as a master (`Engine::stencil_add_svg`). The bytes at `ptr` are the master's name, a new
+/// line and then the file. JSON `{id, name, masters, notes}` in the output buffer.
+///
+/// # Safety
+/// `ptr` must point to `len` initialised bytes.
+#[no_mangle]
+pub unsafe extern "C" fn vl_stencil_add_svg(index: i32, ptr: *const u8, len: usize) -> i32 {
+    let data = std::slice::from_raw_parts(ptr, len);
+    let Some(line) = data.iter().position(|b| *b == 10) else {
+        return fail("the name is missing");
+    };
+    let name = String::from_utf8_lossy(&data[..line]).into_owned();
+    let result = STATE.with(|state| state.borrow_mut().engine.stencil_add_svg(index.max(0) as usize, &data[line + 1..], &name));
+    match result {
+        Ok(text) => {
+            set_out(text);
+            0
+        }
+        Err(message) => fail(message),
+    }
+}
+
+/// 1 when shapes of stencil `index` can be added, changed and saved.
+#[no_mangle]
+pub extern "C" fn vl_stencil_writable(index: i32) -> i32 {
+    i32::from(STATE.with(|state| state.borrow().engine.stencil_writable(index.max(0) as usize)))
+}
+
+/// One change to stencil `index` (`Engine::stencil_change`). The text at `ptr` is the change, the master's ID and the argument
+/// on a line each. JSON `{masters, ..}` in the output buffer.
+///
+/// # Safety
+/// `ptr` must point to `len` bytes of UTF-8 (from `vl_alloc`).
+#[no_mangle]
+pub unsafe extern "C" fn vl_stencil_change(index: i32, ptr: *const u8, len: usize) -> i32 {
+    let Ok(text) = std::str::from_utf8(std::slice::from_raw_parts(ptr, len)) else {
+        return fail("the change is not UTF-8");
+    };
+    let mut lines = text.splitn(3, '\n');
+    let (what, id, arg) = (lines.next().unwrap_or(""), lines.next().unwrap_or(""), lines.next().unwrap_or(""));
+    match STATE.with(|state| state.borrow_mut().engine.stencil_change(index.max(0) as usize, what, id, arg)) {
+        Ok(text) => {
+            set_out(text);
+            0
+        }
+        Err(message) => fail(message),
+    }
+}
+
+/// Edit the master whose ID is the text at `ptr` of stencil `index`: it becomes the open drawing until `vl_master_edit_end`.
+///
+/// # Safety
+/// `ptr` must point to `len` bytes of UTF-8 (from `vl_alloc`).
+#[no_mangle]
+pub unsafe extern "C" fn vl_master_edit_begin(index: i32, ptr: *const u8, len: usize) -> i32 {
+    let Ok(id) = std::str::from_utf8(std::slice::from_raw_parts(ptr, len)) else {
+        return fail("the ID is not UTF-8");
+    };
+    match STATE.with(|state| state.borrow_mut().engine.begin_master_edit(index.max(0) as usize, id)) {
+        Ok(()) => 0,
+        Err(message) => fail(message),
+    }
+}
+
+/// Finish editing a master (`save` != 0 puts it back into its stencil). JSON `{index, saved, masters}` in the output buffer.
+#[no_mangle]
+pub extern "C" fn vl_master_edit_end(save: i32) -> i32 {
+    match STATE.with(|state| state.borrow_mut().engine.end_master_edit(save != 0)) {
         Ok(text) => {
             set_out(text);
             0

@@ -1934,6 +1934,123 @@ pub fn next_shape_id(package: &Package, page_index: usize) -> Result<u64> {
     Ok(largest + 1)
 }
 
+/// The page with `shape` (an instance of `master_id`) added to it.
+fn place_instance(package: &Package, page_index: usize, master_id: &str, shape: &str) -> Result<Vec<u8>> {
+    let pages = package.pages()?;
+    let page = pages.get(page_index).ok_or_else(|| Error(format!("the drawing has no page {page_index}")))?;
+    let mut xml = package.text(&page.part)?.to_string();
+    let insert = xml.rfind("</Shapes>").ok_or_else(|| Error("page has no root Shapes element".to_string()))?;
+    xml.insert_str(insert, shape);
+    let mut extras: BTreeMap<String, Vec<u8>> = BTreeMap::new();
+    extras.insert(page.part.clone(), xml.into_bytes());
+    if let Some((rels_part, rels)) = page_master_relationship(package, page_index, master_id)? {
+        extras.insert(rels_part, rels.into_bytes());
+    }
+    write_package(package, extras)
+}
+
+/// The group a master of several shapes is dropped as.
+struct GroupDrop {
+    xml: String,
+    width: f64,
+    height: f64,
+    /// `(shape, cell, value, formula)` of every cell with a formula.
+    formulas: Vec<(String, String, f64, String)>,
+}
+
+/// A master of several shapes is dropped as Visio drops it: a group round all of them, as large as they are together and centred
+/// on the drop point, whose members are the instances of the master's shapes. `None` for a master of one shape.
+fn group_of_several(master: &crate::Master, id: u64, name: &str, master_id: &str, x: f64, y: f64) -> Option<GroupDrop> {
+    let number = |shape: &crate::shapes::MasterShape, cell: &str| shape.cells.get(cell).and_then(|c| c.value.as_deref()).and_then(|v| v.parse::<f64>().ok());
+    let mut tops: Vec<&crate::shapes::MasterShape> = master.shapes.values().filter(|shape| shape.parent.is_none()).collect();
+    tops.sort_by_key(|shape| shape.order);
+    if tops.len() < 2 {
+        return None;
+    }
+    // the box that holds every shape, a turned one by its corners; guides have no size
+    let (mut min, mut max) = ([f64::MAX; 2], [f64::MIN; 2]);
+    for shape in tops.iter().filter(|shape| shape.shape_type.as_deref() != Some("Guide")) {
+        let (w, h) = (number(shape, "Width").unwrap_or(0.0), number(shape, "Height").unwrap_or(0.0));
+        let pin = [number(shape, "PinX").unwrap_or(0.0), number(shape, "PinY").unwrap_or(0.0)];
+        let loc = [number(shape, "LocPinX").unwrap_or(w / 2.0), number(shape, "LocPinY").unwrap_or(h / 2.0)];
+        let (sin, cos) = number(shape, "Angle").unwrap_or(0.0).sin_cos();
+        for corner in [[0.0, 0.0], [w, 0.0], [0.0, h], [w, h]] {
+            let (dx, dy) = (corner[0] - loc[0], corner[1] - loc[1]);
+            let at = [pin[0] + dx * cos - dy * sin, pin[1] + dx * sin + dy * cos];
+            for axis in 0..2 {
+                min[axis] = min[axis].min(at[axis]);
+                max[axis] = max[axis].max(at[axis]);
+            }
+        }
+    }
+    let (width, height) = (max[0] - min[0], max[1] - min[1]);
+    if !(width > 1e-9 && height > 1e-9) {
+        return None;
+    }
+    let mut formulas = vec![
+        (id.to_string(), "LocPinX".to_string(), width / 2.0, "Width*0.5".to_string()),
+        (id.to_string(), "LocPinY".to_string(), height / 2.0, "Height*0.5".to_string()),
+    ];
+    // a member's place and size as a share of the group's, so that it follows when the group is resized
+    let mut share = |shape: u64, cell: &str, value: f64, of: &str, size: f64| {
+        let formula = format!("Sheet.{id}!{of}*{}", num_text(value / size));
+        formulas.push((shape.to_string(), cell.to_string(), value, formula.clone()));
+        format!("<Cell N='{cell}' V='{}' F='{formula}'/>", num_text(value))
+    };
+    let mut next = id;
+    let mut members = String::new();
+    fn nested(master: &crate::Master, parent: &str, next: &mut u64, out: &mut String) {
+        let mut children: Vec<&crate::shapes::MasterShape> = master.shapes.values().filter(|shape| shape.parent.as_deref() == Some(parent)).collect();
+        children.sort_by_key(|shape| shape.order);
+        if children.is_empty() {
+            return;
+        }
+        out.push_str("<Shapes>");
+        for child in children {
+            *next += 1;
+            out.push_str(&format!("<Shape ID='{next}' Type='{}' MasterShape='{}'>", escape_attr(child.shape_type.as_deref().unwrap_or("Shape")), escape_attr(&child.id)));
+            nested(master, &child.id, next, out);
+            out.push_str("</Shape>");
+        }
+        out.push_str("</Shapes>");
+    }
+    for shape in tops {
+        next += 1;
+        members.push_str(&format!("<Shape ID='{next}' Type='{}' MasterShape='{}'>", escape_attr(shape.shape_type.as_deref().unwrap_or("Shape")), escape_attr(&shape.id)));
+        if let (Some(px), Some(py)) = (number(shape, "PinX"), number(shape, "PinY")) {
+            if shape.shape_type.as_deref() == Some("Guide") || shape.cells.contains_key("BeginX") {
+                members.push_str(&format!("<Cell N='PinX' V='{}'/><Cell N='PinY' V='{}'/>", num_text(px - min[0]), num_text(py - min[1])));
+                for (end, origin) in [("BeginX", min[0]), ("BeginY", min[1]), ("EndX", min[0]), ("EndY", min[1])] {
+                    if let Some(value) = number(shape, end) {
+                        members.push_str(&format!("<Cell N='{end}' V='{}'/>", num_text(value - origin)));
+                    }
+                }
+            } else {
+                members.push_str(&share(next, "PinX", px - min[0], "Width", width));
+                members.push_str(&share(next, "PinY", py - min[1], "Height", height));
+                if let (Some(w), Some(h)) = (number(shape, "Width"), number(shape, "Height")) {
+                    members.push_str(&share(next, "Width", w, "Width", width));
+                    members.push_str(&share(next, "Height", h, "Height", height));
+                }
+            }
+        }
+        nested(master, &shape.id, &mut next, &mut members);
+        members.push_str("</Shape>");
+    }
+    let n = escape_attr(name);
+    let group = format!(
+        "<Shape ID='{id}' NameU='{n}' Name='{n}' Type='Group' Master='{}'><Cell N='PinX' V='{}'/><Cell N='PinY' V='{}'/><Cell N='Width' V='{}'/><Cell N='Height' V='{}'/><Cell N='LocPinX' V='{}' F='Width*0.5'/><Cell N='LocPinY' V='{}' F='Height*0.5'/><Cell N='Angle' V='0'/><Shapes>{members}</Shapes></Shape>",
+        escape_attr(master_id),
+        num_text(x),
+        num_text(y),
+        num_text(width),
+        num_text(height),
+        num_text(width / 2.0),
+        num_text(height / 2.0),
+    );
+    Some(GroupDrop { xml: group, width, height, formulas })
+}
+
 /// Drop an instance of master `master_id` on page `page_index` with its pin at (`x`, `y`) inches
 /// (y up), the way Visio writes one: a shape that names the master and carries only its position;
 /// the size, geometry, text and style come from the master. Returns the new package bytes and
@@ -1951,9 +2068,6 @@ pub fn add_master_instance(
         .get(master_id)
         .ok_or_else(|| Error(format!("the drawing has no master {master_id}")))?;
     let id = next_shape_id(package, page_index)?;
-    let pages = package.pages()?;
-    let page = &pages[page_index];
-    let mut xml = package.text(&page.part)?.to_string();
     let name = if master.name.is_empty() { format!("Master.{master_id}") } else { master.name.clone() };
     let name = format!("{name}.{id}");
     // A 1-D master (its top shape has BeginX/EndX, like a stencil's cable or line) is drawn between its
@@ -1981,6 +2095,23 @@ pub fn add_master_instance(
     let target_ratio = crate::pageops::page_scale_ratio(package, page_index).unwrap_or(1.0);
     let factor = if master.page_ratio > 0.0 && target_ratio >= 1.0 - 1e-9 { master.page_ratio / target_ratio } else { 1.0 };
     let factor = if (factor - 1.0).abs() < 1e-9 { 1.0 } else { factor };
+    if let Some(group) = group_of_several(master, id, &name, master_id, x, y) {
+        let bytes = place_instance(package, page_index, master_id, &group.xml)?;
+        if factor == 1.0 {
+            return Ok((bytes, id.to_string()));
+        }
+        let dropped = Package::from_reader(std::io::Cursor::new(bytes))?;
+        let editor = crate::groupedit::GroupEditor::open(&dropped, page_index)?;
+        let patches = editor.resize_member(&id.to_string(), (group.width * factor, group.height * factor), (0.5, 0.5), false)?;
+        let resized = Package::from_reader(std::io::Cursor::new(patch_page_cells(&dropped, page_index, &patches)?))?;
+        // resizing writes plain values; the formulas that tie the members to the group go back
+        let mut formulas: BTreeMap<String, ShapeCellPatch> = BTreeMap::new();
+        for (shape, cell, value, formula) in &group.formulas {
+            let patch = formulas.remove(shape).unwrap_or_else(|| ShapeCellPatch::new(shape.clone()));
+            formulas.insert(shape.clone(), patch.set_with_formula(cell.clone(), num_text(value * factor), formula.clone()));
+        }
+        return Ok((patch_page_cells(&resized, page_index, &formulas.into_values().collect::<Vec<_>>())?, id.to_string()));
+    }
     let (mut pin_x, mut pin_y) = (x, y);
     let ends = if let Some((dx, dy)) = vector {
         // centred on the drop point: the pin is the middle of the ends
@@ -2025,16 +2156,7 @@ pub fn add_master_instance(
         px = num_text(pin_x),
         py = num_text(pin_y),
     );
-    let insert = xml
-        .rfind("</Shapes>")
-        .ok_or_else(|| Error("page has no root Shapes element".to_string()))?;
-    xml.insert_str(insert, &shape);
-    let mut extras: BTreeMap<String, Vec<u8>> = BTreeMap::new();
-    extras.insert(page.part.clone(), xml.into_bytes());
-    if let Some((rels_part, rels)) = page_master_relationship(package, page_index, master_id)? {
-        extras.insert(rels_part, rels.into_bytes());
-    }
-    let bytes = write_package(package, extras)?;
+    let bytes = place_instance(package, page_index, master_id, &shape)?;
     if factor == 1.0 {
         return Ok((bytes, id.to_string()));
     }

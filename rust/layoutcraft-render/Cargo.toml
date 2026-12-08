@@ -10,6 +10,7 @@ publish = false
 layoutcraft-model = { path = "../layoutcraft-model" }
 serde_json = { version = "1", features = ["float_roundtrip"] }
 resvg = "0.50"
+roxmltree = "0.21"
 fontdb = "0.24"
 ttf-parser = "0.25"
 

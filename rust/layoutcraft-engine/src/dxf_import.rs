@@ -623,6 +623,7 @@ pub fn import_dxf(engine: &mut Engine, bytes: &[u8]) -> Result<DxfSummary, Strin
 impl Engine {
     /// File > Open of a `.dxf`: the drawing's model space as a new drawing (see the module comment).
     pub fn import_dxf(&mut self, bytes: &[u8]) -> Result<DxfSummary, String> {
+        self.not_while_editing_a_master()?;
         import_dxf(self, bytes)
     }
 }
