@@ -1316,7 +1316,11 @@ impl Theme {
         // 100-103 paint the variant colour instead.
         let variation_matrix = variant_line
             && matrix.is_some_and(|value| (100.0..=103.0).contains(&value.round()));
+        // A line style that names a theme colour of its own (`lt1`, shaded) keeps it whatever the quick style colour is (Visio
+        // reports 200 200 200 for the bus lines of a network diagram whose QuickStyleLineColor is 102).
+        let theme_colour = !style.color.starts_with('#');
         let color = if style.color.eq_ignore_ascii_case("phClr")
+            || theme_colour
             || (color.is_none() && !variation_matrix)
         {
             self.apply_theme_style(style, &ph)?
@@ -2114,6 +2118,19 @@ mod hsl_tests {
 #[cfg(test)]
 mod quick_fill_tests {
     use super::*;
+
+    /// A network diagram's bus has a quick line colour, but its theme line style names `lt1` itself: Visio keeps the style's colour.
+    #[test]
+    fn a_line_style_with_a_theme_colour_of_its_own_keeps_it() {
+        let mut theme = office_theme();
+        theme.present = true;
+        theme.slots.insert("lt1".to_string(), "#ffffff".to_string());
+        theme.slots.insert("variant3".to_string(), "#73ae42".to_string());
+        theme.line_styles = vec![ThemeStyle { color: "lt1".to_string(), modifiers: vec![("shade".to_string(), 58000.0)], ..ThemeStyle::default() }];
+        let line = theme.quick_line_paint(Some(1.0), Some(102.0), true).expect("a line").color;
+        assert_ne!(line, "#73ae42");
+        assert_ne!(line, "#ffffff", "the shade applies");
+    }
 
     /// The Parallel theme of the Azure sequence diagrams lists a literal white as its first fill style. A shape with a quick fill colour and matrix 1
     /// (the activation bars) is painted in that colour by Visio, not white.

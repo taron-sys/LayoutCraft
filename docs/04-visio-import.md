@@ -577,3 +577,10 @@ Measured in Visio (a hidden instance, a stencil master of four top-level shapes)
 that names the master and no master shape, as large as the master's shapes together and centred on the drop point, with a member
 for each top-level shape (`MasterShape`). The members' place and size are formulas on the group (`Sheet.1!Width*...`). The group
 takes nothing from the master's first shape. A master of one shape is dropped as that shape.
+
+## Theme line styles that name a colour
+
+A theme line style can name a theme colour of its own (`lt1` shaded, in the fourth line style of the theme a network
+diagram uses). That colour stands whatever `QuickStyleLineColor` says: COM reports 200 200 200 for bus lines with
+`QuickStyleLineColor` 102, where we drew the dark accent shade. A literal colour in the style is a different case,
+handled as before.
