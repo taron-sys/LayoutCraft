@@ -144,6 +144,7 @@ struct PageEntry {
     variation: Option<usize>,
     /// PageSheet `ThemeIndex` (the gallery number of the page's own theme; 0 = no theme), when the cell is there.
     theme_index: Option<u32>,
+    format_index: Option<(u32, u32)>,
     line_jump: Option<layoutcraft_model::LineJump>,
     /// PageSheet `ShdwOffsetX/Y` in inches: where a legacy (`ShdwPattern`) shadow falls.
     shadow_offset: Option<(f64, f64)>,
@@ -161,6 +162,21 @@ fn page_sheet_theme_index(page: Node<'_, '_>) -> Option<u32> {
             .and_then(|v| v.trim().parse::<u32>().ok())
     };
     cell("ColorSchemeIndex").or_else(|| cell("ThemeIndex"))
+}
+
+/// PageSheet `ThemeIndex` and `EffectSchemeIndex` (the same number when the second is not there): the theme the page uses and the
+/// scheme its fill, line and effect styles come from. The colours can come from a third one (`ColorSchemeIndex`).
+fn page_sheet_format_index(page: Node<'_, '_>) -> Option<(u32, u32)> {
+    let sheet = page.children().find(|n| n.is_element() && n.tag_name().name() == "PageSheet")?;
+    let cell = |name: &str| {
+        sheet
+            .children()
+            .find(|n| n.is_element() && n.tag_name().name() == "Cell" && n.attribute("N") == Some(name))
+            .and_then(|c| c.attribute("V"))
+            .and_then(|v| v.trim().parse::<u32>().ok())
+    };
+    let theme = cell("ThemeIndex")?;
+    Some((theme, cell("EffectSchemeIndex").unwrap_or(theme)))
 }
 
 /// The PageSheet's `ShdwOffsetX/Y`, the offset of every legacy shadow on the page.
@@ -316,6 +332,8 @@ pub struct PageRef {
     pub variation: Option<usize>,
     /// PageSheet `ThemeIndex` (the page's own theme, matched with a theme part's `schemeEnum`), when the cell is there.
     pub theme_index: Option<u32>,
+    /// PageSheet `ThemeIndex` and `EffectSchemeIndex`.
+    pub format_index: Option<(u32, u32)>,
     /// PageSheet line-jump cells, when the page has `LineJumpCode`.
     pub line_jump: Option<layoutcraft_model::LineJump>,
     /// PageSheet `ShdwOffsetX/Y` in inches (legacy shadow offset), when the page sets them.
@@ -567,6 +585,7 @@ impl Package {
                 layers: entry.layers.clone(),
                 variation: entry.variation,
                 theme_index: entry.theme_index,
+                format_index: entry.format_index,
                 line_jump: entry.line_jump.clone(),
                 shadow_offset: entry.shadow_offset,
             });
@@ -588,6 +607,7 @@ impl Package {
                     layers: Vec::new(),
                     variation: None,
                     theme_index: None,
+                    format_index: None,
                     line_jump: None,
                     shadow_offset: None,
                 });
@@ -724,6 +744,7 @@ fn page_entries(pages: Node<'_, '_>) -> Vec<PageEntry> {
             layers: page_sheet_layers(node),
             variation: page_sheet_variation(node),
             theme_index: page_sheet_theme_index(node),
+            format_index: page_sheet_format_index(node),
             line_jump: page_sheet_line_jump(node),
             shadow_offset: page_sheet_shadow_offset(node),
         })

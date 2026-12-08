@@ -243,6 +243,14 @@ Where the theme's first fill style is a literal white, a quick-style shape still
 of sequence diagrams), but not on a page that names no theme: there Visio paints the white (COM: `FillForegnd` of a use-case
 ellipse with matrix 1 and colour 102 is white, its line the colour 102).
 
+## Pages with their own colours or effects
+
+A theme part holds three numbered schemes: colours (`a:clrScheme`), the theme itself (`a:fontScheme`: fonts, variation styles)
+and the fill, line and effect lists (`a:fmtScheme`, numbered in `fmtSchemeEx`). A page names them with `ColorSchemeIndex`,
+`ThemeIndex` and `EffectSchemeIndex`, and one part can hold three different numbers (read from drawings Visio wrote after
+`SetTheme` with a colour set of its own; one page checked against its SVG export). When pages differ, each is resolved from the
+parts that hold its numbers. Drawings whose pages all name the same three keep the earlier rule (the last theme part).
+
 ## Theme and quick styles
 
 Theme loading parses `visio/theme/theme1.xml` and related theme parts, including:
