@@ -494,7 +494,9 @@ pub fn export_scene(model: &Value, page_index: usize, page_svg: &dyn Fn() -> Str
         let rest = &slice[h + 17..];
         let Some(semi) = rest.find(";base64,") else { continue };
         let kind = &rest[..semi];
-        if !["png", "jpeg", "jpg", "gif", "bmp"].contains(&kind) {
+        // an SVG picture of a bitmap shape; a converted metafile (also SVG) is not taken over
+        let vector = kind == "svg+xml" && s.get("image").and_then(|i| i.get("foreignType")).and_then(Value::as_str) == Some("Bitmap");
+        if !vector && !["png", "jpeg", "jpg", "gif", "bmp"].contains(&kind) {
             continue;
         }
         let data_start = semi + 8;
