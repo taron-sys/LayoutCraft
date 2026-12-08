@@ -245,6 +245,9 @@ and the fill, line and effect lists (`a:fmtScheme`, numbered in `fmtSchemeEx`). 
 `SetTheme` with a colour set of its own; one page checked against its SVG export). When pages differ, each is resolved from the
 parts that hold its numbers. Drawings whose pages all name the same three keep the earlier rule (the last theme part).
 
+The set of variation styles a page uses is its `VariationStyleIndex` (else the drawing's), not its colour variation: Visio
+exports a page with colour variation 3 and style variation 0 with the fill style of the first set.
+
 ## Theme and quick styles
 
 Theme loading parses `visio/theme/theme1.xml` and related theme parts, including:

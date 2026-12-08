@@ -224,6 +224,7 @@ pub fn import_document_with(
             Some(index) => base_theme.with_variation(index),
             None => base_theme,
         };
+        theme.style_variation = page.variation_style.or(theme.style_variation);
         theme.legacy_shadow_offset = page.shadow_offset;
         theme.page_without_theme = page.theme_index.is_none() && theme.present;
         theme.parts_ambiguous = !by_page && theme_parts.len() > 1;
@@ -294,7 +295,7 @@ pub fn import_document_with(
         z = 0;
         // Pictures that are part of a master's group body (a rack unit that is one EMF picture) are drawn as children of the group.
         // A page without a background page whose inputs are those of the previous import takes over the output of the top-level shapes that did not change.
-        let cache_key = format!("{page_height:?}|{:?}|{:?}|{:?}|{any_page_themed}|{several_themes}|{}", (page.theme_index, page.format_index), page.variation, page.shadow_offset, background_start);
+        let cache_key = format!("{page_height:?}|{:?}|{:?}|{:?}|{any_page_themed}|{several_themes}|{}", (page.theme_index, page.format_index), (page.variation, page.variation_style), page.shadow_offset, background_start);
         let old_cache = reuse
             .as_ref()
             .and_then(|(_, _, state, _)| state.pages.get(page_index))

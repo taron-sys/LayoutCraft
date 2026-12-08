@@ -145,6 +145,7 @@ struct PageEntry {
     /// PageSheet `ThemeIndex` (the gallery number of the page's own theme; 0 = no theme), when the cell is there.
     theme_index: Option<u32>,
     format_index: Option<(u32, u32)>,
+    variation_style: Option<usize>,
     line_jump: Option<layoutcraft_model::LineJump>,
     /// PageSheet `ShdwOffsetX/Y` in inches: where a legacy (`ShdwPattern`) shadow falls.
     shadow_offset: Option<(f64, f64)>,
@@ -162,6 +163,17 @@ fn page_sheet_theme_index(page: Node<'_, '_>) -> Option<u32> {
             .and_then(|v| v.trim().parse::<u32>().ok())
     };
     cell("ColorSchemeIndex").or_else(|| cell("ThemeIndex"))
+}
+
+/// PageSheet `VariationStyleIndex` (None when absent or 65534 = inherit): which of the theme's sets of variation styles the page uses.
+fn page_sheet_variation_style(page: Node<'_, '_>) -> Option<usize> {
+    page.children()
+        .find(|n| n.is_element() && n.tag_name().name() == "PageSheet")?
+        .children()
+        .find(|n| n.is_element() && n.tag_name().name() == "Cell" && n.attribute("N") == Some("VariationStyleIndex"))
+        .and_then(|c| c.attribute("V"))
+        .and_then(|v| v.trim().parse().ok())
+        .filter(|index| *index != 65534)
 }
 
 /// PageSheet `ThemeIndex` and `EffectSchemeIndex` (the same number when the second is not there): the theme the page uses and the
@@ -334,6 +346,8 @@ pub struct PageRef {
     pub theme_index: Option<u32>,
     /// PageSheet `ThemeIndex` and `EffectSchemeIndex`.
     pub format_index: Option<(u32, u32)>,
+    /// PageSheet `VariationStyleIndex`, when the page overrides it.
+    pub variation_style: Option<usize>,
     /// PageSheet line-jump cells, when the page has `LineJumpCode`.
     pub line_jump: Option<layoutcraft_model::LineJump>,
     /// PageSheet `ShdwOffsetX/Y` in inches (legacy shadow offset), when the page sets them.
@@ -586,6 +600,7 @@ impl Package {
                 variation: entry.variation,
                 theme_index: entry.theme_index,
                 format_index: entry.format_index,
+                variation_style: entry.variation_style,
                 line_jump: entry.line_jump.clone(),
                 shadow_offset: entry.shadow_offset,
             });
@@ -608,6 +623,7 @@ impl Package {
                     variation: None,
                     theme_index: None,
                     format_index: None,
+                    variation_style: None,
                     line_jump: None,
                     shadow_offset: None,
                 });
@@ -745,6 +761,7 @@ fn page_entries(pages: Node<'_, '_>) -> Vec<PageEntry> {
             variation: page_sheet_variation(node),
             theme_index: page_sheet_theme_index(node),
             format_index: page_sheet_format_index(node),
+            variation_style: page_sheet_variation_style(node),
             line_jump: page_sheet_line_jump(node),
             shadow_offset: page_sheet_shadow_offset(node),
         })
