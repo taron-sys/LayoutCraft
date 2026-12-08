@@ -1315,6 +1315,19 @@ impl Theme {
         self.font_styles.get(index).copied()
     }
 
+    /// The gradient of the fill style `matrix` selects, built on the colour `base`.
+    pub fn quick_fill_gradient(&self, matrix: Option<f64>, base: &str) -> Option<Value> {
+        self.quick_style(matrix, "fill")?.gradient.as_ref().map(|gradient| self.gradient_json(gradient, base))
+    }
+
+    /// The theme's gradient for a shape whose `FillForegnd` holds an evaluated colour. An inherited cell is the colour Visio put the
+    /// gradient on; a colour of the shape's own does not change it, so the quick style's colour stays.
+    pub fn saved_fill_gradient(&self, matrix: Option<f64>, saved: Option<&crate::shapes::Cell>, quick: Option<&QuickPaint>) -> Option<Value> {
+        let quick = quick?.gradient.as_ref()?;
+        let base = saved.filter(|cell| cell.formula.as_deref() == Some("Inh")).and_then(|cell| self.color_of(cell));
+        base.and_then(|base| self.quick_fill_gradient(matrix, &base)).or_else(|| Some(quick.clone()))
+    }
+
     pub fn quick_fill_paint(&self, matrix: Option<f64>, color: Option<f64>) -> Option<QuickPaint> {
         let style = self.quick_style(matrix, "fill")?;
         let ph = color
