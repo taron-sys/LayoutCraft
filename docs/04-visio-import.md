@@ -570,3 +570,9 @@ records on the media record (`displayWidth`, the first shape's width).
 `HideText` hides a master-backed group's own label (cached value, even when the
 formula reads an action row); nested `Type="Shape"` children are left alone because
 Visio still shows the text their parent group carries.
+
+## A 1-D master that does not run level
+
+Measured in Visio (a hidden instance) on masters that point up, down and right to left, with and without a height: the drop puts
+the pin on the drop point and keeps the master's own direction between `BeginX`/`BeginY` and `EndX`/`EndY`. The masters probed
+had their pin in the middle of the line.

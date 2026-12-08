@@ -1981,8 +1981,29 @@ pub fn add_master_instance(
     let target_ratio = crate::pageops::page_scale_ratio(package, page_index).unwrap_or(1.0);
     let factor = if master.page_ratio > 0.0 && target_ratio >= 1.0 - 1e-9 { master.page_ratio / target_ratio } else { 1.0 };
     let factor = if (factor - 1.0).abs() < 1e-9 { 1.0 } else { factor };
+    // A master whose own ends do not run level and left to right (a card or a drive that stands upright) keeps its direction: Visio
+    // puts the pin on the drop point and the ends along that angle (probed: up, down, right to left, with and without height).
+    let turned = if one_d && vector.is_none() {
+        let along = top_cell("EndX").zip(top_cell("BeginX")).map(|(end, begin)| end - begin);
+        let across = top_cell("EndY").zip(top_cell("BeginY")).map(|(end, begin)| end - begin);
+        along.zip(across).filter(|(dx, dy)| dy.abs() > 1e-3 || *dx < -1e-3).map(|(dx, dy)| dy.atan2(dx))
+    } else {
+        None
+    };
     let (mut pin_x, mut pin_y) = (x, y);
-    let ends = if let Some((dx, dy)) = vector {
+    let ends = if let Some(angle) = turned {
+        let width = top_cell("Width").unwrap_or(1.0);
+        let before = top_cell("LocPinX").unwrap_or(width / 2.0) * factor;
+        let (sin, cos) = angle.sin_cos();
+        let (bx, by) = (x - before * cos, y - before * sin);
+        format!(
+            "<Cell N='BeginX' V='{}'/><Cell N='BeginY' V='{}'/><Cell N='EndX' V='{}'/><Cell N='EndY' V='{}'/>",
+            num_text(bx),
+            num_text(by),
+            num_text(bx + width * factor * cos),
+            num_text(by + width * factor * sin)
+        )
+    } else if let Some((dx, dy)) = vector {
         // centred on the drop point: the pin is the middle of the ends
         let (dx, dy) = (dx * factor, dy * factor);
         format!(
@@ -2042,7 +2063,7 @@ pub fn add_master_instance(
     // cells of an instance whose Width changed), about its centre for a symbol and about its pin for any other shape.
     let dropped = Package::from_reader(std::io::Cursor::new(bytes))?;
     let (w, h) = (top_cell("Width").unwrap_or(0.0), top_cell("Height").unwrap_or(0.0));
-    let anchor = if symbol {
+    let anchor = if symbol && turned.is_none() {
         // x: centred on the drop point; y: the pin height stays where the drop put it
         (0.5, if h.abs() > 1e-9 { top_cell("LocPinY").unwrap_or(0.0) / h } else { 0.0 })
     } else {
