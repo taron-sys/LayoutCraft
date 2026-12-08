@@ -541,6 +541,11 @@ be rebuilt into a fresh `.vsdx` from the imported model.
 
 For a prioritised list see [Known gaps](07-known-gaps.md).
 
+## Shadows and the picture's bounds
+
+The shadow widens the picture by what is drawn. Where the drawing is much shorter than its box along an axis (a cloud in a
+square box), the shadow follows the drawing, as the box itself already does (Visio's PNG export of a network diagram).
+
 ## Layers and guides
 
 The PageSheet `Layer` section (one row per layer, `IX` = layer index) imports to
