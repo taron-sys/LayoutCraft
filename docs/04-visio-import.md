@@ -296,6 +296,16 @@ On save, an unchanged label keeps the source runs; editing the plain label
 collapses that shape to one run. Fresh/rebuilt shapes write the stored runs,
 paragraphs and fields back.
 
+## Line height with several text sizes
+
+Measured in Visio (a hidden instance, PNG export of boxes with a 40 pt first line and 10 pt lines under it): each line is as
+high as its own largest characters, the line break included, so small lines under a heading stand close. We do not keep the
+format of a line break on its own: an empty line takes the size of the line before it, and a larger break at the end of a line
+does not raise it.
+
+The estimate of the page's picture bounds still counts a line of a centred or bottom-aligned block at least as high as the
+shape's first text: on posters with a large heading over smaller lines, Visio's picture reaches as far as that estimate.
+
 ## Connectors
 
 Connector import:
@@ -570,16 +580,6 @@ records on the media record (`displayWidth`, the first shape's width).
 `HideText` hides a master-backed group's own label (cached value, even when the
 formula reads an action row); nested `Type="Shape"` children are left alone because
 Visio still shows the text their parent group carries.
-
-## Line height with several text sizes
-
-Measured in Visio (a hidden instance, PNG export of boxes with a 40 pt first line and 10 pt lines under it): each line is as
-high as its own largest characters, the line break included, so small lines under a heading stand close. We do not keep the
-format of a line break on its own: an empty line takes the size of the line before it, and a larger break at the end of a line
-does not raise it.
-
-The estimate of the page's picture bounds still counts a line of a centred or bottom-aligned block at least as high as the
-shape's first text: on posters with a large heading over smaller lines, Visio's picture reaches as far as that estimate.
 
 ## A master of several shapes
 
