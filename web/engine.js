@@ -96,6 +96,10 @@ export async function loadEngine(source) {
       both.set(bytes, head.length);
       return JSON.parse(withBytes(both, (ptr, len) => x.vl_stencil_add_svg(index, ptr, len)));
     },
+    /** Whether shapes of a stencil can be added, changed and saved. */
+    stencilWritable: (index) => x.vl_stencil_writable(index) === 1,
+    /** "rename" (arg: name), "delete", "duplicate", "move" (arg: place), "undo" or "redo": {masters, ..}. */
+    stencilChange: (index, what, id = '', arg = '') => JSON.parse(withBytes(encoder.encode(`${what}\n${id}\n${arg}`), (ptr, len) => x.vl_stencil_change(index, ptr, len))),
     /** The .vssx file of a stencil that takes shapes. */
     stencilExport(index) {
       check(x.vl_stencil_export(index));

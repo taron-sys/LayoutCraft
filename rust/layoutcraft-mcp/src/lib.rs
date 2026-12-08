@@ -607,6 +607,30 @@ impl Server {
                 }
                 Ok(pretty(&answer))
             }
+            "edit_stencil" => {
+                let full = self.inside(a.get("path"))?;
+                let ending = full.extension().and_then(|e| e.to_str()).map(str::to_ascii_lowercase).unwrap_or_default();
+                if ending != "vssx" && ending != "vssm" {
+                    return Err("only a .vssx stencil can be changed".into());
+                }
+                let what = a.get("change").and_then(Value::as_str).unwrap_or("");
+                if !["rename", "delete", "duplicate", "move"].contains(&what) {
+                    return Err("change must be rename, delete, duplicate or move".into());
+                }
+                let master = a.get("master").map(id_text).unwrap_or_default();
+                let arg = match what {
+                    "rename" => a.get("name").and_then(Value::as_str).unwrap_or("").to_string(),
+                    "move" => a.get("to").and_then(Value::as_u64).ok_or("give the place to move to as \"to\", 0 for the first")?.to_string(),
+                    _ => String::new(),
+                };
+                let opened: Value = serde_json::from_str(&self.engine.stencil_open(std::fs::read(&full).map_err(|e| e.to_string())?)?).map_err(|e| e.to_string())?;
+                let index = opened["index"].as_u64().ok_or("no such stencil")? as usize;
+                let changed = self.engine.stencil_change(index, what, &master, &arg).and_then(|changed| Ok((changed, self.engine.stencil_export(index)?)));
+                self.engine.stencil_close(index);
+                let (changed, bytes) = changed?;
+                craft_atomic::atomic_write(&full, &bytes).map_err(|e| e.to_string())?;
+                Ok(pretty(&serde_json::from_str::<Value>(&changed).map_err(|e| e.to_string())?))
+            }
             "drop_master" => {
                 let p = self.page(a)?;
                 let stencil = a.get("stencil").and_then(Value::as_u64).ok_or("no such stencil")? as usize;
@@ -846,7 +870,7 @@ mod tests {
         let got = s.handle(&json!({"jsonrpc":"2.0","id":1,"method":"tools/list"})).unwrap()["result"].clone();
         let want: Value = serde_json::from_str(TOOLS_LIST).unwrap();
         assert_eq!(got, want);
-        assert_eq!(want["tools"].as_array().unwrap().len(), 52);
+        assert_eq!(want["tools"].as_array().unwrap().len(), 53);
     }
 
     fn call(s: &mut Server, name: &str, args: Value) -> (bool, String) {
@@ -983,6 +1007,14 @@ mod tests {
         assert!(!err && text.contains("Box.2"), "{text}");
         assert!(call(&mut s, "save_to_stencil", json!({"path":"../out.vssx","ids":[id]})).0, "outside the root");
         assert!(call(&mut s, "save_to_stencil", json!({"path":"own.vsdx","ids":[id]})).0, "not a stencil name");
+        // a master of the file is renamed and the file saved
+        let (_, listed) = call(&mut s, "save_to_stencil", json!({"path":"own.vssx","ids":[id],"name":"Third"}));
+        let master = serde_json::from_str::<Value>(&listed).unwrap()["master"].clone();
+        let (err, text) = call(&mut s, "edit_stencil", json!({"path":"own.vssx","change":"rename","master":master,"name":"Lid"}));
+        assert!(!err && text.contains("Lid"), "{text}");
+        let (_, text) = call(&mut s, "open_stencil", json!({"path":"own.vssx"}));
+        assert!(text.contains("Lid") && !text.contains("Third"), "{text}");
+        assert!(call(&mut s, "edit_stencil", json!({"path":"../own.vssx","change":"delete","master":"2"})).0, "outside the root");
         std::fs::remove_dir_all(&root).ok();
     }
 
