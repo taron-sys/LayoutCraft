@@ -577,3 +577,9 @@ Measured in Visio (a hidden instance, a stencil master of four top-level shapes)
 that names the master and no master shape, as large as the master's shapes together and centred on the drop point, with a member
 for each top-level shape (`MasterShape`). The members' place and size are formulas on the group (`Sheet.1!Width*...`). The group
 takes nothing from the master's first shape. A master of one shape is dropped as that shape.
+
+## The stored path of a turned line
+
+Where a line's stored geometry lies away from `BeginX`/`EndX` we draw the stored path. That geometry is in the shape's own
+frame: `Angle` and the flips apply. Without them every turned line looked "away" and was drawn unturned (a schematic's
+vertical pin lines as long horizontal strokes; COM gives them vertical begin and end points).

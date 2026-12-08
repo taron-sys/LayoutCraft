@@ -3318,10 +3318,15 @@ fn stored_geometry_ends(node: &ResolvedShape, parent: &Transform, page_height: f
     let loc_y = cell_num(node, "LocPinY").unwrap_or(0.0);
     let (w_in, h_in) = (cell_num(node, "Width").unwrap_or(0.0), cell_num(node, "Height").unwrap_or(0.0));
     let section = node.sections.iter().find(|section| section.name == "Geometry")?;
+    // the path is in the shape's own frame: flipped and turned about the pin (a vertical line is a turned horizontal one)
+    let (sin, cos) = cell_num(node, "Angle").unwrap_or(0.0).sin_cos();
+    let flip = |name: &str| if cell_num(node, name).is_some_and(|value| value != 0.0) { -1.0 } else { 1.0 };
+    let (flip_x, flip_y) = (flip("FlipX"), flip("FlipY"));
     let mut points = section.rows.iter().filter_map(|row| {
         let (x, y) = (row_cell_num(row, "X")?, row_cell_num(row, "Y")?);
         let (x, y) = if row.row_type.as_deref().unwrap_or("").starts_with("Rel") { (x * w_in, y * h_in) } else { (x, y) };
-        Some(connector_page_point(parent, page_height, pin_x - loc_x + x, pin_y - loc_y + y))
+        let (dx, dy) = ((x - loc_x) * flip_x, (y - loc_y) * flip_y);
+        Some(connector_page_point(parent, page_height, pin_x + dx * cos - dy * sin, pin_y + dx * sin + dy * cos))
     });
     let first = points.next()?;
     let last = points.last()?;
