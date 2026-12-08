@@ -455,6 +455,8 @@ pub struct Theme {
     pub colors: BTreeMap<String, String>,
     pub slots: BTreeMap<String, String>,
     pub variations: Vec<BTreeMap<String, String>>,
+    /// `VariationStyleIndex`: the set of variation styles in use. A drawing that names none keeps the colour variation's number.
+    pub style_variation: Option<usize>,
     pub active_variation: usize,
     pub name: String,
     pub scheme_enum: Option<String>,
@@ -549,6 +551,7 @@ impl Theme {
         theme.slots.clear();
         theme.variations.clear();
         theme.active_variation = 0;
+        theme.style_variation = None;
         theme.name.clear();
         theme.scheme_enum = None;
 
@@ -681,6 +684,13 @@ impl Theme {
             {
                 theme.active_variation = index;
             }
+            theme.style_variation = document
+                .descendants()
+                .filter(|node| node.is_element() && node.tag_name().name() == "Cell")
+                .filter(|node| node.attribute("N") == Some("VariationStyleIndex"))
+                .filter_map(|node| node.attribute("V"))
+                .filter_map(|value| value.parse::<usize>().ok())
+                .find(|index| *index != 65534);
         }
         for (key, hex) in &theme.variations[theme.active_variation] {
             theme.slots.insert(key.clone(), hex.clone());
@@ -1221,7 +1231,7 @@ impl Theme {
             value as usize - 1
         } else if (100.0..=103.0).contains(&value) {
             let scheme_index = self
-                .active_variation
+                .style_variation.unwrap_or(self.active_variation)
                 .min(self.variation_style_schemes.len().saturating_sub(1));
             let scheme = self.variation_style_schemes.get(scheme_index)?;
             let variant = scheme.variants.get(value as usize - 100)?;
@@ -1268,7 +1278,7 @@ impl Theme {
         }
         if (100.0..=103.0).contains(&value) {
             let scheme_index = self
-                .active_variation
+                .style_variation.unwrap_or(self.active_variation)
                 .min(self.variation_style_schemes.len().saturating_sub(1));
             let scheme = self.variation_style_schemes.get(scheme_index)?;
             let variant = scheme.variants.get(value as usize - 100)?;
@@ -1297,7 +1307,7 @@ impl Theme {
         let index = if (1.0..=6.0).contains(&value) {
             value as usize - 1
         } else if (100.0..=103.0).contains(&value) {
-            let scheme_index = self.active_variation.min(self.variation_style_schemes.len().saturating_sub(1));
+            let scheme_index = self.style_variation.unwrap_or(self.active_variation).min(self.variation_style_schemes.len().saturating_sub(1));
             self.variation_style_schemes.get(scheme_index)?.variants.get(value as usize - 100)?.font_idx.saturating_sub(1)
         } else {
             return None;
@@ -1573,6 +1583,7 @@ fn office_theme_with_colors(colors: BTreeMap<String, String>) -> Theme {
         slots,
         variations,
         active_variation: 0,
+        style_variation: None,
         name: "Office".to_string(),
         scheme_enum: None,
         part_slots: BTreeMap::new(),
