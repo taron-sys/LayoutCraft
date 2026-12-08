@@ -177,6 +177,12 @@ them.
 The importer is designed for rendering, not for reconstructing a ShapeSheet.
 Unsupported geometry falls back to cached values or is approximated.
 
+## The stored path of a turned line
+
+Where a line's stored geometry lies away from `BeginX`/`EndX` we draw the stored path. That geometry is in the shape's own
+frame: `Angle` and the flips apply. Without them every turned line looked "away" and was drawn unturned (a schematic's
+vertical pin lines as long horizontal strokes; COM gives them vertical begin and end points).
+
 ## Units
 
 `inches(cell)` returns the cell's cached `V` directly. This is intentional:
