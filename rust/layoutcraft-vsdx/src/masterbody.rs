@@ -1367,6 +1367,10 @@ fn child_paint(
             fill = Some(if large { tint(&quick, 85.0) } else { quick });
         }
     }
+    // As in `resolve_style`: an evaluated colour does not replace the theme's gradient.
+    if fill_gradient.is_none() && numeric(pick_with(&chain, "FillGradientEnabled", &[])).is_some_and(|value| value != 0.0) {
+        fill_gradient = quick_fill_paint.as_ref().and_then(|quick| quick.gradient.clone());
+    }
     let fill_role = "fill";
     if fill.is_none() && !neutral_theme {
         fill = theme.themed_color(fill_cell, fill_role);

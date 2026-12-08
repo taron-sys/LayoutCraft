@@ -265,6 +265,12 @@ A line style of the theme that is a shaded scheme colour (`lt1` at 58 percent, a
 shape's `QuickStyleLineColor` says (Visio through COM: `LineColor` of a network diagram's Ethernet legs is RGB 200 200 200 with
 quick-style colour 102). A plain white entry still takes the quick-style colour.
 
+## Theme gradients on saved drawings
+
+A themed shape of a saved drawing keeps the evaluated colour in `FillForegnd` and writes no gradient rows. `FillGradientEnabled`
+1 says that the theme's gradient is painted over that colour (Visio's PNG export of icon drawings under the built-in themes; a
+new `FillForegnd` on such a shape does not change what is painted either). We took the saved colour as the whole fill.
+
 ## Styling
 
 - `styleOf` collects fill, stroke, stroke width and dash from the shape, master
