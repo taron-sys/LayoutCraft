@@ -12,6 +12,7 @@ pub mod dxf_import;
 pub mod drawio_shapes;
 pub mod dxf;
 pub mod excalidraw_export;
+mod filled;
 pub mod excalidraw_import;
 pub mod inventory;
 mod not_a_drawing;
@@ -53,11 +54,23 @@ impl Direction {
     }
 }
 
+/// What an SVG file can become (`Engine::svg_choice`).
+pub struct SvgChoice {
+    /// The picture, drawn as PNG, for a preview.
+    pub png: Vec<u8>,
+    /// What neither form can keep.
+    pub notes: Vec<String>,
+    /// For editable shapes: what they cannot keep, or why the file cannot become shapes.
+    pub shapes: Result<Vec<String>, String>,
+}
+
 /// The open drawing and everything an edit session keeps next to it. The fields are public while the wasm crate
 /// still holds functions that have not moved into methods yet (they go away as the methods arrive).
 #[derive(Default)]
 pub struct Engine {
     pub document: Option<Document>,
+    /// See `take_picture_notice`.
+    picture_notice: Option<String>,
     /// What the last import numbered (media), so that an edit re-imports only the pages it changed.
     pub import_state: Option<layoutcraft_vsdx::ImportState>,
     pub package: Option<Package>,
@@ -74,6 +87,8 @@ pub struct Engine {
     declared: Option<(usize, u64, BTreeMap<String, bool>)>,
     /// External stencils opened next to the drawing (`None` = closed); they survive `open`.
     pub stencils: Vec<Option<Package>>,
+    /// For stencils that were changed: the earlier states (to undo) and the undone ones (to redo).
+    stencil_history: std::collections::BTreeMap<usize, (Vec<Package>, Vec<Package>)>,
     /// The index of the built-in "Basic shapes" stencil in `stencils`, once it was opened.
     pub builtin_stencil: Option<usize>,
     /// `Connect` rows (old ids) of the connectors on the clipboard whose ends stay glued.
@@ -83,6 +98,8 @@ pub struct Engine {
     /// Set when the open drawing was converted from an old Visio format (`.vsd`, `.vdx`, ...): what the user has to know.
     /// The drawing is a new `.vsdx` package from then on; the old file is never written.
     pub conversion: Option<Conversion>,
+    /// While a master is edited: the session put aside, the stencil and the master.
+    master_view: Option<Box<(Engine, usize, String)>>,
 }
 
 /// How the open drawing came out of an old format.
@@ -135,6 +152,7 @@ impl Engine {
     /// Open a VSDX / VSTX from its bytes: the undo history, redo states and the clipboard are cleared (opened stencils stay).
     /// A drawing in an old format (binary or XML) is converted first; [`Engine::conversion`] then says so.
     pub fn open(&mut self, bytes: Vec<u8>) -> Result<(), String> {
+        self.not_while_editing_a_master()?;
         let (bytes, conversion) = as_package_bytes(bytes)?;
         // Same path as the wasm build always used for a first import (a package without `source`).
         let package = Package::from_reader(std::io::Cursor::new(bytes.clone())).map_err(|error| not_a_drawing::unreadable(&bytes, &error.to_string()))?;
@@ -166,6 +184,7 @@ impl Engine {
 
     /// Start a new, empty drawing: one page of `width` x `height` inches (shown in millimetres when `metric`) called `name`.
     pub fn new_blank(&mut self, width: f64, height: f64, metric: bool, name: &str) -> Result<(), String> {
+        self.not_while_editing_a_master()?;
         let options = layoutcraft_vsdx::BlankOptions { width_in: width, height_in: height, metric, name: name.to_string() };
         let bytes = layoutcraft_vsdx::write_blank_document(&options).map_err(|e| e.to_string())?;
         let package = Package::from_bytes(&bytes).map_err(|e| e.to_string())?;
@@ -339,7 +358,35 @@ impl Engine {
     /// Put a picture file on `page` at its own size (96 pixels to the inch, smaller if the page needs it), centred on
     /// (`x`, `y`) in page inches (y up). ONE undo step; returns the new shape's ID.
     pub fn place_picture(&mut self, page: usize, data: &[u8], x: f64, y: f64) -> Result<String, String> {
-        let (width, height) = layoutcraft_vsdx::draw::picture_size(data).ok_or("the file is not a PNG, JPEG, GIF or BMP picture that can be read")?;
+        let (width, height) = if layoutcraft_render::svgfile::is_svg(data) {
+            let picture = layoutcraft_render::svgfile::load(data)?;
+            (picture.width.ceil() as u32, picture.height.ceil() as u32)
+        } else {
+            layoutcraft_vsdx::draw::picture_size(data).ok_or("the file is not a PNG, JPEG, GIF, BMP or SVG picture that can be read")?
+        };
+        let [x0, y0, x1, y1] = self.placed_box(page, width, height, x, y)?;
+        self.insert_picture(page, data, x0, y0, x1, y1)
+    }
+
+    /// `insert_svg_shapes` at the file's own size, centred on (`x`, `y`), as `place_picture` does for the picture.
+    pub fn place_svg_shapes(&mut self, page: usize, data: &[u8], x: f64, y: f64) -> Result<String, String> {
+        let picture = layoutcraft_render::svgfile::load(data)?;
+        let [x0, y0, x1, y1] = self.placed_box(page, picture.width.ceil() as u32, picture.height.ceil() as u32, x, y)?;
+        self.insert_svg_shapes(page, data, x0, y0, x1, y1)
+    }
+
+    /// What an SVG file can become, for the question asked before it is brought in. `Err`: it cannot be brought in at all.
+    pub fn svg_choice(&self, data: &[u8]) -> Result<SvgChoice, String> {
+        if !layoutcraft_render::svgfile::is_svg(data) {
+            return Err("the file is not an SVG picture".to_string());
+        }
+        let picture = layoutcraft_render::svgfile::load(data)?;
+        let shapes = layoutcraft_render::svgart::art(&picture.svg).map(|art| art.notes);
+        Ok(SvgChoice { png: picture.png, notes: picture.notes, shapes })
+    }
+
+    /// The box of a picture of `width` x `height` pixels centred on (`x`, `y`).
+    fn placed_box(&self, page: usize, width: u32, height: u32, x: f64, y: f64) -> Result<[f64; 4], String> {
         let package = self.package_ref()?;
         let pages = package.pages().map_err(|e| e.to_string())?;
         let size = pages.get(page).ok_or("no such page")?;
@@ -349,13 +396,41 @@ impl Engine {
         let scale = (page_width * 0.8 / w).min(page_height * 0.8 / h).min(1.0);
         // a tiny picture is still large enough to pick up
         let (w, h) = ((w * scale).max(0.1), (h * scale).max(0.1));
-        self.insert_picture(page, data, x - w / 2.0, y - h / 2.0, x + w / 2.0, y + h / 2.0)
+        Ok([x - w / 2.0, y - h / 2.0, x + w / 2.0, y + h / 2.0])
     }
 
-    /// Insert a picture (PNG, JPEG, GIF or BMP bytes) in the box (x0,y0)-(x1,y1).
-    pub fn insert_picture(&mut self, page: usize, data: &[u8], x0: f64, y0: f64, x1: f64, y1: f64) -> Result<String, String> {
+    /// An SVG file as editable shapes in the box (x0,y0)-(x1,y1): one shape for each path, grouped when there are several.
+    /// Returns the top shape's id; `take_picture_notice` says what could not be carried over (then the picture may be better).
+    pub fn insert_svg_shapes(&mut self, page: usize, data: &[u8], x0: f64, y0: f64, x1: f64, y1: f64) -> Result<String, String> {
+        if !layoutcraft_render::svgfile::is_svg(data) {
+            return Err("only an SVG file can be inserted as editable shapes".to_string());
+        }
+        let picture = layoutcraft_render::svgfile::load(data)?;
+        let art = layoutcraft_render::svgart::art(&picture.svg)?;
         let package = self.package_ref()?;
-        let (bytes, id) = layoutcraft_vsdx::draw::insert_picture(package, page, data, x0, y0, x1, y1).map_err(|e| e.to_string())?;
+        let (bytes, id) = layoutcraft_vsdx::artwrite::insert_art(package, page, &art, x0, y0, x1, y1).map_err(|e| e.to_string())?;
+        let notes: Vec<String> = picture.notes.into_iter().chain(art.notes).collect();
+        self.picture_notice = (!notes.is_empty()).then(|| notes.join(" "));
+        self.commit(bytes)?;
+        Ok(id)
+    }
+
+    /// What had to be left out of the last SVG picture that was inserted, once; `None` when it came in whole.
+    pub fn take_picture_notice(&mut self) -> Option<String> {
+        self.picture_notice.take()
+    }
+
+    /// Insert a picture (PNG, JPEG, GIF, BMP or SVG bytes) in the box (x0,y0)-(x1,y1). An SVG is cleaned first (nothing outside
+    /// the file is loaded), kept as SVG and also drawn as PNG for other programs; see `take_picture_notice`.
+    pub fn insert_picture(&mut self, page: usize, data: &[u8], x0: f64, y0: f64, x1: f64, y1: f64) -> Result<String, String> {
+        let svg = layoutcraft_render::svgfile::is_svg(data).then(|| layoutcraft_render::svgfile::load(data)).transpose()?;
+        let package = self.package_ref()?;
+        let (bytes, id) = match &svg {
+            Some(picture) => layoutcraft_vsdx::draw::insert_svg_picture(package, page, &picture.png, &picture.svg, x0, y0, x1, y1),
+            None => layoutcraft_vsdx::draw::insert_picture(package, page, data, x0, y0, x1, y1),
+        }
+        .map_err(|e| e.to_string())?;
+        self.picture_notice = svg.filter(|picture| !picture.notes.is_empty()).map(|picture| picture.notes.join(" "));
         self.commit(bytes)?;
         Ok(id)
     }
@@ -1487,10 +1562,189 @@ impl Engine {
         let ids = self.with_contents(page, ids);
         let stencil = self.writable_stencil(index)?;
         let (bytes, id, name) = layoutcraft_vsdx::stencil_write::add_master_from_shapes(stencil, self.package_ref()?, page, &ids, name).map_err(|e| e.to_string())?;
+        let masters = self.stencil_replace(index, bytes)?;
+        Ok(serde_json::json!({ "id": id, "name": name, "masters": masters }).to_string())
+    }
+
+    /// Stencil `index` becomes `bytes`; the state before can be brought back with `stencil_undo`. Returns its masters.
+    fn stencil_replace(&mut self, index: usize, bytes: Vec<u8>) -> Result<serde_json::Value, String> {
+        const DEPTH: usize = 30;
         let package = Package::from_bytes(&bytes).map_err(|e| e.to_string())?;
         let masters = layoutcraft_vsdx::stencil::master_list(&package).map_err(|e| e.to_string())?;
-        self.stencils[index] = Some(package);
-        Ok(serde_json::json!({ "id": id, "name": name, "masters": masters }).to_string())
+        if let Some(old) = self.stencils.get_mut(index).ok_or("no such stencil")?.replace(package) {
+            let (undo, redo) = self.stencil_history.entry(index).or_default();
+            undo.push(old);
+            if undo.len() > DEPTH {
+                undo.remove(0);
+            }
+            redo.clear();
+        }
+        Ok(masters)
+    }
+
+    /// Give master `id` of stencil `index` another name. JSON `{name, masters}`; the name gets a number when it is taken.
+    pub fn stencil_rename_master(&mut self, index: usize, id: &str, name: &str) -> Result<String, String> {
+        let (bytes, name) = layoutcraft_vsdx::stencil_manage::rename_master(self.writable_stencil(index)?, id, name).map_err(|e| e.to_string())?;
+        let masters = self.stencil_replace(index, bytes)?;
+        Ok(serde_json::json!({ "name": name, "masters": masters }).to_string())
+    }
+
+    /// Take master `id` out of stencil `index`. JSON `{masters}`.
+    pub fn stencil_delete_master(&mut self, index: usize, id: &str) -> Result<String, String> {
+        let bytes = layoutcraft_vsdx::stencil_manage::delete_master(self.writable_stencil(index)?, id).map_err(|e| e.to_string())?;
+        let masters = self.stencil_replace(index, bytes)?;
+        Ok(serde_json::json!({ "masters": masters }).to_string())
+    }
+
+    /// A copy of master `id` behind it. JSON `{id, name, masters}`.
+    pub fn stencil_duplicate_master(&mut self, index: usize, id: &str) -> Result<String, String> {
+        let (bytes, copy, name) = layoutcraft_vsdx::stencil_manage::duplicate_master(self.writable_stencil(index)?, id).map_err(|e| e.to_string())?;
+        let masters = self.stencil_replace(index, bytes)?;
+        Ok(serde_json::json!({ "id": copy, "name": name, "masters": masters }).to_string())
+    }
+
+    /// Move master `id` to place `to` (0 = first). JSON `{masters}`.
+    pub fn stencil_move_master(&mut self, index: usize, id: &str, to: usize) -> Result<String, String> {
+        let bytes = layoutcraft_vsdx::stencil_manage::move_master(self.writable_stencil(index)?, id, to).map_err(|e| e.to_string())?;
+        let masters = self.stencil_replace(index, bytes)?;
+        Ok(serde_json::json!({ "masters": masters }).to_string())
+    }
+
+    /// The stencil changes by name, for the hosts that pass them as text: "rename" (`arg`: the new name), "delete", "duplicate",
+    /// "move" (`arg`: the new place, 0 = first), "undo" and "redo".
+    pub fn stencil_change(&mut self, index: usize, what: &str, id: &str, arg: &str) -> Result<String, String> {
+        match what {
+            "rename" => self.stencil_rename_master(index, id, arg),
+            "delete" => self.stencil_delete_master(index, id),
+            "duplicate" => self.stencil_duplicate_master(index, id),
+            "move" => {
+                let to = arg.trim().parse().map_err(|_| "the place to move to is a number, 0 for the first".to_string())?;
+                self.stencil_move_master(index, id, to)
+            }
+            "undo" => self.stencil_undo(index, false),
+            "redo" => self.stencil_undo(index, true),
+            _ => Err(format!("unknown stencil change {what}")),
+        }
+    }
+
+    /// Master `id` of stencil `index` as a drawing of one page, to be edited in a view of its own (`stencil_save_master` puts it
+    /// back).
+    pub fn stencil_master_drawing(&self, index: usize, id: &str) -> Result<Vec<u8>, String> {
+        layoutcraft_vsdx::stencil_edit::master_drawing(self.writable_stencil(index)?, id).map_err(|e| e.to_string())
+    }
+
+    /// Edit master `id` of stencil `index`: the drawing is put aside whole (with its undo steps) and the master is the open
+    /// drawing, until `end_master_edit`. The stencils and the clipboard stay.
+    pub fn begin_master_edit(&mut self, index: usize, id: &str) -> Result<(), String> {
+        if self.master_view.is_some() {
+            return Err("a stencil shape is being edited already".to_string());
+        }
+        let mut view = Engine::default();
+        view.open(self.stencil_master_drawing(index, id)?)?;
+        let mut kept = std::mem::replace(self, view);
+        self.carry_over(&mut kept);
+        self.master_view = Some(Box::new((kept, index, id.to_string())));
+        Ok(())
+    }
+
+    /// Opening another drawing would be saved into the master, so it waits.
+    pub(crate) fn not_while_editing_a_master(&self) -> Result<(), String> {
+        match self.master_view {
+            Some(_) => Err("finish editing the stencil shape first (save it to the stencil, or go back)".to_string()),
+            None => Ok(()),
+        }
+    }
+
+    /// The stencil of the master that is being edited.
+    pub fn master_edit(&self) -> Option<usize> {
+        self.master_view.as_ref().map(|view| view.1)
+    }
+
+    /// Finish editing a master and show the drawing again; `save` puts the master back first, and when that fails the edit goes
+    /// on. JSON `{index, saved, masters}` (`masters` when saved).
+    pub fn end_master_edit(&mut self, save: bool) -> Result<String, String> {
+        let (index, id) = self.master_view.as_ref().map(|view| (view.1, view.2.clone())).ok_or("no stencil shape is being edited")?;
+        let mut done = serde_json::json!({ "index": index, "saved": save });
+        if save {
+            let bytes = self.export().ok_or("the stencil shape has no content")?.to_vec();
+            let saved: serde_json::Value = serde_json::from_str(&self.stencil_save_master(index, &id, &bytes)?).map_err(|e| e.to_string())?;
+            done["masters"] = saved["masters"].clone();
+        }
+        let (mut kept, _, _) = *self.master_view.take().ok_or("no stencil shape is being edited")?;
+        kept.carry_over(self);
+        *self = kept;
+        Ok(done.to_string())
+    }
+
+    /// Take over from `other` what belongs to the host and not to one drawing.
+    fn carry_over(&mut self, other: &mut Engine) {
+        std::mem::swap(&mut self.clipboard, &mut other.clipboard);
+        std::mem::swap(&mut self.clipboard_connects, &mut other.clipboard_connects);
+        std::mem::swap(&mut self.stencils, &mut other.stencils);
+        std::mem::swap(&mut self.builtin_stencil, &mut other.builtin_stencil);
+        std::mem::swap(&mut self.stencil_history, &mut other.stencil_history);
+    }
+
+    /// Put the edited drawing `bytes` back as master `id` of stencil `index`; an undo step of the stencil. JSON `{masters}`.
+    pub fn stencil_save_master(&mut self, index: usize, id: &str, bytes: &[u8]) -> Result<String, String> {
+        let drawing = Package::from_bytes(bytes).map_err(|e| e.to_string())?;
+        let bytes = layoutcraft_vsdx::stencil_edit::save_master_drawing(self.writable_stencil(index)?, id, &drawing).map_err(|e| e.to_string())?;
+        let masters = self.stencil_replace(index, bytes)?;
+        Ok(serde_json::json!({ "masters": masters }).to_string())
+    }
+
+    /// Whether stencil `index` has something to undo and to redo.
+    pub fn stencil_can_undo_redo(&self, index: usize) -> (bool, bool) {
+        self.stencil_history.get(&index).map_or((false, false), |(undo, redo)| (!undo.is_empty(), !redo.is_empty()))
+    }
+
+    /// Take back the last change of stencil `index` (`redo`: do it again). JSON `{masters}`.
+    pub fn stencil_undo(&mut self, index: usize, redo: bool) -> Result<String, String> {
+        let history = self.stencil_history.get_mut(&index);
+        let (from, to) = match history {
+            Some((undo, again)) if redo => (again, undo),
+            Some((undo, again)) => (undo, again),
+            None => return Err("there is nothing to undo in this stencil".to_string()),
+        };
+        let package = from.pop().ok_or(if redo { "there is nothing to redo in this stencil" } else { "there is nothing to undo in this stencil" })?;
+        let masters = layoutcraft_vsdx::stencil::master_list(&package).map_err(|e| e.to_string())?;
+        if let Some(old) = self.stencils.get_mut(index).ok_or("no such stencil")?.replace(package) {
+            to.push(old);
+        }
+        Ok(serde_json::json!({ "masters": masters }).to_string())
+    }
+
+    /// Add an SVG file to stencil `index` as a master called `name`: native shapes, or the picture when the file cannot become
+    /// shapes. JSON `{id, name, masters, notes}`; `notes` says what was left out.
+    pub fn stencil_add_svg(&mut self, index: usize, data: &[u8], name: &str) -> Result<String, String> {
+        if !layoutcraft_render::svgfile::is_svg(data) {
+            return Err("the file is not an SVG picture".to_string());
+        }
+        self.writable_stencil(index)?;
+        let picture = layoutcraft_render::svgfile::load(data)?;
+        // the master is first drawn on a page of its own: the file's size at 96 pixels to the inch, from 0.1 to 8 in
+        let (w, h) = (f64::from(picture.width) / 96.0, f64::from(picture.height) / 96.0);
+        let scale = (8.0 / w.max(h)).min(1.0);
+        let (w, h) = ((w * scale).max(0.1), (h * scale).max(0.1));
+        let options = layoutcraft_vsdx::BlankOptions { width_in: 11.0, height_in: 11.0, metric: false, name: "Page-1".to_string() };
+        let blank = Package::from_bytes(&layoutcraft_vsdx::write_blank_document(&options).map_err(|e| e.to_string())?).map_err(|e| e.to_string())?;
+        let mut notes = picture.notes.clone();
+        let drawn = match layoutcraft_render::svgart::art(&picture.svg) {
+            Ok(art) => {
+                notes.extend(art.notes.clone());
+                layoutcraft_vsdx::artwrite::insert_art(&blank, 0, &art, 1.0, 1.0, 1.0 + w, 1.0 + h)
+            }
+            Err(why) => {
+                notes.push(format!("Added as a picture: {why}."));
+                layoutcraft_vsdx::draw::insert_svg_picture(&blank, 0, &picture.png, &picture.svg, 1.0, 1.0, 1.0 + w, 1.0 + h)
+            }
+        };
+        let (bytes, shape) = drawn.map_err(|e| e.to_string())?;
+        let drawing = Package::from_bytes(&bytes).map_err(|e| e.to_string())?;
+        let stencil = self.writable_stencil(index)?;
+        let (bytes, id, name) = layoutcraft_vsdx::stencil_write::add_master_from_shapes(stencil, &drawing, 0, &[shape], name).map_err(|e| e.to_string())?;
+        let masters = self.stencil_replace(index, bytes)?;
+        Ok(serde_json::json!({ "id": id, "name": name, "masters": masters, "notes": notes }).to_string())
     }
 
     /// Whether shapes can be added to stencil `index` and it can be saved.
@@ -1533,6 +1787,7 @@ impl Engine {
         match self.stencils.get_mut(index) {
             Some(slot) => {
                 *slot = None;
+                self.stencil_history.remove(&index);
                 true
             }
             None => false,

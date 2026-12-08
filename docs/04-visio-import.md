@@ -576,3 +576,10 @@ Visio still shows the text their parent group carries.
 Where the theme's first fill style is a literal white, a quick-style shape still takes its quick-style colour (activation bars
 of sequence diagrams), but not on a page that names no theme: there Visio paints the white (COM: `FillForegnd` of a use-case
 ellipse with matrix 1 and colour 102 is white, its line the colour 102).
+
+## A master of several shapes
+
+Measured in Visio (a hidden instance, a stencil master of four top-level shapes): the drop writes one shape of `Type='Group'`
+that names the master and no master shape, as large as the master's shapes together and centred on the drop point, with a member
+for each top-level shape (`MasterShape`). The members' place and size are formulas on the group (`Sheet.1!Width*...`). The group
+takes nothing from the master's first shape. A master of one shape is dropped as that shape.

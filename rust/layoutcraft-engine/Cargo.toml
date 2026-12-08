@@ -15,3 +15,6 @@ layoutcraft-render = { path = "../layoutcraft-render" }
 serde_json = { version = "1", features = ["float_roundtrip"] }
 roxmltree = "0.21"
 flate2 = { version = "1", default-features = false, features = ["zlib-rs"] }
+
+[dev-dependencies]
+resvg = "0.50" # MIT OR Apache-2.0: tests draw the page to check what is seen
