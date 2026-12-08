@@ -1032,7 +1032,7 @@ fn process(c: &mut Converter, kind: u32, rec: &[u8]) -> Option<()> {
                 _ => size * 0.8,  // TA_TOP
             };
             let rotate = if font.escapement.abs() > 0.01 {
-                format!(" transform=\"rotate({:.2} {:.2} {:.2})\"", -font.escapement, x, y + baseline)
+                format!(" transform=\"rotate({:.2} {:.2} {:.2})\"", -font.escapement, x, y)
             } else {
                 String::new()
             };
@@ -1870,6 +1870,28 @@ mod tests {
         let (mut stack, mut dc) = (vec![7, 8], 0);
         restore_dc(&mut stack, &mut dc, 5);
         assert_eq!((stack.as_slice(), dc), (&[7][..], 8), "a positive count pops one");
+    }
+
+    #[test]
+    fn turned_text_turns_about_its_reference_point() {
+        // ExtTextOutW "A" at (40, 60) with the default top alignment, in a font turned by 90 degrees
+        let mut font = vec![0u8; 8 + 92];
+        font[0] = 1; // handle
+        font[4..8].copy_from_slice(&(-20i32).to_le_bytes()); // height
+        font[12..16].copy_from_slice(&900i32.to_le_bytes()); // escapement, tenths of a degree
+        let mut text = vec![0u8; 68];
+        for (at, value) in [(28, 40i32), (32, 60), (36, 1), (40, 76)] {
+            text[at..at + 4].copy_from_slice(&value.to_le_bytes()); // reference, character count, string offset
+        }
+        text.extend([b'A', 0]);
+        let mut data = header(100, 100);
+        data.extend(rec(82, &font));
+        data.extend(rec(37, &1u32.to_le_bytes()));
+        data.extend(rec(84, &text));
+        let svg = emf_to_svg(&data).expect("svg");
+        // the baseline offset is laid out below the point and then turns with the text
+        assert!(svg.svg.contains("rotate(-90.00 40.00 60.00)"), "{}", svg.svg);
+        assert!(svg.svg.contains("x=\"40.00\" y=\"76.00\""), "{}", svg.svg);
     }
 
     #[test]

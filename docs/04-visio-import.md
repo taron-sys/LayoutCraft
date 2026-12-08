@@ -577,6 +577,11 @@ records on the media record (`displayWidth`, the first shape's width).
 formula reads an action row); nested `Type="Shape"` children are left alone because
 Visio still shows the text their parent group carries.
 
+## Turned text in a metafile picture
+
+The baseline offset of an EMF text record belongs to the turned text: the rotation is about the record's reference point (a
+vertical label of a rack picture, compared with the rendered page).
+
 ## A master of several shapes
 
 Measured in Visio (a hidden instance, a stencil master of four top-level shapes): the drop writes one shape of `Type='Group'`
