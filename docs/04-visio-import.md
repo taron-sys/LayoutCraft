@@ -54,6 +54,12 @@ The model does **not** retain master references; the final appearance is
 flattened into the editable shape and `parts`. Phase A/B/C save metadata retains
 the page shape ID, not a reconstructable master graph.
 
+## A 1-D master that does not run level
+
+Measured in Visio (a hidden instance) on masters that point up, down and right to left, with and without a height: the drop puts
+the pin on the drop point and keeps the master's own direction between `BeginX`/`BeginY` and `EndX`/`EndY`. The masters probed
+had their pin in the middle of the line.
+
 ## Shape traversal
 
 `buildPage` walks page `<Shape>` elements recursively for known containers.
