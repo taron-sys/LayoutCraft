@@ -551,6 +551,13 @@ centre, `w`/`h`, `rot` in degrees), so a rotated group keeps its true frame;
 Tests check that every member's rotated corners lie inside the group's oriented
 frame and bounds. Master-backed groups are drawn as one shape and have no entry.
 
+## An EMF whose bounds reach far outside its frame
+
+`PlayEnhMetaFile` maps the header's frame onto the display rectangle. Some metafiles store bounds that start at the origin,
+far outside the frame; showing those bounds shrank the picture into a corner. Bounds that reach more than a tenth of the frame
+outside it are ignored (pen overshoot of icon metafiles stays below that). A frame that does not look like a window onto the bounds
+(apart from them, or under a quarter of their size) is not trusted either: a damaged header can name any frame.
+
 ## EMF pictures
 
 Visio stores pictures from other tools as EMF (`ForeignType='EnhMetaFile'`). The Rust
