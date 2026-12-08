@@ -577,3 +577,9 @@ Measured in Visio (a hidden instance, a stencil master of four top-level shapes)
 that names the master and no master shape, as large as the master's shapes together and centred on the drop point, with a member
 for each top-level shape (`MasterShape`). The members' place and size are formulas on the group (`Sheet.1!Width*...`). The group
 takes nothing from the master's first shape. A master of one shape is dropped as that shape.
+
+## A connector needs begin and end cells
+
+A shape without `BeginX`/`EndX` is a 2-D shape even with `ObjType` 2. A converter that writes the ends inside an
+`<XForm1D>` element (the older XML layout) gets 2-D shapes in Visio (COM: `OneD` false), drawn from their geometry. We took
+them for connectors without ends and drew nothing.

@@ -805,6 +805,11 @@ pub(crate) fn font_px(inches: f64) -> f64 {
 }
 
 fn is_connector(node: &ResolvedShape) -> bool {
+    // A connector is 1-D: it has begin/end points. Without them it is a 2-D shape whatever its `ObjType` or name says (Visio reports
+    // `OneD` false for a converter's line that keeps its ends in an old `<XForm1D>` element, and draws its geometry).
+    if !node.cells.contains_key("BeginX") && !node.cells.contains_key("EndX") {
+        return false;
+    }
     if cell_num(node, "ObjType").map(|v| v == 2.0).unwrap_or(false) {
         return true;
     }
@@ -835,9 +840,7 @@ fn is_connector(node: &ResolvedShape) -> bool {
     let named = CONNECTOR_NAMES
         .iter()
         .any(|candidate| canonical.starts_with(candidate));
-    // A connector is 1-D: it has begin/end points. Master names alone are
-    // ambiguous (an ER "Relationship" is a 2-D diamond).
-    named && (node.cells.contains_key("BeginX") || node.cells.contains_key("EndX"))
+    named // (an ER "Relationship" is a 2-D diamond: it has no ends)
 }
 
 #[derive(Debug, Clone, Copy)]
