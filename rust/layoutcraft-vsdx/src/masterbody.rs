@@ -1369,7 +1369,7 @@ fn child_paint(
     }
     // As in `resolve_style`: an evaluated colour does not replace the theme's gradient.
     if fill_gradient.is_none() && numeric(pick_with(&chain, "FillGradientEnabled", &[])).is_some_and(|value| value != 0.0) {
-        fill_gradient = quick_fill_paint.as_ref().and_then(|quick| quick.gradient.clone());
+        fill_gradient = theme.saved_fill_gradient(quick_fill_matrix, fill_cell, quick_fill_paint.as_ref());
     }
     let fill_role = "fill";
     if fill.is_none() && !neutral_theme {

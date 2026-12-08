@@ -277,6 +277,9 @@ A themed shape of a saved drawing keeps the evaluated colour in `FillForegnd` an
 1 says that the theme's gradient is painted over that colour (Visio's PNG export of icon drawings under the built-in themes; a
 new `FillForegnd` on such a shape does not change what is painted either). We took the saved colour as the whole fill.
 
+The gradient is built on the colour of an inherited `FillForegnd` (what Visio reports for a shape given a style from the
+gallery can differ from the quick colour number we look up); a colour of the shape's own is not used for it.
+
 ## Styling
 
 - `styleOf` collects fill, stroke, stroke width and dash from the shape, master
