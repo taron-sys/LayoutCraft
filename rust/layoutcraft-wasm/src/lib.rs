@@ -1057,6 +1057,33 @@ pub unsafe extern "C" fn vl_stencil_change(index: i32, ptr: *const u8, len: usiz
     }
 }
 
+/// Edit the master whose ID is the text at `ptr` of stencil `index`: it becomes the open drawing until `vl_master_edit_end`.
+///
+/// # Safety
+/// `ptr` must point to `len` bytes of UTF-8 (from `vl_alloc`).
+#[no_mangle]
+pub unsafe extern "C" fn vl_master_edit_begin(index: i32, ptr: *const u8, len: usize) -> i32 {
+    let Ok(id) = std::str::from_utf8(std::slice::from_raw_parts(ptr, len)) else {
+        return fail("the ID is not UTF-8");
+    };
+    match STATE.with(|state| state.borrow_mut().engine.begin_master_edit(index.max(0) as usize, id)) {
+        Ok(()) => 0,
+        Err(message) => fail(message),
+    }
+}
+
+/// Finish editing a master (`save` != 0 puts it back into its stencil). JSON `{index, saved, masters}` in the output buffer.
+#[no_mangle]
+pub extern "C" fn vl_master_edit_end(save: i32) -> i32 {
+    match STATE.with(|state| state.borrow_mut().engine.end_master_edit(save != 0)) {
+        Ok(text) => {
+            set_out(text);
+            0
+        }
+        Err(message) => fail(message),
+    }
+}
+
 /// The bytes of stencil `index` as a `.vssx` file in the output buffer.
 #[no_mangle]
 pub extern "C" fn vl_stencil_export(index: i32) -> i32 {

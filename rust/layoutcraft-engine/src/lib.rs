@@ -98,6 +98,8 @@ pub struct Engine {
     /// Set when the open drawing was converted from an old Visio format (`.vsd`, `.vdx`, ...): what the user has to know.
     /// The drawing is a new `.vsdx` package from then on; the old file is never written.
     pub conversion: Option<Conversion>,
+    /// While a master is edited: the session put aside, the stencil and the master.
+    master_view: Option<Box<(Engine, usize, String)>>,
 }
 
 /// How the open drawing came out of an old format.
@@ -150,6 +152,7 @@ impl Engine {
     /// Open a VSDX / VSTX from its bytes: the undo history, redo states and the clipboard are cleared (opened stencils stay).
     /// A drawing in an old format (binary or XML) is converted first; [`Engine::conversion`] then says so.
     pub fn open(&mut self, bytes: Vec<u8>) -> Result<(), String> {
+        self.not_while_editing_a_master()?;
         let (bytes, conversion) = as_package_bytes(bytes)?;
         // Same path as the wasm build always used for a first import (a package without `source`).
         let package = Package::from_reader(std::io::Cursor::new(bytes.clone())).map_err(|error| not_a_drawing::unreadable(&bytes, &error.to_string()))?;
@@ -181,6 +184,7 @@ impl Engine {
 
     /// Start a new, empty drawing: one page of `width` x `height` inches (shown in millimetres when `metric`) called `name`.
     pub fn new_blank(&mut self, width: f64, height: f64, metric: bool, name: &str) -> Result<(), String> {
+        self.not_while_editing_a_master()?;
         let options = layoutcraft_vsdx::BlankOptions { width_in: width, height_in: height, metric, name: name.to_string() };
         let bytes = layoutcraft_vsdx::write_blank_document(&options).map_err(|e| e.to_string())?;
         let package = Package::from_bytes(&bytes).map_err(|e| e.to_string())?;
@@ -1621,6 +1625,72 @@ impl Engine {
             "redo" => self.stencil_undo(index, true),
             _ => Err(format!("unknown stencil change {what}")),
         }
+    }
+
+    /// Master `id` of stencil `index` as a drawing of one page, to be edited in a view of its own (`stencil_save_master` puts it
+    /// back).
+    pub fn stencil_master_drawing(&self, index: usize, id: &str) -> Result<Vec<u8>, String> {
+        layoutcraft_vsdx::stencil_edit::master_drawing(self.writable_stencil(index)?, id).map_err(|e| e.to_string())
+    }
+
+    /// Edit master `id` of stencil `index`: the drawing is put aside whole (with its undo steps) and the master is the open
+    /// drawing, until `end_master_edit`. The stencils and the clipboard stay.
+    pub fn begin_master_edit(&mut self, index: usize, id: &str) -> Result<(), String> {
+        if self.master_view.is_some() {
+            return Err("a stencil shape is being edited already".to_string());
+        }
+        let mut view = Engine::default();
+        view.open(self.stencil_master_drawing(index, id)?)?;
+        let mut kept = std::mem::replace(self, view);
+        self.carry_over(&mut kept);
+        self.master_view = Some(Box::new((kept, index, id.to_string())));
+        Ok(())
+    }
+
+    /// Opening another drawing would be saved into the master, so it waits.
+    pub(crate) fn not_while_editing_a_master(&self) -> Result<(), String> {
+        match self.master_view {
+            Some(_) => Err("finish editing the stencil shape first (save it to the stencil, or go back)".to_string()),
+            None => Ok(()),
+        }
+    }
+
+    /// The stencil of the master that is being edited.
+    pub fn master_edit(&self) -> Option<usize> {
+        self.master_view.as_ref().map(|view| view.1)
+    }
+
+    /// Finish editing a master and show the drawing again; `save` puts the master back first, and when that fails the edit goes
+    /// on. JSON `{index, saved, masters}` (`masters` when saved).
+    pub fn end_master_edit(&mut self, save: bool) -> Result<String, String> {
+        let (index, id) = self.master_view.as_ref().map(|view| (view.1, view.2.clone())).ok_or("no stencil shape is being edited")?;
+        let mut done = serde_json::json!({ "index": index, "saved": save });
+        if save {
+            let bytes = self.export().ok_or("the stencil shape has no content")?.to_vec();
+            let saved: serde_json::Value = serde_json::from_str(&self.stencil_save_master(index, &id, &bytes)?).map_err(|e| e.to_string())?;
+            done["masters"] = saved["masters"].clone();
+        }
+        let (mut kept, _, _) = *self.master_view.take().ok_or("no stencil shape is being edited")?;
+        kept.carry_over(self);
+        *self = kept;
+        Ok(done.to_string())
+    }
+
+    /// Take over from `other` what belongs to the host and not to one drawing.
+    fn carry_over(&mut self, other: &mut Engine) {
+        std::mem::swap(&mut self.clipboard, &mut other.clipboard);
+        std::mem::swap(&mut self.clipboard_connects, &mut other.clipboard_connects);
+        std::mem::swap(&mut self.stencils, &mut other.stencils);
+        std::mem::swap(&mut self.builtin_stencil, &mut other.builtin_stencil);
+        std::mem::swap(&mut self.stencil_history, &mut other.stencil_history);
+    }
+
+    /// Put the edited drawing `bytes` back as master `id` of stencil `index`; an undo step of the stencil. JSON `{masters}`.
+    pub fn stencil_save_master(&mut self, index: usize, id: &str, bytes: &[u8]) -> Result<String, String> {
+        let drawing = Package::from_bytes(bytes).map_err(|e| e.to_string())?;
+        let bytes = layoutcraft_vsdx::stencil_edit::save_master_drawing(self.writable_stencil(index)?, id, &drawing).map_err(|e| e.to_string())?;
+        let masters = self.stencil_replace(index, bytes)?;
+        Ok(serde_json::json!({ "masters": masters }).to_string())
     }
 
     /// Whether stencil `index` has something to undo and to redo.

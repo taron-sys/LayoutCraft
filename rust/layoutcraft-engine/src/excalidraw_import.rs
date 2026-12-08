@@ -402,6 +402,7 @@ pub fn import_scene(engine: &mut Engine, input: &str, margin: f64) -> Result<Imp
 impl Engine {
     /// File > Open of an Excalidraw scene (the text of a .excalidraw file): a new drawing replaces the open one.
     pub fn import_excalidraw(&mut self, text: &str) -> Result<ImportSummary, String> {
+        self.not_while_editing_a_master()?;
         import_scene(self, text, 0.5)
     }
 }
