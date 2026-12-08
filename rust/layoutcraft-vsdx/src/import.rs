@@ -170,11 +170,27 @@ pub fn import_document_with(
         let first = numbers.next();
         first.is_some() && numbers.all(|n| Some(&n) == first.as_ref())
     });
-    let several_themes = uniform_parts && theme_parts.len() > 1;
-    let mut page_themes: std::collections::HashMap<u32, Theme> = std::collections::HashMap::new();
+    // Parts that mix their numbers (a page with a colour set of its own makes Visio pair them crosswise) can still be followed page
+    // by page, as long as each of every page's three numbers is found among them.
+    let numbers: Vec<[Option<u32>; 3]> = theme_parts
+        .iter()
+        .map(|part| {
+            let text = package.text(part).unwrap_or_default();
+            [crate::styles::colour_number(&text), crate::styles::theme_scheme_number(&text), crate::styles::format_number(&text)]
+        })
+        .collect();
+    let held = |at: usize, number: u32| number == 0 || numbers.iter().any(|n| n[at] == Some(number));
+    // A drawing whose pages all name the same three keeps the older rule below.
+    let pages_differ = pages.iter().any(|page| (page.theme_index, page.format_index) != (pages[0].theme_index, pages[0].format_index));
+    let paired_parts = !uniform_parts && theme_parts.len() > 1 && pages_differ && pages.iter().all(|page| {
+        page.theme_index.is_none_or(|colours| held(0, colours)) && page.format_index.is_none_or(|(theme, effects)| held(1, theme) && held(2, effects))
+    });
+    let by_page = uniform_parts || paired_parts;
+    let several_themes = by_page && theme_parts.len() > 1;
+    let mut page_themes: std::collections::HashMap<(u32, Option<(u32, u32)>), Theme> = std::collections::HashMap::new();
     // Visio leaves the `ThemeIndex` cell out of a page that has no theme: once a page states a theme, a page without the cell is a page without one
-    let any_page_themed = uniform_parts && pages.iter().any(|p| p.theme_index.is_some_and(|index| index != 0));
-    let unthemed_pages = !uniform_parts && theme_parts.len() > 1 && pages.iter().all(|p| p.theme_index.is_none());
+    let any_page_themed = by_page && pages.iter().any(|p| p.theme_index.is_some_and(|index| index != 0));
+    let unthemed_pages = !by_page && theme_parts.len() > 1 && pages.iter().all(|p| p.theme_index.is_none());
     let mut out = Vec::new();
     let mut media_collector = reuse.as_ref().map(|(_, _, state, _)| state.media.clone()).unwrap_or_default();
     let mut new_page_caches: Vec<Option<std::sync::Arc<PageCache>>> = Vec::new();
@@ -194,12 +210,13 @@ pub fn import_document_with(
         }
         // A page can pick its own theme colour variation (PageSheet cell).
         let page_theme_index = page.theme_index.or((any_page_themed || unthemed_pages).then_some(0));
-        let base_theme = match page_theme_index.filter(|index| several_themes || ((uniform_parts || unthemed_pages) && *index == 0)) {
+        let base_theme = match page_theme_index.filter(|index| several_themes || ((by_page || unthemed_pages) && *index == 0)) {
             Some(index) => {
-                if !page_themes.contains_key(&index) {
-                    page_themes.insert(index, Theme::load_for(package, Some(index))?);
+                let key = (index, page.format_index.filter(|_| paired_parts));
+                if !page_themes.contains_key(&key) {
+                    page_themes.insert(key, Theme::load_page(package, Some(index), key.1)?);
                 }
-                page_themes[&index].clone()
+                page_themes[&key].clone()
             }
             None => document_theme.clone(),
         };
@@ -209,7 +226,7 @@ pub fn import_document_with(
         };
         theme.legacy_shadow_offset = page.shadow_offset;
         theme.page_without_theme = page.theme_index.is_none() && theme.present;
-        theme.parts_ambiguous = !uniform_parts && theme_parts.len() > 1;
+        theme.parts_ambiguous = !by_page && theme_parts.len() > 1;
         let stated = page.height.or_else(|| page_height_inches(package, &page.part).ok());
         without_height.push(stated.is_none().then(|| page.name.clone()));
         let page_height = stated.unwrap_or(ASSUMED_PAGE_HEIGHT);
@@ -277,7 +294,7 @@ pub fn import_document_with(
         z = 0;
         // Pictures that are part of a master's group body (a rack unit that is one EMF picture) are drawn as children of the group.
         // A page without a background page whose inputs are those of the previous import takes over the output of the top-level shapes that did not change.
-        let cache_key = format!("{page_height:?}|{:?}|{:?}|{:?}|{any_page_themed}|{several_themes}|{}", page.theme_index, page.variation, page.shadow_offset, background_start);
+        let cache_key = format!("{page_height:?}|{:?}|{:?}|{:?}|{any_page_themed}|{several_themes}|{}", (page.theme_index, page.format_index), page.variation, page.shadow_offset, background_start);
         let old_cache = reuse
             .as_ref()
             .and_then(|(_, _, state, _)| state.pages.get(page_index))

@@ -522,6 +522,12 @@ impl Theme {
 
     /// The theme of the theme part whose `schemeEnum` is `index` (a page's `ThemeIndex`); the same as `load` when `index` is `None` or no part carries that number.
     pub fn load_for(package: &Package, index: Option<u32>) -> Result<Self> {
+        Self::load_page(package, index, None)
+    }
+
+    /// As `load_for`, for a page whose colours (the scheme numbered `index`), theme and format styles (`format`) differ. A theme part
+    /// holds one colour scheme, one theme and one format scheme, and not necessarily three of the same number.
+    pub(crate) fn load_page(package: &Package, index: Option<u32>, format: Option<(u32, u32)>) -> Result<Self> {
         let doc = package.xml("visio/document.xml")?;
         let mut colors = BTreeMap::new();
         for entry in doc
@@ -565,9 +571,19 @@ impl Theme {
                 }
             }
         }
+        // the parts that give the colours and the format lists, when they are not the theme's own
+        let mut colour_part = None;
+        let mut format_part = None;
         if index == Some(0) {
             // ThemeIndex 0: the page never got a theme, it looks as if the drawing had none (Visio, probe-page-themes-one.ps1)
             parts.clear();
+        } else if let (Some(index), Some((theme_number, effects))) = (index, format) {
+            let find = |number: u32, of: fn(&str) -> Option<u32>| parts.iter().find(|part| package.text(part).ok().and_then(|text| of(&text)) == Some(number)).cloned();
+            if let (Some(colours), Some(theme_of), Some(formats)) = (find(index, colour_number), find(theme_number, theme_scheme_number), find(effects, format_number)) {
+                format_part = (formats != theme_of).then_some(formats.clone());
+                colour_part = (colours != theme_of || format_part.is_some()).then_some(colours);
+                parts = vec![theme_of];
+            }
         } else if let Some(index) = index {
             // the part whose COLOUR scheme carries this number (the first schemeEnum after `<a:clrScheme`; a part can name other numbers for its effect / font schemes)
             let colour_enum = |text: &str| -> Option<u32> {
@@ -627,6 +643,24 @@ impl Theme {
             theme.variation_style_schemes.clear();
             theme.font_styles.clear();
             theme.read_extras(&theme_doc, package);
+        }
+
+        if let Some(doc) = format_part.and_then(|part| package.xml(&part).ok()) {
+            theme.fill_styles.clear();
+            theme.line_styles.clear();
+            theme.line_weights_pt.clear();
+            theme.effect_styles.clear();
+            theme.read_extras(&doc, package);
+        }
+        if let Some(part) = colour_part {
+            if let Ok(colour_doc) = package.xml(&part) {
+                theme.slots = read_scheme(&colour_doc);
+                theme.variations.clear();
+                let embellishment = theme.embellishment;
+                // the format lists are filled already, so this adds the background and the colour variations
+                theme.read_extras(&colour_doc, package);
+                theme.embellishment = embellishment;
+            }
         }
 
         if theme.slots.is_empty() {
@@ -1780,6 +1814,28 @@ fn read_variation_style_schemes(doc: &roxmltree::Document<'_>) -> Vec<VariationS
             }
         })
         .collect()
+}
+
+/// The number of a theme part's colour scheme.
+pub(crate) fn colour_number(text: &str) -> Option<u32> {
+    scheme_number(text, "<a:clrScheme")
+}
+
+/// The number of the theme itself (fonts, variation styles).
+pub(crate) fn theme_scheme_number(text: &str) -> Option<u32> {
+    scheme_number(text, "<a:fontScheme")
+}
+
+/// The number of the fill, line and effect lists (`fmtScheme`), which Visio writes into `fmtSchemeEx`.
+pub(crate) fn format_number(text: &str) -> Option<u32> {
+    scheme_number(text, "fmtSchemeEx").or_else(|| theme_scheme_number(text))
+}
+
+/// The first `schemeEnum` after `tag`.
+fn scheme_number(text: &str, tag: &str) -> Option<u32> {
+    let at = text.find(tag)?;
+    let start = text[at..].find("schemeEnum=")? + at + "schemeEnum=".len() + 1;
+    text[start..].split(['"', '\'']).next()?.parse().ok()
 }
 
 fn read_scheme(doc: &roxmltree::Document<'_>) -> BTreeMap<String, String> {
