@@ -1414,6 +1414,9 @@ fn ole_picture(ole: &[u8]) -> Option<Picture> {
     }
     for name in ["\u{2}OlePres000", "CONTENTS", "\u{1}Ole10Native", "Package"] {
         let Ok(data) = super::super::cfb::stream(ole, name) else { continue };
+        if let Some(emf) = emf_in_wmf(&data) {
+            return picture(&emf);
+        }
         // the presentation stream has a header before the picture: the picture starts at the first signature
         for at in 0..data.len().saturating_sub(44).min(256) {
             let rest = &data[at..];
@@ -1427,4 +1430,51 @@ fn ole_picture(ole: &[u8]) -> Option<Picture> {
         }
     }
     None
+}
+
+/// The enhanced metafile a Windows metafile carries along, cut into comment records (`META_ESCAPE_ENHANCED_METAFILE`, [MS-WMF] 2.3.6.1).
+/// Reading from the first EMF signature instead would run into the header of the second record.
+fn emf_in_wmf(data: &[u8]) -> Option<Vec<u8>> {
+    // a record: size in words, function 0x0626, escape 15, byte count, then "WMFC" and 30 more bytes before its piece
+    const HEADER: usize = 44;
+    let mut at = data.windows(4).position(|w| w == b"WMFC")?.checked_sub(10)?;
+    let u16_at = |at: usize| data.get(at..at + 2).map(|b| u16::from_le_bytes([b[0], b[1]]));
+    let u32_at = |at: usize| data.get(at..at + 4).map(|b| u32::from_le_bytes([b[0], b[1], b[2], b[3]]) as usize);
+    let total = u32_at(at + 40)?;
+    let mut emf = Vec::new();
+    while emf.len() < total {
+        let length = u32_at(at)?.checked_mul(2).filter(|length| *length >= 6)?;
+        if u16_at(at + 4)? == 0x0626 && u16_at(at + 6)? == 15 && data.get(at + 10..at + 14) == Some(b"WMFC") {
+            let piece = u32_at(at + 32)?;
+            emf.extend_from_slice(data.get(at + HEADER..(at + HEADER).checked_add(piece)?)?);
+        }
+        at = at.checked_add(length)?;
+    }
+    (emf.len() == total && emf.get(40..44) == Some(b" EMF")).then_some(emf)
+}
+
+#[cfg(test)]
+mod emf_in_wmf_tests {
+    #[test]
+    fn the_pieces_of_an_embedded_metafile_are_joined() {
+        let mut emf: Vec<u8> = (0..200u8).collect();
+        emf[40..44].copy_from_slice(b" EMF");
+        let record = |piece: &[u8]| {
+            let mut r = ((44 + piece.len()) as u32 / 2).to_le_bytes().to_vec();
+            r.extend([0x26, 0x06, 15, 0, 0, 0]);
+            r.extend(b"WMFC");
+            r.resize(32, 0);
+            r.extend((piece.len() as u32).to_le_bytes());
+            r.extend([0; 4]);
+            r.extend((emf.len() as u32).to_le_bytes());
+            r.extend(piece);
+            r
+        };
+        let mut wmf = vec![1, 0, 9, 0, 0, 3];
+        wmf.resize(18, 0);
+        wmf.extend(record(&emf[..120]));
+        wmf.extend(record(&emf[120..]));
+        assert_eq!(super::emf_in_wmf(&wmf), Some(emf.clone()));
+        assert_eq!(super::emf_in_wmf(&wmf[..wmf.len() - 1]), None, "a cut file gives nothing, not a part");
+    }
 }
