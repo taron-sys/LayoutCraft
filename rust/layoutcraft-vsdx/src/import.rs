@@ -1536,16 +1536,20 @@ fn is_container_background(node: &ResolvedShape, container: &ResolvedShape) -> b
         .any(|marker| categories.contains(marker))
 }
 
-/// A group made from a master of several shapes that lists a ruler guide first: it took no master shape (see `shapes.rs`),
-/// so there is no master body to composite and its members are drawn.
-fn made_beside_a_guide(node: &ResolvedShape) -> bool {
-    node.master_explicit && node.master_children.is_empty() && node.children.iter().any(|child| child.shape_type.as_deref() == Some("Guide"))
+/// The group Visio makes round a master of several shapes: it took no master shape (see `shapes.rs`), so there is no master
+/// body to composite and its members are drawn. Known by a ruler guide among the members, or by a member that is the
+/// instance of the master's first shape.
+fn made_round_several_shapes(node: &ResolvedShape) -> bool {
+    node.master_explicit
+        && node.master_children.is_empty()
+        && (node.children.iter().any(|child| child.shape_type.as_deref() == Some("Guide"))
+            || (node.master_shape_id.is_none() && node.master_top_id.is_some() && node.children.iter().any(|child| child.master_shape_id == node.master_top_id)))
 }
 
-/// Whether a group is drawn member by member (a plain group, a container, a group made beside a guide) instead of from
+/// Whether a group is drawn member by member (a plain group, a container, a group made round several master shapes) instead of from
 /// its master's body. A container whose instance writes no members, as in a stencil's own preview, has only the master's.
 fn is_drawn_from_members(node: &ResolvedShape) -> bool {
-    node.master_id.is_none() || (is_container_group(node) && !node.children.is_empty()) || made_beside_a_guide(node)
+    node.master_id.is_none() || (is_container_group(node) && !node.children.is_empty()) || made_round_several_shapes(node)
 }
 
 /// A group that is the instance of one of its master's own sub-shapes and itself holds sub-shapes of that master (the component icon of the
