@@ -71,7 +71,9 @@ impl MediaCollector {
         let tiff_size = is_tiff
             .then(|| image::ImageReader::with_format(std::io::Cursor::new(bytes), image::ImageFormat::Tiff).into_dimensions().ok())
             .flatten();
+        let vector = (ext == "png").then(|| svg_sibling(&part, bytes)).flatten().filter(|sibling| package.entry(sibling).is_some());
         let media_type = match ext.as_str() {
+            "png" if vector.is_some() => "image/svg+xml",
             "png" => "image/png",
             "jpeg" | "jpg" => "image/jpeg",
             "gif" => "image/gif",
@@ -111,7 +113,7 @@ impl MediaCollector {
             .and_then(|n| n.to_str())
             .unwrap_or("")
             .to_string();
-        let record = Media {
+        let mut record = Media {
             id: Some(id.clone()),
             src: None,
             media_type: Some(media_type.to_string()),
@@ -126,10 +128,20 @@ impl MediaCollector {
             bytes: Some(bytes.len() as u64),
             extra: Default::default(),
         };
+        if let Some(sibling) = vector {
+            record.extra.insert("svgPart".to_string(), serde_json::json!(sibling));
+        }
         self.records.insert(id.clone(), record.clone());
         self.by_part.insert(part, id);
         Some(record)
     }
+}
+
+/// Where the SVG a picture was made from is kept: beside the PNG LayoutCraft wrote for it, named after those PNG bytes, so
+/// that another picture can never take it over. The PNG is what other programs show (docs/58-svg-pictures.md).
+pub(crate) fn svg_sibling(part: &str, png: &[u8]) -> Option<String> {
+    let stem = part.strip_suffix(".png")?;
+    stem.rsplit('/').next()?.contains("layoutcraft").then(|| format!("{stem}-{}.svg", &sha256_hex(png)[..12]))
 }
 
 /// The bytes a renderer should embed for a media record: EMF pictures are
@@ -138,6 +150,9 @@ impl MediaCollector {
 pub fn media_bytes(package: &Package, media: &Media) -> Option<Vec<u8>> {
     let part = media.part.as_deref()?;
     let bytes = package.entry(part)?;
+    if let Some(sibling) = media.extra.get("svgPart").and_then(|value| value.as_str()) {
+        return package.entry(sibling).map(<[u8]>::to_vec);
+    }
     // BMP pictures are served as PNG: the SVG/PNG renderers cannot draw an `image/bmp` data
     // URI, so every BMP shape used to come out blank (the scene sniffs the PNG signature).
     if media.ext.as_deref() == Some("bmp") {
