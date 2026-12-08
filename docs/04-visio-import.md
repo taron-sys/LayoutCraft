@@ -570,3 +570,10 @@ records on the media record (`displayWidth`, the first shape's width).
 `HideText` hides a master-backed group's own label (cached value, even when the
 formula reads an action row); nested `Type="Shape"` children are left alone because
 Visio still shows the text their parent group carries.
+
+## A master of several shapes
+
+Measured in Visio (a hidden instance, a stencil master of four top-level shapes): the drop writes one shape of `Type='Group'`
+that names the master and no master shape, as large as the master's shapes together and centred on the drop point, with a member
+for each top-level shape (`MasterShape`). The members' place and size are formulas on the group (`Sheet.1!Width*...`). The group
+takes nothing from the master's first shape. A master of one shape is dropped as that shape.
