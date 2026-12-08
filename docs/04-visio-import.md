@@ -570,3 +570,9 @@ records on the media record (`displayWidth`, the first shape's width).
 `HideText` hides a master-backed group's own label (cached value, even when the
 formula reads an action row); nested `Type="Shape"` children are left alone because
 Visio still shows the text their parent group carries.
+
+## A saved shadow pattern of 0
+
+A page shape's saved `ShdwPattern` (formula `Inh`) is the value the theme gave when the file was saved. A master cell with a
+formula of its own wins over it. When the master's cell has none, a saved 0 counts: Visio reports pattern 0 through COM and
+draws no shadow, neither the flat one nor one from the theme.

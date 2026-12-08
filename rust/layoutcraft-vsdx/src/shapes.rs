@@ -817,8 +817,14 @@ fn resolve_node(
         // The shadow pattern an instance saves as `Inh` is the value the theme gave when the file was saved; the master's own cell (here a
         // guarded `THEMEVAL`, 0 when the theme draws its shadow itself) is the one Visio uses (measured on the lanes of
         // Salesforce.Release.Deployment.Process.in.Agile.diagram: a hard black shadow in ours, none in Visio)
-        if name == "ShdwPattern" && cell.formula.as_deref() == Some("Inh") && cells.contains_key(name) {
-            continue;
+        // A saved 0 does stay when the master's cell has no formula of its own: Visio then reports no shadow (docs/04).
+        if name == "ShdwPattern" && cell.formula.as_deref() == Some("Inh") {
+            if let Some(master) = cells.get(name) {
+                let own_formula = master.formula.as_deref().is_some_and(|formula| formula != "Inh");
+                if own_formula || cell.value.as_deref() != Some("0") {
+                    continue;
+                }
+            }
         }
         cells.insert(name.clone(), cell.clone());
     }

@@ -4347,7 +4347,9 @@ fn shadow_value(node: &ResolvedShape, theme: &Theme, ctx: &StyleContext) -> Opti
     // A QuickStyle effect can supply the shadow without materialising
     // ShapeShdw cells on the shape. `ShdwPattern` 0 is the "no shadow paint"
     // state that leaves the quick-style effect in charge.
-    if pattern == 0.0 {
+    // A saved pattern 0 of the shape itself (`shapes.rs` keeps its `Inh` cell then): Visio draws no shadow, also none from the theme.
+    let saved_none = node.cells.get("ShdwPattern").is_some_and(|cell| cell.formula.as_deref() == Some("Inh"));
+    if pattern == 0.0 && !saved_none {
         // A shape that names neither (the Process box of a flowchart master) takes them from its style chain: Visio reports a
         // shadow with transparency 0.78 for it, from the effect of the theme style's matrix 100.
         let from_styles = |name: &str| {
