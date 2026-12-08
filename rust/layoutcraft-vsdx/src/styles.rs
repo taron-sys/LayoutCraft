@@ -1280,7 +1280,7 @@ impl Theme {
         // A theme whose first fill style is a literal white (the Parallel theme of the Azure sequence diagrams) still paints the quick style colour: the activation bars are green, not white.
         let explicit_matrix = matrix.is_some_and(|value| (1.0..=6.0).contains(&value.round()));
         let variation_color = color.is_some_and(|value| (100.0..=106.0).contains(&value.round()));
-        let literal_white = explicit_matrix && variation_color && !self.parts_ambiguous && style.gradient.is_none() && color.is_some() && normalize_hex(&style.color).is_some_and(|hex| hex.eq_ignore_ascii_case("#ffffff"));
+        let literal_white = explicit_matrix && variation_color && !self.parts_ambiguous && !self.page_without_theme && style.gradient.is_none() && color.is_some() && normalize_hex(&style.color).is_some_and(|hex| hex.eq_ignore_ascii_case("#ffffff"));
         let color = if literal_white { ph.clone() } else { self.apply_fill_style(style, &ph)? };
         let gradient = style
             .gradient
@@ -2131,6 +2131,10 @@ mod quick_fill_tests {
         theme.parts_ambiguous = true;
         assert_eq!(theme.quick_fill_paint(Some(1.0), Some(102.0)).map(|paint| paint.color).as_deref(), Some("#ffffff"));
         theme.parts_ambiguous = false;
+        // a page that names no theme: Visio paints the style's white (the use-case ellipses of apache-poi 60489, docs/04)
+        theme.page_without_theme = true;
+        assert_eq!(theme.quick_fill_paint(Some(1.0), Some(102.0)).map(|paint| paint.color).as_deref(), Some("#ffffff"));
+        theme.page_without_theme = false;
         // a colour index below 100 (a plain theme colour, as in the quickstyle-matrices fixture) keeps the style's white: Visio-measured
         assert_eq!(theme.quick_fill_paint(Some(1.0), Some(2.0)).map(|paint| paint.color).as_deref(), Some("#ffffff"));
         // no quick fill colour of its own: the theme's white stays

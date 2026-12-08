@@ -570,3 +570,9 @@ records on the media record (`displayWidth`, the first shape's width).
 `HideText` hides a master-backed group's own label (cached value, even when the
 formula reads an action row); nested `Type="Shape"` children are left alone because
 Visio still shows the text their parent group carries.
+
+## A white first fill style on a page that names no theme
+
+Where the theme's first fill style is a literal white, a quick-style shape still takes its quick-style colour (activation bars
+of sequence diagrams), but not on a page that names no theme: there Visio paints the white (COM: `FillForegnd` of a use-case
+ellipse with matrix 1 and colour 102 is white, its line the colour 102).
