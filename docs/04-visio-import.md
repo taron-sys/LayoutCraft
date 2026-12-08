@@ -570,3 +570,9 @@ records on the media record (`displayWidth`, the first shape's width).
 `HideText` hides a master-backed group's own label (cached value, even when the
 formula reads an action row); nested `Type="Shape"` children are left alone because
 Visio still shows the text their parent group carries.
+
+## Row bands in database diagrams
+
+We paint a band behind a list row (database attribute) in its `User.BackFillColor`. Its formula falls back to the row's own
+fill colour when the table gives no row colour; Visio shows the table behind such a row (measured: PNG export and the cell
+read through COM). So there is no band when the colour is the row's own fill and the row's geometry has `NoFill`.
