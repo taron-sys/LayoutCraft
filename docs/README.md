@@ -57,6 +57,7 @@ is intended to be read before changing the importer or writer.
 - [57 Writing stencils](57-stencil-writing.md) — a new stencil, shapes added as masters, what Visio needs in the file
 - [58 SVG pictures](58-svg-pictures.md) — an SVG file as a picture: what is written, what is left out
 - [59 SVG as editable shapes](59-svg-shapes.md) — one shape for each path; what is left out; the draw.io and Excalidraw exports
+- [60 Managing stencils](60-stencil-management.md) — rename, delete, duplicate, reorder; what Visio records
 - [Feature names](feature-names.md) — naming checks and the labels to ship (naming policy record, not legal advice)
 
 ## Quick start

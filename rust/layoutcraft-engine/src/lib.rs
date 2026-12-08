@@ -87,6 +87,8 @@ pub struct Engine {
     declared: Option<(usize, u64, BTreeMap<String, bool>)>,
     /// External stencils opened next to the drawing (`None` = closed); they survive `open`.
     pub stencils: Vec<Option<Package>>,
+    /// For stencils that were changed: the earlier states (to undo) and the undone ones (to redo).
+    stencil_history: std::collections::BTreeMap<usize, (Vec<Package>, Vec<Package>)>,
     /// The index of the built-in "Basic shapes" stencil in `stencils`, once it was opened.
     pub builtin_stencil: Option<usize>,
     /// `Connect` rows (old ids) of the connectors on the clipboard whose ends stay glued.
@@ -1556,10 +1558,90 @@ impl Engine {
         let ids = self.with_contents(page, ids);
         let stencil = self.writable_stencil(index)?;
         let (bytes, id, name) = layoutcraft_vsdx::stencil_write::add_master_from_shapes(stencil, self.package_ref()?, page, &ids, name).map_err(|e| e.to_string())?;
+        let masters = self.stencil_replace(index, bytes)?;
+        Ok(serde_json::json!({ "id": id, "name": name, "masters": masters }).to_string())
+    }
+
+    /// Stencil `index` becomes `bytes`; the state before can be brought back with `stencil_undo`. Returns its masters.
+    fn stencil_replace(&mut self, index: usize, bytes: Vec<u8>) -> Result<serde_json::Value, String> {
+        const DEPTH: usize = 30;
         let package = Package::from_bytes(&bytes).map_err(|e| e.to_string())?;
         let masters = layoutcraft_vsdx::stencil::master_list(&package).map_err(|e| e.to_string())?;
-        self.stencils[index] = Some(package);
-        Ok(serde_json::json!({ "id": id, "name": name, "masters": masters }).to_string())
+        if let Some(old) = self.stencils.get_mut(index).ok_or("no such stencil")?.replace(package) {
+            let (undo, redo) = self.stencil_history.entry(index).or_default();
+            undo.push(old);
+            if undo.len() > DEPTH {
+                undo.remove(0);
+            }
+            redo.clear();
+        }
+        Ok(masters)
+    }
+
+    /// Give master `id` of stencil `index` another name. JSON `{name, masters}`; the name gets a number when it is taken.
+    pub fn stencil_rename_master(&mut self, index: usize, id: &str, name: &str) -> Result<String, String> {
+        let (bytes, name) = layoutcraft_vsdx::stencil_manage::rename_master(self.writable_stencil(index)?, id, name).map_err(|e| e.to_string())?;
+        let masters = self.stencil_replace(index, bytes)?;
+        Ok(serde_json::json!({ "name": name, "masters": masters }).to_string())
+    }
+
+    /// Take master `id` out of stencil `index`. JSON `{masters}`.
+    pub fn stencil_delete_master(&mut self, index: usize, id: &str) -> Result<String, String> {
+        let bytes = layoutcraft_vsdx::stencil_manage::delete_master(self.writable_stencil(index)?, id).map_err(|e| e.to_string())?;
+        let masters = self.stencil_replace(index, bytes)?;
+        Ok(serde_json::json!({ "masters": masters }).to_string())
+    }
+
+    /// A copy of master `id` behind it. JSON `{id, name, masters}`.
+    pub fn stencil_duplicate_master(&mut self, index: usize, id: &str) -> Result<String, String> {
+        let (bytes, copy, name) = layoutcraft_vsdx::stencil_manage::duplicate_master(self.writable_stencil(index)?, id).map_err(|e| e.to_string())?;
+        let masters = self.stencil_replace(index, bytes)?;
+        Ok(serde_json::json!({ "id": copy, "name": name, "masters": masters }).to_string())
+    }
+
+    /// Move master `id` to place `to` (0 = first). JSON `{masters}`.
+    pub fn stencil_move_master(&mut self, index: usize, id: &str, to: usize) -> Result<String, String> {
+        let bytes = layoutcraft_vsdx::stencil_manage::move_master(self.writable_stencil(index)?, id, to).map_err(|e| e.to_string())?;
+        let masters = self.stencil_replace(index, bytes)?;
+        Ok(serde_json::json!({ "masters": masters }).to_string())
+    }
+
+    /// The stencil changes by name, for the hosts that pass them as text: "rename" (`arg`: the new name), "delete", "duplicate",
+    /// "move" (`arg`: the new place, 0 = first), "undo" and "redo".
+    pub fn stencil_change(&mut self, index: usize, what: &str, id: &str, arg: &str) -> Result<String, String> {
+        match what {
+            "rename" => self.stencil_rename_master(index, id, arg),
+            "delete" => self.stencil_delete_master(index, id),
+            "duplicate" => self.stencil_duplicate_master(index, id),
+            "move" => {
+                let to = arg.trim().parse().map_err(|_| "the place to move to is a number, 0 for the first".to_string())?;
+                self.stencil_move_master(index, id, to)
+            }
+            "undo" => self.stencil_undo(index, false),
+            "redo" => self.stencil_undo(index, true),
+            _ => Err(format!("unknown stencil change {what}")),
+        }
+    }
+
+    /// Whether stencil `index` has something to undo and to redo.
+    pub fn stencil_can_undo_redo(&self, index: usize) -> (bool, bool) {
+        self.stencil_history.get(&index).map_or((false, false), |(undo, redo)| (!undo.is_empty(), !redo.is_empty()))
+    }
+
+    /// Take back the last change of stencil `index` (`redo`: do it again). JSON `{masters}`.
+    pub fn stencil_undo(&mut self, index: usize, redo: bool) -> Result<String, String> {
+        let history = self.stencil_history.get_mut(&index);
+        let (from, to) = match history {
+            Some((undo, again)) if redo => (again, undo),
+            Some((undo, again)) => (undo, again),
+            None => return Err("there is nothing to undo in this stencil".to_string()),
+        };
+        let package = from.pop().ok_or(if redo { "there is nothing to redo in this stencil" } else { "there is nothing to undo in this stencil" })?;
+        let masters = layoutcraft_vsdx::stencil::master_list(&package).map_err(|e| e.to_string())?;
+        if let Some(old) = self.stencils.get_mut(index).ok_or("no such stencil")?.replace(package) {
+            to.push(old);
+        }
+        Ok(serde_json::json!({ "masters": masters }).to_string())
     }
 
     /// Add an SVG file to stencil `index` as a master called `name`: native shapes, or the picture when the file cannot become
@@ -1591,9 +1673,7 @@ impl Engine {
         let drawing = Package::from_bytes(&bytes).map_err(|e| e.to_string())?;
         let stencil = self.writable_stencil(index)?;
         let (bytes, id, name) = layoutcraft_vsdx::stencil_write::add_master_from_shapes(stencil, &drawing, 0, &[shape], name).map_err(|e| e.to_string())?;
-        let package = Package::from_bytes(&bytes).map_err(|e| e.to_string())?;
-        let masters = layoutcraft_vsdx::stencil::master_list(&package).map_err(|e| e.to_string())?;
-        self.stencils[index] = Some(package);
+        let masters = self.stencil_replace(index, bytes)?;
         Ok(serde_json::json!({ "id": id, "name": name, "masters": masters, "notes": notes }).to_string())
     }
 
@@ -1637,6 +1717,7 @@ impl Engine {
         match self.stencils.get_mut(index) {
             Some(slot) => {
                 *slot = None;
+                self.stencil_history.remove(&index);
                 true
             }
             None => false,

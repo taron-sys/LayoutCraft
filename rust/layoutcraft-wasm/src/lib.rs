@@ -1030,6 +1030,33 @@ pub unsafe extern "C" fn vl_stencil_add_svg(index: i32, ptr: *const u8, len: usi
     }
 }
 
+/// 1 when shapes of stencil `index` can be added, changed and saved.
+#[no_mangle]
+pub extern "C" fn vl_stencil_writable(index: i32) -> i32 {
+    i32::from(STATE.with(|state| state.borrow().engine.stencil_writable(index.max(0) as usize)))
+}
+
+/// One change to stencil `index` (`Engine::stencil_change`). The text at `ptr` is the change, the master's ID and the argument
+/// on a line each. JSON `{masters, ..}` in the output buffer.
+///
+/// # Safety
+/// `ptr` must point to `len` bytes of UTF-8 (from `vl_alloc`).
+#[no_mangle]
+pub unsafe extern "C" fn vl_stencil_change(index: i32, ptr: *const u8, len: usize) -> i32 {
+    let Ok(text) = std::str::from_utf8(std::slice::from_raw_parts(ptr, len)) else {
+        return fail("the change is not UTF-8");
+    };
+    let mut lines = text.splitn(3, '\n');
+    let (what, id, arg) = (lines.next().unwrap_or(""), lines.next().unwrap_or(""), lines.next().unwrap_or(""));
+    match STATE.with(|state| state.borrow_mut().engine.stencil_change(index.max(0) as usize, what, id, arg)) {
+        Ok(text) => {
+            set_out(text);
+            0
+        }
+        Err(message) => fail(message),
+    }
+}
+
 /// The bytes of stencil `index` as a `.vssx` file in the output buffer.
 #[no_mangle]
 pub extern "C" fn vl_stencil_export(index: i32) -> i32 {

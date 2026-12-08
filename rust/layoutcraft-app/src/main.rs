@@ -4729,6 +4729,36 @@ label"), 0.0, 0.0, 0.0, 0.0, 0).unwrap();
     }
 
     #[test]
+    fn a_shape_of_a_stencil_is_renamed_copied_moved_and_deleted_and_the_change_taken_back() {
+        let (mut driver, ids) = Driver::new();
+        let index = driver.app.new_stencil().unwrap();
+        driver.app.engine.stencil_add_master(index, 0, &ids[..1], "Alpha").unwrap();
+        let made = driver.app.engine.stencil_add_master(index, 0, &ids[1..], "Beta").unwrap();
+        let masters: serde_json::Value = serde_json::from_str(&made).unwrap();
+        let listed: Vec<(String, String)> = masters["masters"].as_array().unwrap().iter().map(|m| (m["id"].as_str().unwrap().to_string(), m["name"].as_str().unwrap().to_string())).collect();
+        driver.app.stencils.iter_mut().find(|s| s.index == index).unwrap().masters = listed.clone();
+        driver.app.open_stencil_shown = Some(index);
+        driver.frames(3);
+        let names = |driver: &Driver| driver.app.stencils.iter().find(|s| s.index == index).unwrap().masters.iter().map(|(_, name)| name.clone()).collect::<Vec<_>>();
+        let first = listed[0].0.clone();
+        driver.app.manage_master(index, &first, crate::stencilsave::MasterOp::Move(true));
+        assert_eq!(names(&driver), ["Beta", "Alpha"]);
+        driver.app.manage_master(index, &first, crate::stencilsave::MasterOp::Duplicate);
+        assert_eq!(names(&driver).len(), 3);
+        // the rename asks for the name; Enter takes it
+        driver.app.manage_master(index, &first, crate::stencilsave::MasterOp::Rename);
+        driver.frames(3);
+        driver.run(vec![Event::Text("2".to_string())]);
+        driver.key(Key::Enter, Modifiers::NONE);
+        driver.frames(3);
+        assert!(names(&driver).iter().any(|name| name.contains('2') && name.starts_with("Alpha")), "{:?}", names(&driver));
+        driver.app.manage_master(index, &first, crate::stencilsave::MasterOp::Delete);
+        assert_eq!(names(&driver).len(), 2);
+        driver.app.undo_stencil(index, false);
+        assert_eq!(names(&driver).len(), 3, "{}", driver.app.status);
+    }
+
+    #[test]
     fn svg_files_are_asked_about_and_become_what_was_chosen() {
         let folder = std::env::temp_dir().join(format!("layoutcraft-svg-choice-{}", std::process::id()));
         std::fs::create_dir_all(&folder).unwrap();
@@ -11752,6 +11782,7 @@ impl eframe::App for LayoutCraftApp {
             let mut new_from_svg = false;
             let mut close = None;
             let mut replace: Option<(usize, String, String)> = None;
+            let mut manage: Option<(usize, String, stencilsave::MasterOp)> = None;
             let can_replace = self.selected.is_some();
             let pane = egui::Panel::left("shapes").default_size(250.0).resizable(true).show(ui, |ui| {
                 ui.horizontal(|ui| {
@@ -11896,7 +11927,13 @@ impl eframe::App for LayoutCraftApp {
                                     let picture = self.stencil_thumb_texture(&ctx, index, id);
                                     shape_tile(ui, rect, &response, picture.as_ref(), mname, armed);
                                 }
-                                let response = response.on_hover_text(mname.as_str());
+                                let writable = self.engine.stencil_writable(index);
+                                if writable && response.has_focus() {
+                                    if let Some(op) = Self::master_key(ui.ctx()) {
+                                        manage = Some((index, id.clone(), op));
+                                    }
+                                }
+                                let response = response.on_hover_text(if writable { format!("{mname}\nF2 renames, Ctrl+D copies, Delete removes, Alt+Left or Right moves") } else { mname.clone() });
                                 if response.clicked() && self.change_shape {
                                     replace = Some((index, id.clone(), mname.clone()));
                                 } else if response.clicked() {
@@ -11923,6 +11960,15 @@ impl eframe::App for LayoutCraftApp {
                                         replace = Some((index, id.clone(), mname.clone()));
                                         ui.close();
                                     }
+                                    if writable {
+                                        ui.separator();
+                                        for (label, op) in [("Rename\u{2026}", stencilsave::MasterOp::Rename), ("Duplicate", stencilsave::MasterOp::Duplicate), ("Delete from the stencil", stencilsave::MasterOp::Delete), ("Move earlier", stencilsave::MasterOp::Move(false)), ("Move later", stencilsave::MasterOp::Move(true))] {
+                                            if ui.button(label).clicked() {
+                                                manage = Some((index, id.clone(), op));
+                                                ui.close();
+                                            }
+                                        }
+                                    }
                                 });
                             }
                         });
@@ -11934,6 +11980,9 @@ impl eframe::App for LayoutCraftApp {
                 self.change_selected_shapes(&ctx, index as i32, &master, &name);
             }
             self.stencil_ui.pane = Some(pane.response.rect);
+            if let Some((index, master, op)) = manage {
+                self.manage_master(index, &master, op);
+            }
             if let Some(index) = close {
                 self.close_stencil(index);
             }

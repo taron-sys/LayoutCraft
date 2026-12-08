@@ -53,7 +53,7 @@ fn master_tags(xml: &str) -> Vec<String> {
 }
 
 /// The masters of a stencil (or drawing) as JSON `[{id, name, w, h}]`: size in inches of the master's
-/// top shape (0 when unknown), hidden masters left out, in the order of their IDs.
+/// top shape (0 when unknown), hidden masters left out, in the order the stencil keeps them.
 pub fn master_list(package: &Package) -> Result<serde_json::Value> {
     let catalog = MasterCatalog::load(package)?;
     let xml = if package.contains(MASTERS) { package.text(MASTERS)?.to_string() } else { String::new() };
@@ -62,7 +62,9 @@ pub fn master_list(package: &Package) -> Result<serde_json::Value> {
         .filter(|tag| attr(tag, "Hidden").as_deref() == Some("1"))
         .filter_map(|tag| attr(tag, "ID"))
         .collect();
-    let mut list: Vec<(u64, serde_json::Value)> = catalog
+    // the order of the masters is the order of masters.xml, as Visio shows them
+    let order: std::collections::HashMap<String, usize> = master_tags(&xml).iter().filter_map(|tag| attr(tag, "ID")).enumerate().map(|(at, id)| (id, at)).collect();
+    let mut list: Vec<(usize, serde_json::Value)> = catalog
         .masters
         .values()
         .filter(|master| !hidden.contains(&master.id))
@@ -75,12 +77,13 @@ pub fn master_list(package: &Package) -> Result<serde_json::Value> {
                     .unwrap_or(0.0)
             };
             (
-                master.id.parse::<u64>().unwrap_or(u64::MAX),
-                serde_json::json!({ "id": master.id, "name": master.name, "w": size("Width"), "h": size("Height") }),
+                order.get(&master.id).copied().unwrap_or(usize::MAX),
+                // the shown name (Name); the universal one (NameU) stays when a master is renamed
+                serde_json::json!({ "id": master.id, "name": if master.display_name.is_empty() { &master.name } else { &master.display_name }, "w": size("Width"), "h": size("Height") }),
             )
         })
         .collect();
-    list.sort_by_key(|(id, _)| *id);
+    list.sort_by_key(|(at, _)| *at);
     Ok(serde_json::Value::Array(list.into_iter().map(|(_, v)| v).collect()))
 }
 
