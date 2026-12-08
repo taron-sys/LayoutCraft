@@ -226,6 +226,12 @@ values that Visio stores with each cell are used instead.
 Lines may also break after a hyphen or a slash inside a word (measured 2026-11-28 in Visio 16.0 through automation:
 narrow rectangles drawn for the purpose, exported to PNG).
 
+## A white first fill style on a page that names no theme
+
+Where the theme's first fill style is a literal white, a quick-style shape still takes its quick-style colour (activation bars
+of sequence diagrams), but not on a page that names no theme: there Visio paints the white (COM: `FillForegnd` of a use-case
+ellipse with matrix 1 and colour 102 is white, its line the colour 102).
+
 ## Theme and quick styles
 
 Theme loading parses `visio/theme/theme1.xml` and related theme parts, including:
