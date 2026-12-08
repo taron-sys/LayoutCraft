@@ -289,7 +289,8 @@ impl Server {
                     std::fs::create_dir_all(dir).map_err(|e| e.to_string())?;
                 }
                 craft_atomic::atomic_write(&full, text.as_bytes()).map_err(|e| e.to_string())?;
-                Ok(format!("wrote {shown} ({} characters)", text.encode_utf16().count()))
+                let notice = self.engine.export_notice(format, p).map(|n| format!(". {n}")).unwrap_or_default();
+                Ok(format!("wrote {shown} ({} characters){notice}", text.encode_utf16().count()))
             }
             "draw_shape" => {
                 let p = self.page(a)?;
@@ -559,14 +560,23 @@ impl Server {
                 Ok(pretty(&answer))
             }
             "save_to_stencil" => {
-                let p = self.page(a)?;
+                // an SVG file instead of shapes of the drawing: no drawing is needed
+                let svg = match a.get("svg").filter(|v| !v.is_null()) {
+                    Some(shown) => {
+                        let file = self.inside(Some(shown))?;
+                        let stem = file.file_stem().map(|s| s.to_string_lossy().into_owned()).unwrap_or_default();
+                        Some((std::fs::read(&file).map_err(|e| e.to_string())?, stem))
+                    }
+                    None => None,
+                };
+                let p = if svg.is_some() { 0 } else { self.page(a)? };
                 let full = self.inside(a.get("path"))?;
                 let ending = full.extension().and_then(|e| e.to_str()).map(str::to_ascii_lowercase).unwrap_or_default();
                 if ending != "vssx" && ending != "vssm" {
                     return Err("the file name must end in .vssx".into());
                 }
                 let ids: Vec<String> = a.get("ids").and_then(Value::as_array).map(|list| list.iter().map(id_text).collect()).unwrap_or_default();
-                let name = a.get("name").and_then(Value::as_str).unwrap_or("Master");
+                let name = a.get("name").and_then(Value::as_str).filter(|n| !n.is_empty()).map(str::to_string).or_else(|| svg.as_ref().map(|s| s.1.clone())).unwrap_or_else(|| "Master".to_string());
                 let opened = if full.exists() {
                     let bytes = std::fs::read(&full).map_err(|e| e.to_string())?;
                     // an old binary or XML stencil is converted when read; it is never written over
@@ -579,7 +589,11 @@ impl Server {
                 };
                 let opened: Value = serde_json::from_str(&opened).map_err(|e| e.to_string())?;
                 let index = opened["index"].as_u64().ok_or("no such stencil")? as usize;
-                let added = self.engine.stencil_add_master(index, p, &ids, name).and_then(|added| Ok((added, self.engine.stencil_export(index)?)));
+                let added = match &svg {
+                    Some((bytes, _)) => self.engine.stencil_add_svg(index, bytes, &name),
+                    None => self.engine.stencil_add_master(index, p, &ids, &name),
+                };
+                let added = added.and_then(|added| Ok((added, self.engine.stencil_export(index)?)));
                 self.engine.stencil_close(index);
                 let (added, bytes) = added?;
                 if let Some(dir) = full.parent() {
@@ -587,7 +601,60 @@ impl Server {
                 }
                 craft_atomic::atomic_write(&full, &bytes).map_err(|e| e.to_string())?;
                 let added: Value = serde_json::from_str(&added).map_err(|e| e.to_string())?;
-                Ok(pretty(&json!({ "saved": a["path"], "master": added["id"], "name": added["name"], "masters": added["masters"].as_array().map_or(0, Vec::len) })))
+                let mut answer = json!({ "saved": a["path"], "master": added["id"], "name": added["name"], "masters": added["masters"].as_array().map_or(0, Vec::len) });
+                if added["notes"].as_array().is_some_and(|notes| !notes.is_empty()) {
+                    answer["notes"] = added["notes"].clone();
+                }
+                Ok(pretty(&answer))
+            }
+            "edit_stencil" => {
+                let full = self.inside(a.get("path"))?;
+                let ending = full.extension().and_then(|e| e.to_str()).map(str::to_ascii_lowercase).unwrap_or_default();
+                if ending != "vssx" && ending != "vssm" {
+                    return Err("only a .vssx stencil can be changed".into());
+                }
+                let what = a.get("change").and_then(Value::as_str).unwrap_or("");
+                if !["rename", "delete", "duplicate", "move", "to_drawing", "from_drawing"].contains(&what) {
+                    return Err("change must be rename, delete, duplicate, move, to_drawing or from_drawing".into());
+                }
+                let master = a.get("master").map(id_text).unwrap_or_default();
+                // a master edited as a drawing of its own: written out, changed with the drawing tools, read back
+                let drawing = match what {
+                    "to_drawing" | "from_drawing" => {
+                        let file = self.inside(a.get("drawing"))?;
+                        if !file.extension().and_then(|e| e.to_str()).is_some_and(|e| e.eq_ignore_ascii_case("vsdx")) {
+                            return Err("\"drawing\" is a .vsdx file name".into());
+                        }
+                        Some(file)
+                    }
+                    _ => None,
+                };
+                let arg = match what {
+                    "rename" => a.get("name").and_then(Value::as_str).unwrap_or("").to_string(),
+                    "move" => a.get("to").and_then(Value::as_u64).ok_or("give the place to move to as \"to\", 0 for the first")?.to_string(),
+                    _ => String::new(),
+                };
+                let read = match (what, &drawing) {
+                    ("from_drawing", Some(file)) => Some(std::fs::read(file).map_err(|e| e.to_string())?),
+                    _ => None,
+                };
+                let opened: Value = serde_json::from_str(&self.engine.stencil_open(std::fs::read(&full).map_err(|e| e.to_string())?)?).map_err(|e| e.to_string())?;
+                let index = opened["index"].as_u64().ok_or("no such stencil")? as usize;
+                if let ("to_drawing", Some(file)) = (what, &drawing) {
+                    let bytes = self.engine.stencil_master_drawing(index, &master);
+                    self.engine.stencil_close(index);
+                    craft_atomic::atomic_write(file, &bytes?).map_err(|e| e.to_string())?;
+                    return Ok(format!("Wrote the master as {}. Open it, change it, save it, then call edit_stencil with from_drawing.", file.display()));
+                }
+                let changed = match &read {
+                    Some(bytes) => self.engine.stencil_save_master(index, &master, bytes),
+                    None => self.engine.stencil_change(index, what, &master, &arg),
+                };
+                let changed = changed.and_then(|changed| Ok((changed, self.engine.stencil_export(index)?)));
+                self.engine.stencil_close(index);
+                let (changed, bytes) = changed?;
+                craft_atomic::atomic_write(&full, &bytes).map_err(|e| e.to_string())?;
+                Ok(pretty(&serde_json::from_str::<Value>(&changed).map_err(|e| e.to_string())?))
             }
             "drop_master" => {
                 let p = self.page(a)?;
@@ -599,8 +666,17 @@ impl Server {
             "insert_picture" => {
                 let p = self.page(a)?;
                 let bytes = std::fs::read(self.inside(a.get("path"))?).map_err(|e| e.to_string())?;
-                let id = self.engine.insert_picture(p, &bytes, num(a, "x0")?, num(a, "y0")?, num(a, "x1")?, num(a, "y1")?)?;
-                Ok(pretty(&json!({ "id": id })))
+                let (x0, y0, x1, y1) = (num(a, "x0")?, num(a, "y0")?, num(a, "x1")?, num(a, "y1")?);
+                let id = match a.get("as").and_then(Value::as_str) {
+                    Some("shapes") => self.engine.insert_svg_shapes(p, &bytes, x0, y0, x1, y1)?,
+                    None | Some("picture") => self.engine.insert_picture(p, &bytes, x0, y0, x1, y1)?,
+                    Some(other) => return Err(format!("\"as\" is picture or shapes, not {other}")),
+                };
+                let mut answer = json!({ "id": id });
+                if let Some(notice) = self.engine.take_picture_notice() {
+                    answer["notes"] = json!(notice);
+                }
+                Ok(pretty(&answer))
             }
             "check_diagram" => {
                 let all = a.get("allPages").is_some_and(truthy);
@@ -819,7 +895,7 @@ mod tests {
         let got = s.handle(&json!({"jsonrpc":"2.0","id":1,"method":"tools/list"})).unwrap()["result"].clone();
         let want: Value = serde_json::from_str(TOOLS_LIST).unwrap();
         assert_eq!(got, want);
-        assert_eq!(want["tools"].as_array().unwrap().len(), 52);
+        assert_eq!(want["tools"].as_array().unwrap().len(), 53);
     }
 
     fn call(s: &mut Server, name: &str, args: Value) -> (bool, String) {
@@ -956,6 +1032,20 @@ mod tests {
         assert!(!err && text.contains("Box.2"), "{text}");
         assert!(call(&mut s, "save_to_stencil", json!({"path":"../out.vssx","ids":[id]})).0, "outside the root");
         assert!(call(&mut s, "save_to_stencil", json!({"path":"own.vsdx","ids":[id]})).0, "not a stencil name");
+        // a master of the file is renamed and the file saved
+        let (_, listed) = call(&mut s, "save_to_stencil", json!({"path":"own.vssx","ids":[id],"name":"Third"}));
+        let master = serde_json::from_str::<Value>(&listed).unwrap()["master"].clone();
+        let (err, text) = call(&mut s, "edit_stencil", json!({"path":"own.vssx","change":"rename","master":master,"name":"Lid"}));
+        assert!(!err && text.contains("Lid"), "{text}");
+        let (_, text) = call(&mut s, "open_stencil", json!({"path":"own.vssx"}));
+        assert!(text.contains("Lid") && !text.contains("Third"), "{text}");
+        assert!(call(&mut s, "edit_stencil", json!({"path":"../own.vssx","change":"delete","master":"2"})).0, "outside the root");
+        let (err, text) = call(&mut s, "edit_stencil", json!({"path":"own.vssx","change":"to_drawing","master":master,"drawing":"lid.vsdx"}));
+        assert!(!err && root.join("lid.vsdx").exists(), "{text}");
+        let before = std::fs::read(root.join("own.vssx")).unwrap();
+        let (err, text) = call(&mut s, "edit_stencil", json!({"path":"own.vssx","change":"from_drawing","master":master,"drawing":"lid.vsdx"}));
+        assert!(!err && std::fs::read(root.join("own.vssx")).unwrap() != before, "{text}");
+        assert!(call(&mut s, "edit_stencil", json!({"path":"own.vssx","change":"to_drawing","master":master,"drawing":"../lid.vsdx"})).0, "outside the root");
         std::fs::remove_dir_all(&root).ok();
     }
 
