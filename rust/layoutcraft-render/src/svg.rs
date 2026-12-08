@@ -1357,12 +1357,23 @@ struct LaidLine {
 /// with an explicit `SpLine` the baseline distance is the line pitch plus the spacing; with automatic line spacing it is
 /// `max(line pitch, spacing + 1.5 px)`.
 fn layout_lines(text: &SceneText) -> Vec<LaidLine> {
+    laid(text, false)
+}
+
+/// `bounds`: the lines as the page-extent estimate counts them. A centred or bottom-aligned block keeps counting every line at
+/// least as high as the shape's first text: Visio's picture of such posters ends where that estimate ends.
+fn laid(text: &SceneText, bounds: bool) -> Vec<LaidLine> {
     let mut lines: Vec<LaidLine> = Vec::new();
     let mut previous_after = 0.0;
+    let mut previous_size = text.font_size;
     for (index, paragraph) in text.paragraphs.iter().enumerate() {
         let geometry = paragraph_geometry(paragraph, text);
         for (position, line) in wrap_paragraph(paragraph, text).into_iter().enumerate() {
-            let size = line.iter().filter_map(|run| run.font_size).fold(text.font_size, f64::max);
+            // A line is as high as its own largest characters (measured in Visio, docs/04), also when the text before it is larger.
+            // The format of a line break is not kept: an empty line is as high as the line before it.
+            let size = line.iter().filter(|run| !run.text.is_empty()).map(|run| run.font_size.unwrap_or(text.font_size)).reduce(f64::max).unwrap_or(previous_size);
+            previous_size = size;
+            let size = if bounds && text.v_align != "top" { size.max(text.font_size) } else { size };
             let height = if paragraph.line_spacing > 0.0 {
                 paragraph.line_spacing.max(1.0)
             } else if paragraph.line_spacing < 0.0 {
@@ -1510,7 +1521,7 @@ fn render_text(out: &mut String, text: &SceneText) {
 /// be much shorter than its content (Visio stores one line's height for a
 /// multi-line title), which would otherwise clip the first line.
 pub(crate) fn text_layout_height(text: &SceneText) -> f64 {
-    let total: f64 = layout_lines(text).iter().map(|line| line.height + line.gap_before).sum();
+    let total: f64 = laid(text, true).iter().map(|line| line.height + line.gap_before).sum();
     total.max(text.font_size * 1.2)
 }
 
