@@ -570,3 +570,8 @@ records on the media record (`displayWidth`, the first shape's width).
 `HideText` hides a master-backed group's own label (cached value, even when the
 formula reads an action row); nested `Type="Shape"` children are left alone because
 Visio still shows the text their parent group carries.
+
+## Shadows and the picture's bounds
+
+The shadow widens the picture by what is drawn. Where the drawing is much shorter than its box along an axis (a cloud in a
+square box), the shadow follows the drawing, as the box itself already does (Visio's PNG export of a network diagram).

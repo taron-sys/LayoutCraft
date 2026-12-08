@@ -1954,14 +1954,19 @@ impl Bounds {
                 }
             }
             if outer_shadow.is_some() {
-                self.add(
-                    shape.x + shadow_dx - shadow_pad,
-                    shape.y + shadow_dy - shadow_pad,
-                );
-                self.add(
-                    shape.x + shape.w + shadow_dx + shadow_pad,
-                    shape.y + shape.h + shadow_dy + shadow_pad,
-                );
+                // The shadow is cast by what is drawn: where the ink is much shorter than the box (a cloud in a square box),
+                // the empty part of the box casts nothing.
+                let (mut x0, mut y0, mut x1, mut y1) = (0.0, 0.0, shape.w, shape.h);
+                if let (Some(ink), true) = (ink, shape.image.is_none() && shape.w > 0.0 && shape.h > 0.0) {
+                    if ink.2 - ink.0 <= SLIVER_AXIS_RATIO * shape.w {
+                        (x0, x1) = (ink.0, ink.2);
+                    }
+                    if ink.3 - ink.1 <= SLIVER_Y_RATIO * shape.h {
+                        (y0, y1) = (ink.1, ink.3);
+                    }
+                }
+                self.add(shape.x + x0 + shadow_dx - shadow_pad, shape.y + y0 + shadow_dy - shadow_pad);
+                self.add(shape.x + x1 + shadow_dx + shadow_pad, shape.y + y1 + shadow_dy + shadow_pad);
             }
             if effect_pad > 0.0 {
                 self.add(shape.x - effect_pad, shape.y - effect_pad);
