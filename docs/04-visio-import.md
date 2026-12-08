@@ -576,3 +576,10 @@ Visio still shows the text their parent group carries.
 Measured in Visio (a hidden instance) on masters that point up, down and right to left, with and without a height: the drop puts
 the pin on the drop point and keeps the master's own direction between `BeginX`/`BeginY` and `EndX`/`EndY`. The masters probed
 had their pin in the middle of the line.
+
+## A master of several shapes
+
+Measured in Visio (a hidden instance, a stencil master of four top-level shapes): the drop writes one shape of `Type='Group'`
+that names the master and no master shape, as large as the master's shapes together and centred on the drop point, with a member
+for each top-level shape (`MasterShape`). The members' place and size are formulas on the group (`Sheet.1!Width*...`). The group
+takes nothing from the master's first shape. A master of one shape is dropped as that shape.
