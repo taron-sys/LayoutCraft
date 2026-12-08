@@ -22,14 +22,14 @@ elliptical arcs, ellipses, splines, polylines, NURBS, infinite lines), connectio
 character and paragraph runs and text block settings, shape data, colour table, fonts and pictures (bitmaps and metafiles). From XML
 drawings also the formulas, the connections and the other sections the file holds.
 
-Record `0xa4` (the event cells) starts with a byte of switches: `0x02` is `NonPrinting`, `0x20` is `HideText` (found 2026-12-08
-by saving shapes from Visio that differ in one of the cells). Other switches in it are not read.
-
 A shape is usually a run of records inside its page's or master's stream. Many stencils instead store it as a tree: the
 shape's pointer stream starts with the shape record and points to one stream per further record or per list (geometry,
 characters, sub-shapes), and each list points to one stream per row. Both layouts are read. Found 2026-11-30 on third-party
 sample stencils whose masters Visio (read through automation) shows with one shape each and the reader showed empty; with
 the tree read, the master's size and its metafile picture agree with what Visio reports.
+
+Record `0xa4` (the event cells) starts with a byte of switches: `0x02` is `NonPrinting`, `0x20` is `HideText` (found 2026-12-08
+by saving shapes from Visio that differ in one of the cells). Other switches in it are not read.
 
 ## Version 5
 
