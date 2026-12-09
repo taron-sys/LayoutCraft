@@ -2195,8 +2195,11 @@ fn paragraph_align(node: &ResolvedShape, style_rows: &[&BTreeMap<String, Cell>])
     from_style()
 }
 
-fn vertical_align(node: &ResolvedShape) -> Option<String> {
-    let value = numeric_cell(node.cells.get("VerticalAlign"))?.round() as i64;
+/// `VerticalAlign` of the shape, else of its text style.
+fn vertical_align(node: &ResolvedShape, styles: &DocumentStyles) -> Option<String> {
+    let rows = styles.text_sheet_rows(node.text_style.as_deref());
+    let cell = node.cells.get("VerticalAlign").or_else(|| find_extra("VerticalAlign", &[rows.as_slice()]));
+    let value = numeric_cell(cell)?.round() as i64;
     Some(
         if value == 0 {
             "top"
@@ -2250,7 +2253,7 @@ fn text_block(node: &ResolvedShape, styles: &DocumentStyles, w_px: f64, h_px: f6
         // bottom ends at the bottom margin, middle centres between the two. The thinnest block drawn stays there.
         let (mut y, mut height) = (top * DPI, (h_in - top - bottom) * DPI);
         if height < 4.0 {
-            y = match vertical_align(node).as_deref() {
+            y = match vertical_align(node, styles).as_deref() {
                 Some("top") => y,
                 Some("bottom") => (h_in - bottom) * DPI - 4.0,
                 _ => (top + h_in - bottom) / 2.0 * DPI - 2.0,
@@ -3104,7 +3107,7 @@ fn convert_shape(
         italic: Some(text.italic),
         underline: Some(text.underline),
         align: Some(align.unwrap_or_else(|| "center".to_string())),
-        v_align: Some(vertical_align(node).unwrap_or_else(|| "middle".to_string())),
+        v_align: Some(vertical_align(node, styles).unwrap_or_else(|| "middle".to_string())),
         z: Some(z as f64),
         parts,
         sub_texts,
@@ -4899,7 +4902,8 @@ fn row_cell_num(row: &crate::shapes::SectionRow, name: &str) -> Option<f64> {
 
 #[cfg(test)]
 mod text_background_tests {
-    use super::{text_background, text_block, DocumentStyles, Theme};
+    use super::{text_background, text_block, vertical_align, DocumentStyles, Theme};
+    use crate::styles::StyleSheet;
     use crate::shapes::{Cell, ResolvedShape};
 
     fn shape(cells: &[(&str, &str)]) -> ResolvedShape {
@@ -4926,6 +4930,18 @@ mod text_background_tests {
     #[test]
     fn a_plain_two_dimensional_shape_still_gets_none() {
         assert_eq!(text_background(&shape(&[("TextBkgnd", "2")]), &Theme::default()), None);
+    }
+
+    #[test]
+    fn vertical_alignment_comes_from_the_text_style_when_the_shape_has_none() {
+        let mut styles = DocumentStyles::default();
+        let cell = Cell { value: Some("0".to_string()), ..Default::default() };
+        styles.sheets.insert("7".to_string(), StyleSheet { cells: [("VerticalAlign".to_string(), cell)].into(), ..Default::default() });
+        let mut node = shape(&[]);
+        node.text_style = Some("7".to_string());
+        assert_eq!(vertical_align(&node, &styles).as_deref(), Some("top"));
+        node.cells.insert("VerticalAlign".to_string(), Cell { value: Some("2".to_string()), ..Default::default() });
+        assert_eq!(vertical_align(&node, &styles).as_deref(), Some("bottom"), "the shape's own cell wins");
     }
 
     #[test]
