@@ -470,6 +470,7 @@ pub fn scene_from_document_with_options(
     let mut bounds = Bounds::new();
     for item in &items {
         match item {
+            SceneItem::Shape(shape) if lies_above_the_page(shape) => {}
             SceneItem::Shape(shape) => bounds.add_shape(shape),
             SceneItem::Connector(connector) => bounds.add_connector(connector),
         }
@@ -1767,6 +1768,15 @@ const SLIVER_Y_RATIO: f64 = 0.97;
 const TEXT_INK_PAD_X: f64 = 0.5;
 const TEXT_INK_PAD_TOP: f64 = 0.25;
 const TEXT_INK_PAD_BOTTOM: f64 = 0.55;
+
+/// A shape that paints nothing and only holds text, lying wholly above the page's top edge (a watermark heading): Visio's picture leaves it out.
+fn lies_above_the_page(shape: &SceneShape) -> bool {
+    shape.image.is_none()
+        && (shape.text.is_some() || !shape.texts.is_empty())
+        && !shape.parts.iter().any(|part| part_paints(part) || part.fill != "none")
+        && shape.rot.abs() < 1e-9
+        && shape.y + shape.h <= 0.5
+}
 
 /// Whether a geometry part leaves any mark: a fill, a gradient, a pattern or a visible line.
 fn part_paints(part: &ScenePart) -> bool {
