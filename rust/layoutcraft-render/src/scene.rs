@@ -1768,8 +1768,8 @@ fn rich_paragraphs(rich: &Value, fallback_align: &Option<String>, spacing: &[[f6
 /// A shape whose painted parts cover less than this share of its box is exported by Visio as the ink
 /// of those parts: the empty box does not widen the picture.
 const SLIVER_INK_RATIO: f64 = 0.75;
-/// Along one axis, a shape whose ink covers less than this share of its box is exported by its ink.
-const SLIVER_AXIS_RATIO: f64 = 0.5;
+/// Along x, a shape whose ink covers less than this share of its box is exported by its ink (synthetic probes in Visio: the ink at every share from 20 % to 100 %).
+const SLIVER_AXIS_RATIO: f64 = 0.97;
 /// A label whose ink ends this far (in em) below its shape is not hanging below it.
 const HANG_TOLERANCE_EM: f64 = 0.1;
 /// Along the vertical axis the ink of a shape is the extent when it covers less than this share of the box (the group boxes of the GIT
