@@ -136,6 +136,10 @@ The row and cell numbers are those of the published automation interface (`visSe
 240 files with an old extension under `examples/Documents/`: 233 converted and imported. The 7 others: five of file version 5 (two of
 them damaged fuzzer files), one damaged compound file, one fuzzer file that is neither format.
 
+An instance whose geometry sections all start an outline does not take the master's other sections: in the `.vsdx` copies
+of 165 sample drawings Visio marks them deleted (seen on one map, 4 sections; about 51,000 sections of instances without
+geometry of their own are inherited).
+
 ## File version 5: measured on the samples (2026-12-01)
 
 414 files of version 5 under `examples/` (third-party, private): 412 open; refused are one damaged fuzzer file, one file

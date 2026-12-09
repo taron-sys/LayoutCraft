@@ -1,6 +1,6 @@
 //! Records to drawing: which shape, page, master or style a record belongs to, and at the end the shape trees and the texts.
 use super::glue::{self, Links};
-use super::super::drawing::{Drawing, Master, Page, Picture, Row, Shape, Sheet, Style, TextPiece, MAX_DEPTH};
+use super::super::drawing::{Section, Drawing, Master, Page, Picture, Row, Shape, Sheet, Style, TextPiece, MAX_DEPTH};
 use super::records::{block_numbers, block_string, point_formula, shape_data_formula, windows_1252, zero_terminated, Reader, UNIT_STRING};
 use std::collections::{BTreeMap, HashMap};
 
@@ -1162,6 +1162,24 @@ const FIELD_NOTE: &str = "text fields show the value saved in the file, in a sim
 ///
 /// The record list of a geometry section names exactly the rows the shape has, so a row only the master's section has is gone.
 /// A shape with field values but no text shows its master's text with its own values in the fields.
+fn starts_an_outline(section: &Section) -> bool {
+    matches!(section.rows.first().and_then(|row| row.kind.as_deref()), Some("MoveTo" | "Ellipse" | "SplineStart" | "InfiniteLine"))
+}
+
+/// An instance whose geometry sections are all whole outlines has its own shape: the master's other sections are not part
+/// of it (Visio's `.vsdx` marks them deleted). One without sections of its own, or with single rows changed, inherits them.
+fn delete_master_sections(shape: &mut Shape, source: &Shape) {
+    let own: Vec<&Section> = shape.sheet.sections.iter().filter(|section| section.name == "Geometry").collect();
+    if own.is_empty() || !own.iter().all(|section| starts_an_outline(section)) {
+        return;
+    }
+    let indexes: Vec<Option<u32>> = own.iter().map(|section| section.index).collect();
+    for section in source.sheet.sections.iter().filter(|section| section.name == "Geometry" && !indexes.contains(&section.index)) {
+        let rows = section.rows.iter().map(|row| Row { index: row.index, deleted: true, ..Row::default() }).collect();
+        shape.sheet.section("Geometry", section.index).rows = rows;
+    }
+}
+
 fn complete_instances(shapes: &mut [Shape], inherited: Option<u32>, masters: &HashMap<u32, HashMap<u32, &Shape>>, drawing_notes: &mut Vec<&'static str>) {
     for shape in shapes {
         let master = shape.master.or(inherited);
@@ -1171,9 +1189,9 @@ fn complete_instances(shapes: &mut [Shape], inherited: Option<u32>, masters: &Ha
             None => None,
         });
         if let Some(source) = source {
+            delete_master_sections(shape, source);
             for section in &mut shape.sheet.sections {
-                let starts_fresh = matches!(section.rows.first().and_then(|row| row.kind.as_deref()), Some("MoveTo" | "Ellipse" | "SplineStart" | "InfiniteLine"));
-                if section.name != "Geometry" || !starts_fresh {
+                if section.name != "Geometry" || !starts_an_outline(section) {
                     continue;
                 }
                 let Some(inherited) = source.sheet.sections.iter().find(|s| s.name == "Geometry" && s.index == section.index) else { continue };
@@ -1483,5 +1501,36 @@ mod emf_in_wmf_tests {
         wmf.extend(record(&emf[120..]));
         assert_eq!(super::emf_in_wmf(&wmf), Some(emf.clone()));
         assert_eq!(super::emf_in_wmf(&wmf[..wmf.len() - 1]), None, "a cut file gives nothing, not a part");
+    }
+}
+
+#[cfg(test)]
+mod deleted_section_tests {
+    use super::{delete_master_sections, Row, Shape};
+
+    fn shape(sections: &[(u32, &str)]) -> Shape {
+        let mut shape = Shape::default();
+        for &(index, first) in sections {
+            shape.sheet.section("Geometry", Some(index)).rows = vec![Row { index: Some(1), kind: Some(first.to_string()), ..Row::default() }];
+        }
+        shape
+    }
+
+    fn deleted(shape: &Shape) -> Vec<u32> {
+        shape.sheet.sections.iter().filter(|section| section.rows.iter().all(|row| row.deleted)).filter_map(|section| section.index).collect()
+    }
+
+    #[test]
+    fn an_instance_with_whole_outlines_of_its_own_drops_the_masters_other_sections() {
+        let master = shape(&[(0, "MoveTo"), (1, "MoveTo"), (2, "MoveTo")]);
+        let mut own = shape(&[(0, "MoveTo")]);
+        delete_master_sections(&mut own, &master);
+        assert_eq!(deleted(&own), vec![1, 2]);
+        // single changed rows, or no geometry of its own, inherit the master's sections
+        for sections in [&[(0, "LineTo")][..], &[]] {
+            let mut instance = shape(sections);
+            delete_master_sections(&mut instance, &master);
+            assert!(deleted(&instance).is_empty(), "{sections:?}");
+        }
     }
 }
