@@ -267,7 +267,8 @@ pub fn import_document_with(
                                 true,
                             );
                         }
-                        if (back_factor - 1.0).abs() > 1e-9 {
+                        // Both pages share the origin at their lower left corner: a background of another height is flipped from the foreground's top edge.
+                        if (back_factor - 1.0).abs() > 1e-9 || (page_height - back_height).abs() > 1e-9 {
                             scale_background_shapes(&mut shapes[background_start..], back_factor, (page_height - back_factor * back_height) * DPI);
                         }
                         apply_layer_visibility(&mut shapes[background_start..], &back_resolved, &page.back_layers);
