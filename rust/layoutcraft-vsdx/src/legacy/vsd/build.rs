@@ -603,7 +603,14 @@ impl Builder {
                 cells(sheet, &mut r, &["BeginX", "BeginY", "EndX", "EndY"]);
                 raw.links.transform_1d(body);
             }
-            EVENTS => raw.links.events(body),
+            EVENTS => {
+                raw.links.events(body);
+                // the same record starts with the miscellaneous switches (found by saving shapes that differ in one cell)
+                if let Some(flags) = r.u8() {
+                    sheet.number("NonPrinting", (flags & 0x02 != 0) as u8 as f64);
+                    sheet.number("HideText", (flags & 0x20 != 0) as u8 as f64);
+                }
+            }
             TEXT_TRANSFORM => cells(sheet, &mut r, &["TxtPinX", "TxtPinY", "TxtWidth", "TxtHeight", "TxtLocPinX", "TxtLocPinY", "TxtAngle"]),
             PAGE_PROPERTIES => cells(sheet, &mut r, &["PageWidth", "PageHeight", "ShdwOffsetX", "ShdwOffsetY", "PageScale", "DrawingScale"]),
             FOREIGN_TYPE => cells(sheet, &mut r, &["ImgOffsetX", "ImgOffsetY", "ImgWidth", "ImgHeight"]),

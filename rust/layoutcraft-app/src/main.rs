@@ -4789,6 +4789,39 @@ label"), 0.0, 0.0, 0.0, 0.0, 0).unwrap();
     }
 
     #[test]
+    fn an_svg_made_shapes_comes_apart_and_a_shape_seen_through_another_is_picked() {
+        // hand written: a square, a circle in its middle, and over it a ring whose hole shows the circle
+        let svg = "<svg xmlns='http://www.w3.org/2000/svg' width='100' height='100'><rect width='100' height='100' fill='#ff9900'/>\
+<circle cx='50' cy='50' r='10' fill='#33aa55'/><path d='M10 10 H90 V90 H10 Z M30 30 V70 H70 V30 Z' fill='#222222' fill-rule='evenodd'/></svg>";
+        let (mut driver, _) = Driver::new();
+        let ctx = driver.ctx.clone();
+        let group = driver.app.engine.insert_svg_shapes(0, svg.as_bytes(), 1.0, 1.0, 3.0, 3.0).unwrap();
+        driver.app.build_page(&ctx, false);
+        driver.frames(3);
+        let image = driver.app.image_rect(driver.app.last_viewport);
+        // page inches (y up) on the screen; the file's (50, 50) is the page's (2, 2)
+        let screen = |driver: &Driver, x: f64, y: f64| driver.app.scene_to_screen(pos2((x * super::DPI) as f32, ((driver.app.page_height_in - y) * super::DPI) as f32), image);
+        let pieces = |driver: &Driver| driver.app.engine.document().unwrap().pages[0].shapes.iter().filter(|shape| shape.visio_id.as_deref().is_some_and(|id| id.parse::<u32>().is_ok_and(|n| n > 2))).map(|shape| (shape.visio_id.clone().unwrap(), shape.group.is_some())).collect::<Vec<_>>();
+        assert!(pieces(&driver).len() == 3 && pieces(&driver).iter().all(|(_, grouped)| *grouped));
+        // the click picks a part, which stands for the whole group: ungrouping it frees the three shapes and keeps them all selected
+        driver.click(screen(&driver, 2.0, 2.0), Modifiers::NONE);
+        driver.key(Key::U, Modifiers { shift: true, ..CTRL });
+        assert!(driver.app.status.starts_with("Ungrouped"), "{}", driver.app.status);
+        assert!(driver.app.doc_shape(&group).is_none() && pieces(&driver).iter().all(|(_, grouped)| !grouped));
+        assert_eq!(driver.app.all_selected().len(), 3);
+        // in the ring's hole the circle is picked, on the ring the ring, and it moves alone
+        let circle = driver.app.engine.document().unwrap().pages[0].shapes.iter().find(|shape| shape.fill.as_deref().is_some_and(|fill| fill.eq_ignore_ascii_case("#33aa55"))).and_then(|shape| shape.visio_id.clone()).unwrap();
+        driver.click(screen(&driver, 2.0, 2.0), Modifiers::NONE);
+        assert_eq!(driver.app.selected.as_deref(), Some(circle.as_str()));
+        driver.click(screen(&driver, 1.4, 2.0), Modifiers::NONE);
+        assert!(driver.app.selected.as_deref().is_some_and(|id| id != circle), "the ring");
+        let ring = driver.app.selected.clone().unwrap();
+        let (circle_at, ring_at) = (driver.at(&circle), driver.at(&ring));
+        driver.drag(screen(&driver, 2.0, 2.0), screen(&driver, 2.0, 2.0) + vec2(60.0, 0.0));
+        assert!(driver.at(&circle).0 > circle_at.0 + 1.0 && driver.at(&ring) == ring_at, "{}", driver.app.status);
+    }
+
+    #[test]
     fn svg_files_are_asked_about_and_become_what_was_chosen() {
         let folder = std::env::temp_dir().join(format!("layoutcraft-svg-choice-{}", std::process::id()));
         std::fs::create_dir_all(&folder).unwrap();
@@ -6010,6 +6043,8 @@ struct RotateState {
 /// How far above the top edge of the selected shape the rotate handle sits (screen px), and the radius within which a connection point is hit.
 const ROTATE_STEM: f32 = 24.0;
 const SITE_HIT_PX: f32 = 12.0;
+/// How far from a shape's fill or line a click still picks it, in screen px.
+const PAINT_HIT_PX: f32 = 3.0;
 
 /// An arrangement of the selected shapes (`Engine::group_op` / `Engine::edit` ops 11, 12, 14, 15).
 #[derive(Clone, Copy, PartialEq)]
@@ -7352,8 +7387,26 @@ impl LayoutCraftApp {
     }
 
     /// The topmost shape under the point, a member of a group included (what a connector glues to: Visio and the web glue to the shape itself).
+    /// Of overlapping shapes the topmost that paints under the point wins (a small shape under the empty middle of a large outline
+    /// is picked); only where none does, the topmost whose frame holds the point.
     fn pick_shape_raw(&self, scene_pointer: egui::Pos2) -> Option<String> {
         let scene = self.scene.as_ref()?;
+        let reach = PAINT_HIT_PX / self.view_scale().max(0.01);
+        let (x, y) = (f64::from(scene_pointer.x), f64::from(scene_pointer.y));
+        for item in scene.items.iter().rev() {
+            let SceneItem::Shape(shape) = item else {
+                continue;
+            };
+            if !Self::hit_scene_rect(shape).expand(reach).contains(scene_pointer) {
+                continue;
+            }
+            match layoutcraft_render::shape_paints_at(shape, x, y, f64::from(reach)) {
+                Some(true) => return shape.visio_id.clone(),
+                // a picture or a text: its frame, as before
+                None if Self::hit_scene_rect(shape).contains(scene_pointer) => return shape.visio_id.clone(),
+                _ => {}
+            }
+        }
         for item in scene.items.iter().rev() {
             let SceneItem::Shape(shape) = item else {
                 continue;
@@ -9862,9 +9915,10 @@ impl LayoutCraftApp {
     }
 
     /// Group, order, align, distribute, rotate or flip the selected shapes through the engine (one undo step).
+    /// A picked part of a group that has no shape of its own stands for that group, as it does for a move or a delete.
     fn arrange(&mut self, ctx: &egui::Context, command: ArrangeCmd) {
-        let ids = self.all_selected();
-        let Some(primary) = self.selected.clone() else {
+        let ids = self.whole(&self.all_selected());
+        let Some(primary) = self.selected.clone().map(|id| self.engine.group_of_part(self.page_index, &id).unwrap_or(id)) else {
             return;
         };
         let list = ids.join("\n");
@@ -9875,7 +9929,14 @@ impl LayoutCraftApp {
         let (verb, result): (&str, Result<Option<String>, String>) = match command {
             ArrangeCmd::Group if !need(2) => ("Group", Err("select two or more shapes (shift-click)".to_string())),
             ArrangeCmd::Group => ("Grouped", self.engine.group_op(page, 0, &list).map(Some)),
-            ArrangeCmd::Ungroup => ("Ungrouped", self.engine.group_op(page, 1, &primary).map(|freed| serde_json::from_str::<Vec<String>>(&freed).ok().and_then(|ids| ids.into_iter().next()))),
+            // the freed shapes all stay selected, so that their frames show the group came apart
+            ArrangeCmd::Ungroup => (
+                "Ungrouped",
+                self.engine.group_op(page, 1, &primary).map(|freed| {
+                    pieces = serde_json::from_str(&freed).unwrap_or_default();
+                    pieces.first().cloned()
+                }),
+            ),
             ArrangeCmd::Order(op) => ("Changed the order", self.engine.group_op(page, op, &list).map(|_| None)),
             ArrangeCmd::Align(_) if !need(2) => ("Align", Err("select two or more shapes (shift-click)".to_string())),
             ArrangeCmd::Align(mode) => ("Aligned", self.engine.edit(page, 14, &list, mode as f64, 0.0, 0.0, 0.0, 0).map(|_| None)),

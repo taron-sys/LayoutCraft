@@ -31,6 +31,9 @@ characters, sub-shapes), and each list points to one stream per row. Both layout
 sample stencils whose masters Visio (read through automation) shows with one shape each and the reader showed empty; with
 the tree read, the master's size and its metafile picture agree with what Visio reports.
 
+Record `0xa4` (the event cells) starts with a byte of switches: `0x02` is `NonPrinting`, `0x20` is `HideText` (found 2026-12-08
+by saving shapes from Visio that differ in one of the cells). Other switches in it are not read.
+
 ## Version 5
 
 Same compression and mostly the same record types as version 6, laid out differently (worked out 2026-12-01 from sample files,
