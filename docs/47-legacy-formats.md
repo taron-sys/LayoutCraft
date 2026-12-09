@@ -109,6 +109,10 @@ A record has a 19-byte header (type u32, id u32, list u32, data length u32, leve
 A "cell" in the data is a unit byte and an f64 in internal units. The record types and field offsets are the constants and functions of
 `rust/layoutcraft-vsdx/src/legacy/vsd/build.rs`, which is the reference for them.
 
+A text value of shape data (unit `0xe8`) is either an entry of the shape's name list or a literal in the record's formula block for
+cell 0. Against the `.vsdx` copies of 165 sample drawings, reading the literal too raises the matching values from 4,650 to 6,295 of
+about 15,200; most of the rest are still empty.
+
 ## Connector glue in the binary format
 
 A glued end is stored as the formulas of the connector's cells, not as a list of connections. Behind the fixed fields of a record
