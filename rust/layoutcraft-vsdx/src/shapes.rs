@@ -24,6 +24,8 @@ pub struct ForeignData {
     pub rel_id: Option<String>,
     pub foreign_type: Option<String>,
     pub compression: Option<String>,
+    /// Taken from the master: `rel_id` is then a relationship of the master's part, not of the page's.
+    pub from_master: bool,
 }
 
 #[derive(Debug, Clone, Default, PartialEq)]
@@ -544,6 +546,7 @@ fn shape_foreign(node: Node<'_, '_>) -> Option<ForeignData> {
         rel_id,
         foreign_type: fd.attribute("ForeignType").map(str::to_string),
         compression: fd.attribute("CompressionType").map(str::to_string),
+        from_master: false,
     })
 }
 
@@ -859,7 +862,7 @@ fn resolve_node(
     let foreign = node
         .foreign
         .clone()
-        .or_else(|| selected.and_then(|s| s.foreign.clone()));
+        .or_else(|| selected.and_then(|s| s.foreign.clone().map(|foreign| ForeignData { from_master: true, ..foreign })));
     let name = node
         .name
         .clone()
