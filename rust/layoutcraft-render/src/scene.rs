@@ -471,8 +471,20 @@ pub fn scene_from_document_with_options(
     for item in &items {
         match item {
             SceneItem::Shape(shape) if lies_above_the_page(shape) => {}
+            // a frame that holds nothing to paint only spans its members, which count for themselves
+            SceneItem::Shape(shape) if holds_nothing_to_paint(shape) => {}
             SceneItem::Shape(shape) => bounds.add_shape(shape),
             SceneItem::Connector(connector) => bounds.add_connector(connector),
+        }
+    }
+    // a page of nothing but such frames is exported with them
+    if !bounds.min_x.is_finite() {
+        for item in &items {
+            if let SceneItem::Shape(shape) = item {
+                if !lies_above_the_page(shape) {
+                    bounds.add_shape(shape);
+                }
+            }
         }
     }
     let (min_x, min_y, width, height) = bounds.finish();
@@ -1772,6 +1784,21 @@ const TEXT_INK_PAD_BOTTOM: f64 = 0.55;
 const TEXT_ONLY_PAD_BOTTOM: f64 = 0.40;
 
 /// A shape that paints nothing and only holds text, lying wholly above the page's top edge (a watermark heading): Visio's picture leaves it out.
+/// A group that has no geometry, text, picture or effect of its own to paint: its frame only spans the members (the seats of a poker table with
+/// their callouts), which count for themselves.
+fn holds_nothing_to_paint(shape: &SceneShape) -> bool {
+    shape.image.is_none()
+        && shape.parts.is_empty()
+        && shape.text.is_none()
+        && shape.texts.is_empty()
+        && (shape.fill == "none" || shape.fill_opacity <= 0.0)
+        && (shape.stroke == "none" || shape.stroke_width <= 0.0 || shape.stroke_opacity <= 0.0)
+        && shape.shadow.is_none()
+        && shape.glow.is_none()
+        && shape.soft_edge.is_none()
+        && shape.reflection.is_none()
+}
+
 fn lies_above_the_page(shape: &SceneShape) -> bool {
     shape.image.is_none()
         && (shape.text.is_some() || !shape.texts.is_empty())
