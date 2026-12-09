@@ -1292,7 +1292,9 @@ fn flatten_node(
         for child in &node.children {
             // The body drawn above already holds the master's own sub-shapes; only members that
             // are not part of the master (real container contents) are flattened on top.
-            if drew_body && child.master_shape_id.is_some() && !has_foreign(child) {
+            // A member that is an instance of a master of its own (a data graphic callout inside a seat) is content of the page, not
+            // a part of this group's master.
+            if drew_body && child.master_shape_id.is_some() && !child.master_explicit && !has_foreign(child) {
                 continue;
             }
             flatten_node(
@@ -4591,6 +4593,10 @@ fn field_label(node: &ResolvedShape) -> Option<String> {
             // A child whose `HideText` is set (the optional/foreign-key markers of a database
             // attribute) shows nothing.
             if cell_num(child, "HideText").is_some_and(|value| value != 0.0) {
+                continue;
+            }
+            // A member that is an instance of a master of its own is drawn, with its text, as a shape of its own.
+            if child.master_explicit {
                 continue;
             }
             collect(child, &mut lines);
