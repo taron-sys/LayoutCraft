@@ -1009,7 +1009,7 @@ fn property(raw: &mut Raw, id: u32, body: &[u8], version: u8) {
         }
     } else if let Some(text) = block_string(body, 0, version) {
         row.set("Value", text);
-    } else if !matches!(kind, 0 | 1 | 4) {
+    } else if !matches!(kind, 0 | 1 | 4) || value != 0.0 {
         row.number("Value", value);
     }
     row.number("Type", kind as f64);
