@@ -1767,7 +1767,9 @@ const SLIVER_Y_RATIO: f64 = 0.97;
 /// Padding (in ems) Visio leaves around the text of a shape that paints nothing.
 const TEXT_INK_PAD_X: f64 = 0.5;
 const TEXT_INK_PAD_TOP: f64 = 0.25;
-const TEXT_INK_PAD_BOTTOM: f64 = 0.40;
+const TEXT_INK_PAD_BOTTOM: f64 = 0.55;
+/// Below the text of a shape that paints nothing (probed with synthetic bottom-aligned text, 8 to 36 pt: 0.42 em).
+const TEXT_ONLY_PAD_BOTTOM: f64 = 0.40;
 
 /// A shape that paints nothing and only holds text, lying wholly above the page's top edge (a watermark heading): Visio's picture leaves it out.
 fn lies_above_the_page(shape: &SceneShape) -> bool {
@@ -1839,7 +1841,7 @@ impl Bounds {
                 // Visio pads the exported text by about half an em at the sides, a quarter em above
                 // and a little over half an em below (measured on 8 pt and 12 pt blocks).
                 let em = text.glyph_size();
-                let (x0, y0, x1, y1) = (x0 - em * TEXT_INK_PAD_X, y0 - em * TEXT_INK_PAD_TOP, x1 + em * TEXT_INK_PAD_X, y1 + em * TEXT_INK_PAD_BOTTOM);
+                let (x0, y0, x1, y1) = (x0 - em * TEXT_INK_PAD_X, y0 - em * TEXT_INK_PAD_TOP, x1 + em * TEXT_INK_PAD_X, y1 + em * TEXT_ONLY_PAD_BOTTOM);
                 // a turned shape turns its text with it: the corners of the padded ink turn about the shape's centre
                 let (cx, cy, angle) = (shape.x + shape.w / 2.0, shape.y + shape.h / 2.0, shape.rot * PI / 180.0);
                 for (x, y) in [(x0, y0), (x1, y0), (x1, y1), (x0, y1)] {
