@@ -1779,7 +1779,7 @@ const SLIVER_Y_RATIO: f64 = 0.97;
 /// Padding (in ems) Visio leaves around the text of a shape that paints nothing.
 const TEXT_INK_PAD_X: f64 = 0.5;
 const TEXT_INK_PAD_TOP: f64 = 0.25;
-const TEXT_INK_PAD_BOTTOM: f64 = 0.55;
+const TEXT_INK_PAD_BOTTOM: f64 = 0.40;
 
 /// A shape that paints nothing and only holds text, lying wholly above the page's top edge (a watermark heading): Visio's picture leaves it out.
 /// A group that has no geometry, text, picture or effect of its own to paint: its frame only spans the members (the seats of a poker table with
