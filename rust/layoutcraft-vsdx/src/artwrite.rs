@@ -3,6 +3,7 @@
 //! whole resizes like any group. Visio evidence: docs/59-svg-shapes.md.
 use layoutcraft_model::art::{Art, ArtFill, ArtLine, ArtPath, ArtRun, ArtSegment};
 
+use crate::draw::{connection_rows, SIDES};
 use crate::writer::{next_shape_id, num_text};
 use crate::{Error, Package, Result};
 
@@ -228,14 +229,17 @@ pub fn insert_art(package: &Package, page_index: usize, art: &Art, x0: f64, y0: 
         let (cells, sections) = look(path, line_scale);
         let geometry: String = path.runs.iter().enumerate().map(|(index, run)| geometry(index, run, path.fill.is_some(), path.line.is_some(), &rel)).collect();
         shapes.push_str(&format!(
-            "<Shape ID='{id}' NameU='Path.{id}' Name='Path.{id}' Type='Shape' LineStyle='3' FillStyle='3' TextStyle='3'>{}{cells}{sections}{geometry}</Shape>",
+            "<Shape ID='{id}' NameU='Path.{id}' Name='Path.{id}' Type='Shape' LineStyle='3' FillStyle='3' TextStyle='3'>{}{sides}{cells}{sections}{geometry}</Shape>",
             frame_cells(*frame, grouped.then_some((first_id, group_frame))),
+            sides = if grouped { String::new() } else { connection_rows(&SIDES, frame.w, frame.h) },
         ));
     }
     let shapes = if grouped {
         format!(
-            "<Shape ID='{first_id}' NameU='Drawing.{first_id}' Name='Drawing.{first_id}' Type='Group' LineStyle='0' FillStyle='0' TextStyle='0'>{}<Shapes>{shapes}</Shapes></Shape>",
-            frame_cells(group_frame, None)
+            "<Shape ID='{first_id}' NameU='Drawing.{first_id}' Name='Drawing.{first_id}' Type='Group' LineStyle='0' FillStyle='0' TextStyle='0'>{}{}<Shapes>{shapes}</Shapes></Shape>",
+            frame_cells(group_frame, None),
+            // a connector can be glued to the drawing as a whole, at the middle of a side, as to a shape drawn here
+            connection_rows(&SIDES, group_frame.w, group_frame.h)
         )
     } else {
         shapes
