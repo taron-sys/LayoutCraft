@@ -2372,6 +2372,17 @@ impl GroupEditor {
         }
         let mut patches = self.finish_member_edit(&chain, new, refit)?;
         patches.extend(extra);
+        // A picture is drawn at its ImgWidth / ImgHeight (and offset), which are numbers in the file, not formulas of the box: they follow
+        // the box, or the box grows and the picture stays (a Foreign shape; the members of a group are scaled by `scale_children`).
+        if member.foreign.is_some() {
+            if let Some(patch) = patches.iter_mut().find(|p| p.visio_id == member.id) {
+                for (name, factor) in [("ImgWidth", scale.0), ("ImgOffsetX", scale.0), ("ImgHeight", scale.1), ("ImgOffsetY", scale.1)] {
+                    if let Some(value) = num(member, name) {
+                        *patch = std::mem::replace(patch, ShapeCellPatch::new(member.id.clone())).set(name, fmt(value * factor));
+                    }
+                }
+            }
+        }
         // A one-dimensional member (a flat group such as an IBM rack console switch, a stencil line) carries its end points in
         // BeginX / BeginY / EndX / EndY: they scale with its box, or its end handles stay where the old shape ended (step 226).
         // Only when the cached ends really span the box (an instance whose ends the drop code wrote at another scale is left to the

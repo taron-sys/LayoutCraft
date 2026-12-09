@@ -97,3 +97,22 @@ fn svg_files_become_masters_of_a_stencil_that_can_be_saved_and_dropped() {
     let report = layoutcraft_vsdx::validate::validate_bytes(engine.export().unwrap());
     assert!(!report.has_errors(), "{report:#?}");
 }
+
+/// A connector can be glued to an imported drawing as a whole (issue 229: it offered nothing to attach an arrow to): the group, and a file of one
+/// path, have the four connection points of a drawn shape.
+#[test]
+fn an_imported_drawing_has_connection_points_for_connectors() {
+    let mut engine = blank();
+    let group = engine.insert_svg_shapes(0, SVG.as_bytes(), 1.0, 5.5, 5.0, 7.5).unwrap();
+    let points: serde_json::Value = serde_json::from_str(&engine.connection_points_json(0, &group).unwrap()).unwrap();
+    assert_eq!(points.as_array().map(Vec::len), Some(4), "the group: {points}");
+    // the points are the middles of the sides of the box the file was placed in: (1, 5.5) to (5, 7.5) on the page
+    let (xs, ys): (Vec<f64>, Vec<f64>) = points.as_array().unwrap().iter().map(|p| (p["x"].as_f64().unwrap(), p["y"].as_f64().unwrap())).unzip();
+    assert!(xs.iter().all(|x| (1.0 - 1e-6..=5.0 + 1e-6).contains(x)) && ys.iter().all(|y| (5.5 - 1e-6..=7.5 + 1e-6).contains(y)), "{points}");
+    assert!(xs.iter().any(|x| (x - 5.0).abs() < 1e-6) && xs.iter().any(|x| (x - 1.0).abs() < 1e-6) && ys.iter().any(|y| (y - 7.5).abs() < 1e-6) && ys.iter().any(|y| (y - 5.5).abs() < 1e-6), "{points}");
+
+    let mut single = blank();
+    let one = single.insert_svg_shapes(0, "<svg xmlns='http://www.w3.org/2000/svg' width='100' height='100'><rect width='100' height='100' fill='#336699'/></svg>".as_bytes(), 1.0, 1.0, 3.0, 3.0).unwrap();
+    let points: serde_json::Value = serde_json::from_str(&single.connection_points_json(0, &one).unwrap()).unwrap();
+    assert_eq!(points.as_array().map(Vec::len), Some(4), "the single shape: {points}");
+}

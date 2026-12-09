@@ -4822,6 +4822,39 @@ label"), 0.0, 0.0, 0.0, 0.0, 0).unwrap();
     }
 
     #[test]
+    fn an_svg_made_shapes_is_resized_by_the_handles_as_one_and_a_connector_can_be_glued_to_it() {
+        // issue 229: the group had a box only, no grippers; it is resized as one, and offers connection points like a drawn shape
+        let svg = "<svg xmlns='http://www.w3.org/2000/svg' width='100' height='100'><rect width='100' height='100' fill='#ff9900'/>\
+<circle cx='50' cy='50' r='10' fill='#33aa55'/></svg>";
+        let (mut driver, _) = Driver::new();
+        let ctx = driver.ctx.clone();
+        let group = driver.app.engine.insert_svg_shapes(0, svg.as_bytes(), 1.0, 1.0, 3.0, 3.0).unwrap();
+        driver.app.build_page(&ctx, false);
+        driver.frames(3);
+        let image = driver.app.image_rect(driver.app.last_viewport);
+        let screen = |driver: &Driver, x: f64, y: f64| driver.app.scene_to_screen(pos2((x * super::DPI) as f32, ((driver.app.page_height_in - y) * super::DPI) as f32), image);
+        driver.click(screen(&driver, 2.0, 2.0), Modifiers::NONE);
+        let part = driver.app.selected.clone().expect("a part of the drawing is selected");
+        assert!(driver.app.resize_rect(&part).is_some(), "the drawing has resize handles");
+        let before = driver.app.selection_rect(&part).unwrap();
+        // the lower right handle, pulled 60 px right and 30 px down on the screen
+        let screen_rect = driver.app.scene_rect_to_screen(before, image);
+        let (_, handle) = LayoutCraftApp::handle_rects(screen_rect).into_iter().find(|(handle, _)| *handle == super::Handle::Se).unwrap();
+        driver.drag(handle.center(), handle.center() + vec2(60.0, 30.0));
+        let after = driver.app.selection_rect(&part).unwrap();
+        assert!(after.width() > before.width() + 10.0 && after.height() > before.height() + 5.0, "the whole drawing grew: {before:?} to {after:?}; {}", driver.app.status);
+        assert!((after.min - before.min).length() < 1.0, "from its top left corner");
+        // both members grew with it: the circle did not stay behind
+        let members: Vec<f64> = driver.app.engine.document().unwrap().pages[0].shapes.iter().filter(|shape| shape.group.as_ref().and_then(|group| group.get("rootId")).and_then(|root| root.as_str()) == Some(group.as_str())).map(|shape| shape.w).collect();
+        assert!(members.len() == 2, "{members:?}");
+        let (square, circle) = (members.iter().cloned().fold(0.0, f64::max), members.iter().cloned().fold(f64::MAX, f64::min));
+        assert!(square > 2.2 * super::DPI && (circle / square - 0.2).abs() < 0.01, "the members grew together: {members:?}");
+        // a connector end dropped on the drawing finds a connection point of the group
+        let points = driver.app.engine.connection_points_json(0, &group).unwrap();
+        assert!(points.matches("\"n\"").count() == 4, "{points}");
+    }
+
+    #[test]
     fn svg_files_are_asked_about_and_become_what_was_chosen() {
         let folder = std::env::temp_dir().join(format!("layoutcraft-svg-choice-{}", std::process::id()));
         std::fs::create_dir_all(&folder).unwrap();
@@ -7480,6 +7513,22 @@ impl LayoutCraftApp {
 
     /// `selection_scene_rect` of the shape `id`, and for a group whose frame is a hairline under pictures that are its members (the SFP
     /// modules of the HPE stencils) what the members cover: the frame alone would put the resize handles across the picture.
+    /// The box the resize handles of a selected shape are drawn on, in scene px: the shape's own box when it is a page-level shape that is not turned
+    /// and whose frame is what is drawn, or the whole box of the group a selected part stands for (an SVG made into shapes). `None` when the
+    /// shape cannot be resized by handles.
+    fn resize_rect(&self, id: &str) -> Option<egui::Rect> {
+        if let (Some(shape), Some(scene)) = (self.doc_shape(id), self.scene_shape(id)) {
+            if shape.group.is_none() {
+                let frame_is_shape = self.selection_rect(id) == Some(Self::shape_scene_rect(scene));
+                return (shape.rot.abs() < 1e-6 && frame_is_shape).then(|| egui::Rect::from_min_size(egui::pos2(shape.x as f32, shape.y as f32), egui::vec2(shape.w as f32, shape.h as f32)));
+            }
+        }
+        let root = self.engine.group_of_part(self.page_index, id)?;
+        let shapes = &self.engine.document.as_ref()?.pages.get(self.page_index)?.shapes;
+        let mut members = shapes.iter().filter(|member| member.group.as_ref().and_then(|group| group.get("rootId")).and_then(|value| value.as_str()) == Some(root.as_str()));
+        members.all(|member| member.rot.abs() < 1e-6).then(|| self.selection_rect(id)).flatten()
+    }
+
     fn selection_rect(&self, id: &str) -> Option<egui::Rect> {
         let shape = self.scene_shape(id)?;
         let own = Self::selection_scene_rect(shape);
@@ -7897,13 +7946,8 @@ impl LayoutCraftApp {
                     return;
                 }
             }
-            if let Some(shape) = self.doc_shape(&selected_id) {
-                let frame_is_shape = self.scene_shape(&selected_id).is_some_and(|scene| self.selection_rect(&selected_id) == Some(Self::shape_scene_rect(scene)));
-                if shape.group.is_none() && shape.rot.abs() < 1e-6 && frame_is_shape {
-                    let rect = egui::Rect::from_min_size(
-                        egui::pos2(shape.x as f32, shape.y as f32),
-                        egui::vec2(shape.w as f32, shape.h as f32),
-                    );
+            if let Some(rect) = self.resize_rect(&selected_id) {
+                {
                     let screen_rect = self.scene_rect_to_screen(rect, image_rect);
                     if let Some(handle) = Self::handle_at(screen_rect, pointer) {
                         self.drag = Some(DragState {
@@ -8207,7 +8251,9 @@ impl LayoutCraftApp {
         // the fixed point as fractions of the shape's own box, y UP: dragging the left edge keeps the right one, the top edge keeps the bottom one
         let ax = if fx == 0.0 { 1.0 } else if fx == 1.0 { 0.0 } else { 0.5 };
         let ay = if fy == 0.0 { 0.0 } else if fy == 1.0 { 1.0 } else { 0.5 };
-        let result = self.engine.edit(self.page_index, 3, id, w, h, ax, ay, 0);
+        // a part that stands for its whole group resizes the group
+        let target = self.engine.group_of_part(self.page_index, id).unwrap_or_else(|| id.to_string());
+        let result = self.engine.edit(self.page_index, 3, &target, w, h, ax, ay, 0);
         self.finish_edit(ctx, result, "Resized", Some(id.to_string()));
     }
 
@@ -12581,8 +12627,7 @@ impl eframe::App for LayoutCraftApp {
                     if let Some(shape) = self.scene_shape(&selected) {
                         let doc_shape = self.doc_shape(&selected);
                         // a shape whose frame is a hairline under its picture (1-D masters) cannot be resized by the outline of its picture
-                        let resizable = doc_shape.is_some_and(|shape| shape.group.is_none() && shape.rot.abs() < 1e-6)
-                            && self.selection_rect(&selected) == Some(Self::shape_scene_rect(shape));
+                        let resizable = self.resize_rect(&selected).is_some();
                         let rect = self
                             .preview
                             .unwrap_or_else(|| self.selection_rect(&selected).unwrap_or_else(|| Self::selection_scene_rect(shape)));
