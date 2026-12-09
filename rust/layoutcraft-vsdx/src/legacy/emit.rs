@@ -34,7 +34,13 @@ fn escape(text: &str, out: &mut String) {
 
 fn attribute(out: &mut String, name: &str, value: &str) {
     let _ = write!(out, " {name}='");
+    let start = out.len();
     escape(value, out);
+    // a bare tab or line break in an attribute is read back as a space
+    if value.contains(['\t', '\n']) {
+        let tail = out.split_off(start);
+        out.push_str(&tail.replace('\t', "&#9;").replace('\n', "&#10;"));
+    }
     out.push('\'');
 }
 
@@ -445,4 +451,19 @@ pub(super) fn package(mut drawing: Drawing) -> Result<Converted> {
     let vsdx = zip.finish().map_err(|e| Error(e.to_string()))?.into_inner();
     let notes = drawing.notes.iter().map(|(what, count)| if *count > 1 { format!("{what} ({count}×)") } else { what.clone() }).collect();
     Ok(Converted { vsdx, notes })
+}
+
+#[cfg(test)]
+mod attribute_tests {
+    use super::attribute;
+
+    #[test]
+    fn tabs_and_line_breaks_survive_in_an_attribute() {
+        let mut out = String::from("<Cell");
+        let value = "a='b\n\tc";
+        attribute(&mut out, "V", value);
+        out.push_str("/>");
+        let document = roxmltree::Document::parse(&out).unwrap();
+        assert_eq!(document.root_element().attribute("V"), Some(value));
+    }
 }

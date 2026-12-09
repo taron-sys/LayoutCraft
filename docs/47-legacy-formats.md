@@ -109,6 +109,10 @@ A record has a 19-byte header (type u32, id u32, list u32, data length u32, leve
 A "cell" in the data is a unit byte and an f64 in internal units. The record types and field offsets are the constants and functions of
 `rust/layoutcraft-vsdx/src/legacy/vsd/build.rs`, which is the reference for them.
 
+A text value of shape data (unit `0xe8`) is either an entry of the shape's name list or a literal in the record's formula block for
+cell 0. Against the `.vsdx` copies of 165 sample drawings, reading the literal too, and non-zero numbers of text and list rows, raises the matching values from 4,650 to 6,359 of
+about 15,200; most of the rest are unset values, which the copies write as 0 with `No Formula`.
+
 ## Connector glue in the binary format
 
 A glued end is stored as the formulas of the connector's cells, not as a list of connections. Behind the fixed fields of a record
@@ -130,6 +134,9 @@ read). No connection to another target and none that Visio does not list. About 
 connector holds no formula of its own (it comes from the master). Only one of these drawings with glue is file version 6 (5 of 5
 connections the same); three more version 6 samples without a `.vsdx` copy give connections that were not compared with anything.
 The row and cell numbers are those of the published automation interface (`visSectionConnectionPts` = 7, `visCnnctX` = 0).
+
+A geometry row keeps its id through edits, so a list can name the ids in any order; a `.vsdx` row number is the row's place.
+Such rows are numbered by place, in instances too (compared 2026-12-08 with the `.vsdx` Visio saved from the same file).
 
 ## Measured on the samples (2026-11-26)
 

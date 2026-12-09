@@ -318,7 +318,7 @@ pub(crate) fn attach_images(
         };
         // A picture inherited from a master points at the master package's
         // relationship table (the grey avatar in org-chart boxes), not the
-        // page's. Resolve that table when the page target is not an image.
+        // page's, even when the page has a picture under the same id.
         let mut rels = page_rels;
         let page_target = fd
             .foreign
@@ -327,7 +327,7 @@ pub(crate) fn attach_images(
             .and_then(|rel| page_rels.get(rel))
             .map(|rel| rel.target.as_str());
         let page_is_image = page_target.is_some_and(is_image_part);
-        if !page_is_image {
+        if fd.foreign.from_master || !page_is_image {
             if let Some(master_part) = fd.master_part.as_deref() {
                 if !master_rels_cache.contains_key(master_part) {
                     if let Ok(rels) = package.relationships(master_part) {
