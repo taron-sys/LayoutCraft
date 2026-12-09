@@ -1003,12 +1003,13 @@ fn property(raw: &mut Raw, id: u32, body: &[u8], version: u8) {
     let Some(kind) = r.u8() else { return };
     let mut row = Row { name: Some(format!("Row_{id}")), ..Row::default() };
     if unit == UNIT_STRING {
-        if let Some(text) = raw.names.get(&name) {
-            row.set("Value", text.clone());
+        // the text is in the name list, or else a literal in the value's formula
+        if let Some(text) = raw.names.get(&name).cloned().or_else(|| block_string(body, 0, version)) {
+            row.set("Value", text);
         }
     } else if let Some(text) = block_string(body, 0, version) {
         row.set("Value", text);
-    } else if !matches!(kind, 0 | 1 | 4) {
+    } else if !matches!(kind, 0 | 1 | 4) || value != 0.0 {
         row.number("Value", value);
     }
     row.number("Type", kind as f64);
@@ -1020,6 +1021,28 @@ fn property(raw: &mut Raw, id: u32, body: &[u8], version: u8) {
     let section = raw.shape.sheet.section("Property", None);
     if section.rows.len() < MAX_ROWS {
         section.rows.push(row);
+    }
+}
+
+#[cfg(test)]
+mod text_value_tests {
+    use super::{property, Raw, UNIT_STRING};
+
+    #[test]
+    fn a_text_value_that_is_a_literal_in_its_formula_is_read() {
+        // unit, no name list entry, value, 16 bytes, type; then the formula block of cell 0
+        let mut body = vec![UNIT_STRING, 0xfd, 0xff, 0xff, 0xff];
+        body.extend([0; 24]);
+        body.push(0);
+        let text: Vec<u8> = "Austria\0".encode_utf16().flat_map(u16::to_le_bytes).collect();
+        body.extend((8 + text.len() as u32 + 1).to_le_bytes());
+        body.extend([2, 0, 0x60, 7]);
+        body.extend(text);
+        body.push(0xfe);
+        let mut raw = Raw::default();
+        property(&mut raw, 1, &body, 11);
+        let row = &raw.shape.sheet.section("Property", None).rows[0];
+        assert!(row.cells.iter().any(|cell| cell.name == "Value" && cell.value.as_deref() == Some("Austria")), "{:?}", row.cells);
     }
 }
 
