@@ -89,3 +89,20 @@ fn text_that_does_not_fit_a_painted_box_grows_the_picture_with_its_padding() {
     check("14 pt in 0.3 in", labelled(14.0), (2.0, 0.38));
     check("18 pt in 0.3 in", labelled(18.0), (2.0, 0.48));
 }
+
+#[test]
+fn text_that_overflows_a_turned_shape_or_a_turned_text_block_still_grows_the_picture() {
+    // "Hello there" at 24 pt in a 2 x 0.3 in box: upright the picture is 0.64 in high (above); the same text on a shape turned by 90 or 180 degrees, or with
+    // the text block turned inside an upright shape, reaches its padded ink too (the picture used to stay at the box)
+    let on = |extra: Value| {
+        let mut shape = labelled(24.0);
+        shape["label"] = json!("Hello there");
+        for (key, value) in extra.as_object().unwrap() {
+            shape[key] = value.clone();
+        }
+        shape
+    };
+    check("shape turned 90", on(json!({ "rot": 90.0 })), (0.64, 2.0));
+    check("shape turned 180", on(json!({ "rot": 180.0 })), (2.0, 0.64));
+    check("text block turned 45", on(json!({ "textRot": -std::f64::consts::FRAC_PI_4 })), (2.0, 1.81));
+}

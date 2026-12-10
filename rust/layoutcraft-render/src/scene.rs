@@ -2106,6 +2106,23 @@ impl Bounds {
         self.add(text.x + text.w, max_y);
     }
 
+    /// The padded ink of a text on a turned shape (measured: the picture reaches it as on an upright shape): the same padding, turned about
+    /// the text's own centre by its text angle, then about the shape's centre by the shape's angle.
+    fn add_turned_text_pad(&mut self, shape: &SceneShape, text: &SceneText, ink: (f64, f64, f64, f64), angle: f64, text_angle: f64) {
+        let (x0, y0, x1, y1) = ink;
+        let em = text.glyph_size();
+        let bottom = if text.pad { TEXT_INK_PAD_BOTTOM } else { TEXT_ONLY_PAD_BOTTOM };
+        let (px0, py0, px1, py1) = (x0 - em * TEXT_INK_PAD_X, y0 - em * TEXT_INK_PAD_TOP, x1 + em * TEXT_INK_PAD_X, y1 + em * bottom);
+        let (tcx, tcy) = ((x0 + x1) / 2.0, (y0 + y1) / 2.0);
+        let (scx, scy) = (shape.x + shape.w / 2.0, shape.y + shape.h / 2.0);
+        for (px, py) in [(px0, py0), (px1, py0), (px1, py1), (px0, py1)] {
+            let (dx, dy) = (px - tcx, py - tcy);
+            let (tx, ty) = (tcx + dx * text_angle.cos() - dy * text_angle.sin(), tcy + dx * text_angle.sin() + dy * text_angle.cos());
+            let (dx, dy) = (tx - scx, ty - scy);
+            self.add(scx + dx * angle.cos() - dy * angle.sin(), scy + dx * angle.sin() + dy * angle.cos());
+        }
+    }
+
     fn add_shape_texts(&mut self, shape: &SceneShape) {
         // Rotated text (vertical swimlane labels) is rendered inside the
         // shape's rotation group; its unrotated box would wrongly stretch the
@@ -2121,6 +2138,9 @@ impl Bounds {
                 for (text, extra) in shape.text.iter().map(|text| (text, shape.text_rot)).chain(shape.texts.iter().map(|text| (text, 0.0))) {
                     let (x0, y0, x1, y1) = crate::svg::text_ink_extent(text);
                     let (cx, cy) = ((x0 + x1) / 2.0, (y0 + y1) / 2.0);
+                    if text.rot.abs() < 1e-6 {
+                        self.add_turned_text_pad(shape, text, (x0, y0, x1, y1), angle, extra);
+                    }
                     if cx >= shape.x && cx <= shape.x + shape.w && cy >= shape.y && cy <= shape.y + shape.h {
                         continue;
                     }
@@ -2132,6 +2152,12 @@ impl Bounds {
                     let hy = net.sin().abs() * w / 2.0 + net.cos().abs() * h / 2.0;
                     self.add(rx - hx, ry - hy);
                     self.add(rx + hx, ry + hy);
+                }
+            } else {
+                if let Some(text) = &shape.text {
+                    if text.rot.abs() < 1e-6 {
+                        self.add_turned_text_pad(shape, text, crate::svg::text_ink_extent(text), 0.0, shape.text_rot);
+                    }
                 }
             }
             return;
