@@ -106,3 +106,13 @@ fn text_that_overflows_a_turned_shape_or_a_turned_text_block_still_grows_the_pic
     check("shape turned 90", on(json!({ "rot": 90.0 })), (0.64, 2.0));
     check("shape turned 180", on(json!({ "rot": 180.0 })), (2.0, 0.64));
 }
+
+#[test]
+fn geometry_that_hangs_out_of_its_box_is_the_edge_of_the_picture_not_the_empty_box() {
+    // an unfilled curve (the probe: an ArcTo with a sagitta of half the chord, a semicircle) whose chord runs through the middle of the box: Visio exported a picture
+    // exactly as large as the curve (4 x 2 in in the probe; here a V of half that size), not the curve together with the empty half of the box above it
+    let hanging = boxed(json!({ "fill": "none", "parts": [{ "d": "M0 48L96 144L192 48", "fill": "none", "stroke": "#000000", "strokeWidth": 0.96 }] }));
+    let (w, h) = picture(hanging);
+    assert!((w - 192.0).abs() <= TOLERANCE, "width {w}");
+    assert!((h - 96.0).abs() <= TOLERANCE, "height {h}: the picture is the V (96 px), not the V plus the empty box above it");
+}
