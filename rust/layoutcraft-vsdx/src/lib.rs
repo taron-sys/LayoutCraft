@@ -45,6 +45,7 @@ pub mod hyperlinks;
 pub mod router;
 pub mod import;
 pub mod legacy;
+pub mod dwg;
 mod masterbody;
 mod media;
 pub mod shapes;
