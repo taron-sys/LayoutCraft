@@ -17,7 +17,8 @@ fn the_frame_of_an_empty_group_does_not_widen_the_picture() {
     let alone = picture(vec![painted.clone()]);
     let with_frame = picture(vec![painted.clone(), empty(-300.0, -200.0)]);
     assert!((alone.0 - with_frame.0).abs() < 1.0 && (alone.1 - with_frame.1).abs() < 1.0, "the empty frame is left out: {alone:?} against {with_frame:?}");
-    // a page of nothing but such a frame still gets the frame as its picture
+    // a page of nothing but such a frame paints nothing: Visio exports it as a blank 5 x 3 in picture (probed with synthetic pages), not as
+    // the frame (an earlier version of this test expected the frame; the probe showed 5.00 x 3.00 in for frames of 2 x 1 and of 6 x 4 in)
     let only_frame = picture(vec![empty(0.0, 0.0)]);
-    assert!(only_frame.0 > 800.0 && only_frame.1 > 600.0, "{only_frame:?}");
+    assert!((only_frame.0 - 480.0).abs() < 1.0 && (only_frame.1 - 288.0).abs() < 1.0, "{only_frame:?}");
 }
