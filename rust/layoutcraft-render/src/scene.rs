@@ -2151,6 +2151,11 @@ impl Bounds {
                 let em = text.glyph_size();
                 self.add(x0 - em * TEXT_INK_PAD_X, y0 - em * TEXT_INK_PAD_TOP);
                 self.add(x1 + em * TEXT_INK_PAD_X, y1 + em * TEXT_INK_PAD_BOTTOM);
+            } else {
+                // measured: a painted shape's picture also reaches the padded ink of its text (as a text-only shape does)
+                let em = text.glyph_size();
+                self.add(x0 - em * TEXT_INK_PAD_X, y0 - em * TEXT_INK_PAD_TOP);
+                self.add(x1 + em * TEXT_INK_PAD_X, y1 + em * TEXT_ONLY_PAD_BOTTOM);
             }
             // A label that hangs below the shape (a bus's "W1") is exported with the same room
             // under its ink as a text-only shape gets.

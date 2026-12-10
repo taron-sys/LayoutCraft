@@ -75,3 +75,17 @@ fn a_turned_rectangle_is_exported_by_its_turned_outline() {
     check("turned 90", turned(90.0), (1.0, 3.0));
     check("turned 135", turned(135.0), (2.84, 2.84));
 }
+
+/// A 2 x 0.3 in filled box (192 x 28.8 px) holding "Hello" at the given size in points, centred.
+fn labelled(pt: f64) -> Value {
+    boxed(json!({ "h": 28.8, "label": "Hello", "fontSize": pt * 96.0 / 72.0, "align": "center", "vAlign": "middle" }))
+}
+
+#[test]
+fn text_that_does_not_fit_a_painted_box_grows_the_picture_with_its_padding() {
+    // the picture reaches the padded ink of the text (half an em at the sides, a quarter above, 0.4 below), as for a text-only shape,
+    // even when the text itself still fits the box (14 pt in a 0.3 in box)
+    check("10 pt in 0.3 in: the padded text fits", labelled(10.0), (2.0, 0.30));
+    check("14 pt in 0.3 in", labelled(14.0), (2.0, 0.38));
+    check("18 pt in 0.3 in", labelled(18.0), (2.0, 0.48));
+}
