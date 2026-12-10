@@ -39,5 +39,10 @@ tests use as a test vector. No other reader's source code was consulted (AGENTS 
   (22,284 of 22,284), and for all 21,469 lines, arcs and circles the entity data ends exactly where the envelope says the object data ends
   (a constant 16 bits after the size field). The specification's own LINE, ARC and CIRCLE dumps are test vectors.
 
+## Stage 4: lightweight polylines
+- `read_light_polyline` (chapter 20.4.85, R13/R14 form): flag, optional width/elevation/thickness/normal, point count, optional bulge and
+  width counts, 2RD points, bulges. Its object type is the number of the class named LWPOLYLINE in the class table.
+- Checked on the real R14 drawing: all 776 polylines (3,119 points) end exactly at the envelope's data size.
+
 ## What is not done
 Layers and colours, the other entities (polylines, text, hatches, block inserts), header variables, a picture of the drawing, R2000 and later (other layouts, compression, encryption), anything drawn.
