@@ -44,5 +44,13 @@ tests use as a test vector. No other reader's source code was consulted (AGENTS 
   width counts, 2RD points, bulges. Its object type is the number of the class named LWPOLYLINE in the class table.
 - Checked on the real R14 drawing: all 776 polylines (3,119 points) end exactly at the envelope's data size.
 
+## Stage 5: layers and handle references
+- `read_layer` (chapter 20.4.54, R13/R14): name, frozen, locked, colour index. The "on" bit is not used: it reads false in a real file whose layer
+  is shown, and the specification says the sign of the colour carries the state.
+- `absolute_handle` (chapter 2.13) and `entity_layer`: the handle stream of an R14 entity starts at the end of the object data and holds
+  the owner (only in mode 0), the reactors, the extension dictionary (a null handle when absent), then the layer. Checked on the real drawing:
+  all 22,245 entities resolve to a layer that is in the layer table.
+- The specification's own DEFPOINTS layer dump is a test vector.
+
 ## What is not done
 Layers and colours, the other entities (polylines, text, hatches, block inserts), header variables, a picture of the drawing, R2000 and later (other layouts, compression, encryption), anything drawn.

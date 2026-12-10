@@ -238,6 +238,32 @@ mod tests {
         assert!(read_light_polyline(&mut BitReader::new(&wild)).is_err());
     }
 
+    /// The R14 layer DEFPOINTS of chapter 20.4.54, from the printed dump.
+    const LAYER: [u8; 31] = [
+        0x1B, 0x00, 0x4C, 0xC0, 0x66, 0x6A, 0x20, 0x00, 0x00, 0x09, 0x09, 0x44, 0x45, 0x46, 0x50, 0x4F, 0x49, 0x4E, 0x54, 0x53, 0xC0, 0x41, 0xD0, 0x40, 0x8C, 0x14, 0x14,
+        0x45, 0x48, 0x34, 0x8F,
+    ];
+
+    #[test]
+    fn the_layer_of_the_specification_reads_with_its_name() {
+        let (envelope, mut reader) = read_envelope(&LAYER, 0, builtin_entity).expect("envelope");
+        assert_eq!((envelope.object_type, envelope.handle), (0x33, 0x99));
+        let layer = read_layer(&envelope, &mut reader).expect("layer");
+        assert_eq!(layer.name, "DEFPOINTS");
+        assert!(!layer.frozen && !layer.locked);
+    }
+
+    #[test]
+    fn handle_references_resolve_to_absolute_handles() {
+        assert_eq!(absolute_handle(100, 5, 7), Some(7));
+        assert_eq!(absolute_handle(100, 6, 0), Some(101));
+        assert_eq!(absolute_handle(100, 8, 0), Some(99));
+        assert_eq!(absolute_handle(100, 0xA, 5), Some(105));
+        assert_eq!(absolute_handle(100, 0xC, 5), Some(95));
+        assert_eq!(absolute_handle(3, 0xC, 5), None);
+        assert_eq!(absolute_handle(3, 9, 5), None);
+    }
+
     #[test]
     fn the_built_in_entity_table_separates_entities_from_table_objects() {
         for entity in [1, 7, TYPE_ARC, TYPE_CIRCLE, TYPE_LINE, 0x2C, 0x4D] {
@@ -291,4 +317,64 @@ pub fn read_light_polyline(reader: &mut BitReader<'_>) -> Result<LightPolyline> 
         bulges.push(reader.bd()?);
     }
     Ok(LightPolyline { closed: flag & 512 != 0, points, bulges })
+}
+
+/// Resolve a handle reference to an absolute handle (chapter 2.13): codes 2 to 5 are absolute, 6 and 8 are the handle of the object
+/// itself plus or minus one, 0xA and 0xC plus or minus the stored value.
+pub fn absolute_handle(own: u64, code: u8, value: u64) -> Option<u64> {
+    match code {
+        0..=5 => Some(value),
+        6 => own.checked_add(1),
+        8 => own.checked_sub(1),
+        0xA => own.checked_add(value),
+        0xC => own.checked_sub(value),
+        _ => None,
+    }
+}
+
+/// The handle of the layer an entity is drawn on (R13/R14: the handle stream follows the object data).
+pub fn entity_layer(envelope: &ObjectEnvelope, file: &[u8], offset: u64) -> Result<u64> {
+    let entity = envelope.entity.as_ref().ok_or_else(|| Error("DWG: an object that is not an entity has no layer".to_string()))?;
+    let (_, mut reader) = read_envelope(file, offset, |_| true)?;
+    // the handle stream starts where the object data ends (the size counts from after the length field)
+    reader.skip_to(envelope.data_bits as usize + 16)?;
+    if entity.mode == 0 {
+        reader.handle()?; // owner
+    }
+    for _ in 0..envelope.reactors.max(0) {
+        reader.handle()?;
+    }
+    reader.handle()?; // the extension dictionary (a null handle when there is none)
+    let (code, value) = reader.handle()?;
+    absolute_handle(envelope.handle, code, value).ok_or_else(|| Error("DWG: a layer reference of an unknown kind".to_string()))
+}
+
+/// One entry of the layer table (chapter 20.4.54, R13/R14).
+#[derive(Debug, Clone, PartialEq)]
+pub struct Layer {
+    pub handle: u64,
+    pub name: String,
+    pub frozen: bool,
+    pub locked: bool,
+    /// The colour index as stored; negative when the layer is switched off.
+    pub color: i16,
+}
+
+impl Layer {
+    pub fn visible(&self) -> bool {
+        !self.frozen && self.color >= 0
+    }
+}
+
+pub fn read_layer(envelope: &ObjectEnvelope, reader: &mut BitReader<'_>) -> Result<Layer> {
+    let name = reader.text()?;
+    reader.bit()?; // the 64 flag
+    reader.bs()?; // xref index + 1
+    reader.bit()?; // depends on an xref
+    let frozen = reader.bit()?;
+    reader.bit()?; // the on flag: not reliable, the sign of the colour says whether the layer is off
+    reader.bit()?; // frozen in new viewports
+    let locked = reader.bit()?;
+    let color = reader.bs()?;
+    Ok(Layer { handle: envelope.handle, name, frozen, locked, color })
 }
