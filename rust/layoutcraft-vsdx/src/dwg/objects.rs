@@ -1,0 +1,224 @@
+//! One object of the object data (specification chapter 20, R13 and R14): the common envelope every object and entity starts with, and the
+//! entities that draw lines, arcs and circles.
+
+use super::bits::BitReader;
+use super::crc::crc16;
+use crate::{Error, Result};
+
+/// The object type numbers of the entities read here (chapter 20.3).
+pub const TYPE_ARC: i16 = 0x11;
+pub const TYPE_CIRCLE: i16 = 0x12;
+pub const TYPE_LINE: i16 = 0x13;
+
+/// What only entities carry in their envelope (chapter 20.4.1).
+#[derive(Debug, Clone, PartialEq)]
+pub struct EntityFields {
+    /// 0 owner reference present, 1 paper space, 2 model space.
+    pub mode: u8,
+    pub linetype_by_layer: bool,
+    /// Whether the previous/next entity links are left out.
+    pub no_links: bool,
+    /// The colour index: 256 by layer, 0 by block.
+    pub color: i16,
+    pub linetype_scale: f64,
+    /// Bit 0 set: the entity is not shown.
+    pub invisible: i16,
+}
+
+/// The start of an object: what every object carries before its own data (chapters 20.1, 20.2 and 20.4.1).
+#[derive(Debug, Clone, PartialEq)]
+pub struct ObjectEnvelope {
+    /// The length of the object in bytes, not counting the check value.
+    pub length: u32,
+    pub object_type: i16,
+    pub handle: u64,
+    /// The size of the object data in bits, which ends where the handle references begin.
+    pub data_bits: u32,
+    pub reactors: i32,
+    /// Present for entities only.
+    pub entity: Option<EntityFields>,
+}
+
+/// Whether an object type number of the fixed table (chapter 20.3) is an entity. Types above 500 belong to classes (their class says).
+pub fn builtin_entity(object_type: i16) -> bool {
+    matches!(object_type, 1..=8 | 0x0A..=0x29 | 0x2B..=0x2F | 0x4A | 0x4D | 0x4E | 0x1F2)
+}
+
+/// The envelope of the object that starts at `offset` in the file, with the check value of the whole object verified.
+pub fn read_envelope(file: &[u8], offset: u64, is_entity: impl Fn(i16) -> bool) -> Result<(ObjectEnvelope, BitReader<'_>)> {
+    let start = usize::try_from(offset).map_err(|_| Error("DWG: an object offset outside the file".to_string()))?;
+    let bytes = file.get(start..).ok_or_else(|| Error("DWG: an object offset outside the file".to_string()))?;
+    let mut reader = BitReader::new(bytes);
+    let length = reader.ms()?;
+    let header_bytes = reader.position() / 8;
+    let total = header_bytes + length as usize;
+    let stored = bytes.get(total..total + 2).ok_or_else(|| Error("DWG: an object reaches past the end of the file".to_string()))?;
+    if crc16(0xC0C1, &bytes[..total]) != u16::from_le_bytes([stored[0], stored[1]]) {
+        return Err(Error("DWG: the check value of an object does not match".to_string()));
+    }
+    // read inside the object only (a damaged length must not lead into the next object)
+    let mut reader = BitReader::new(&bytes[..total]);
+    reader.ms()?;
+    let object_type = reader.bs()?;
+    let (_, handle) = reader.handle()?;
+    // extended entity data: sizes and bytes, ended by a size of 0 (their content is not needed to draw)
+    loop {
+        let size = reader.bs()?;
+        if size == 0 {
+            break;
+        }
+        reader.handle()?;
+        for _ in 0..size {
+            reader.rc()?;
+        }
+    }
+    let entity = is_entity(object_type);
+    if entity && reader.bit()? {
+        // a graphic image: a long with its size in bytes, then the bytes
+        let size = reader.rl()?;
+        for _ in 0..size {
+            reader.rc()?;
+        }
+    }
+    let data_bits = reader.rl()?;
+    let (reactors, entity) = if entity {
+        let mode = reader.bb()?;
+        let reactors = reader.bl()?;
+        let linetype_by_layer = reader.bit()?;
+        let no_links = reader.bit()?;
+        let color = reader.bs()?;
+        let linetype_scale = reader.bd()?;
+        let invisible = reader.bs()?;
+        (reactors, Some(EntityFields { mode, linetype_by_layer, no_links, color, linetype_scale, invisible }))
+    } else {
+        (reader.bl()?, None)
+    };
+    Ok((ObjectEnvelope { length, object_type, handle, data_bits, reactors, entity }, reader))
+}
+
+/// A line, arc or circle in the drawing's units (WCS for a default extrusion).
+#[derive(Debug, Clone, PartialEq)]
+pub enum Primitive {
+    Line { start: (f64, f64, f64), end: (f64, f64, f64) },
+    Arc { center: (f64, f64, f64), radius: f64, start_angle: f64, end_angle: f64, extrusion: (f64, f64, f64) },
+    Circle { center: (f64, f64, f64), radius: f64, extrusion: (f64, f64, f64) },
+}
+
+/// The entity data of a line, arc or circle (R13/R14), read from the reader that `read_envelope` returned; `None` for other types.
+pub fn read_primitive(envelope: &ObjectEnvelope, reader: &mut BitReader<'_>) -> Result<Option<Primitive>> {
+    Ok(match envelope.object_type {
+        TYPE_LINE => {
+            let start = reader.bd3()?;
+            let end = reader.bd3()?;
+            skip_thickness_and_extrusion(reader)?;
+            Some(Primitive::Line { start, end })
+        }
+        TYPE_CIRCLE => {
+            let center = reader.bd3()?;
+            let radius = reader.bd()?;
+            let (_, extrusion) = thickness_and_extrusion(reader)?;
+            Some(Primitive::Circle { center, radius, extrusion })
+        }
+        TYPE_ARC => {
+            let center = reader.bd3()?;
+            let radius = reader.bd()?;
+            let (_, extrusion) = thickness_and_extrusion(reader)?;
+            let start_angle = reader.bd()?;
+            let end_angle = reader.bd()?;
+            Some(Primitive::Arc { center, radius, start_angle, end_angle, extrusion })
+        }
+        _ => None,
+    })
+}
+
+/// BT (a bitdouble in R13/R14) and BE (a 3BD in R13/R14), chapters 2.8 and 2.10.
+fn thickness_and_extrusion(reader: &mut BitReader<'_>) -> Result<(f64, (f64, f64, f64))> {
+    Ok((reader.bd()?, reader.bd3()?))
+}
+
+fn skip_thickness_and_extrusion(reader: &mut BitReader<'_>) -> Result<()> {
+    thickness_and_extrusion(reader).map(|_| ())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// The R14 line, arc and circle of the worked examples in chapter 20.4 of the specification, written out from the printed dumps: the
+    /// length, the object and its check value.
+    const LINE: [u8; 57] = [
+        0x35, 0x00, 0x44, 0xC0, 0x73, 0x22, 0xE8, 0x08, 0x00, 0x01, 0x13, 0x00, 0x6B, 0xB5, 0x95, 0xB2, 0xD9, 0x24, 0x08, 0x04, 0x88, 0x93, 0xFD, 0xFD, 0x9A, 0x00,
+        0xFA, 0x04, 0x53, 0xE6, 0xF4, 0xDB, 0xB6, 0xB6, 0x90, 0x20, 0x12, 0x02, 0x4F, 0xF7, 0xF6, 0x68, 0x03, 0xE8, 0x15, 0x4E, 0x08, 0x11, 0x82, 0x88, 0x7A, 0x88, 0x9A,
+        0x03, 0x06, 0xFA, 0xFE,
+    ];
+    const ARC: [u8; 62] = [
+        0x3A, 0x00, 0x44, 0x40, 0x59, 0x24, 0xE8, 0x08, 0x00, 0x05, 0x5B, 0x0F, 0x61, 0xAA, 0x41, 0xEB, 0xF9, 0xA0, 0x88, 0x05, 0xDD, 0x50, 0x53, 0x3A, 0x0A, 0x70, 0xEA,
+        0x04, 0x13, 0xB4, 0xFD, 0xAC, 0x6D, 0xCB, 0x7A, 0x9F, 0xD4, 0x88, 0x6D, 0xE1, 0xF9, 0xBC, 0xBC, 0x60, 0x08, 0x00, 0x27, 0x5B, 0x70, 0xE5, 0x02, 0x68, 0x7A, 0x01,
+        0x82, 0x88, 0x7E, 0x08, 0x33, 0x05, 0x91, 0x5F,
+    ];
+    const CIRCLE: [u8; 47] = [
+        0x2B, 0x00, 0x44, 0x80, 0x64, 0xA0, 0xC8, 0x08, 0x00, 0x05, 0x5B, 0x0A, 0x88, 0xA1, 0xBF, 0x90, 0x3F, 0xC3, 0x48, 0x00, 0x45, 0x2D, 0xC2, 0xC7, 0x6F, 0x28, 0xFA,
+        0x04, 0x6A, 0x9D, 0xCD, 0x75, 0xA2, 0x1A, 0x72, 0x9F, 0xD4, 0x98, 0x28, 0x87, 0xE0, 0x96, 0x50, 0x86, 0x6D, 0x36, 0x1C,
+    ];
+
+    fn read(bytes: &[u8]) -> (ObjectEnvelope, Primitive, usize) {
+        let (envelope, mut reader) = read_envelope(bytes, 0, builtin_entity).expect("envelope");
+        let primitive = read_primitive(&envelope, &mut reader).expect("data").expect("a primitive");
+        (envelope, primitive, reader.position())
+    }
+
+    #[test]
+    fn the_line_of_the_specification_reads_with_its_handle_and_exact_size() {
+        let (envelope, primitive, position) = read(&LINE);
+        assert_eq!((envelope.object_type, envelope.handle, envelope.length), (TYPE_LINE, 0xCC, 0x35));
+        // the entity data ends exactly where the envelope says the object data ends (the size field is not counted in that number)
+        assert_eq!(position, envelope.data_bits as usize + 16);
+        let Primitive::Line { start, end } = primitive else { panic!("a line") };
+        assert!([start.0, start.1, start.2, end.0, end.1, end.2].iter().all(|v| v.is_finite()));
+        assert_ne!(start, end);
+    }
+
+    #[test]
+    fn the_arc_of_the_specification_reads_with_its_handle_and_exact_size() {
+        let (envelope, primitive, position) = read(&ARC);
+        assert_eq!((envelope.object_type, envelope.handle), (TYPE_ARC, 0x64));
+        assert_eq!(position, envelope.data_bits as usize + 16);
+        let Primitive::Arc { radius, start_angle, end_angle, extrusion, .. } = primitive else { panic!("an arc") };
+        assert!(radius > 0.0 && radius.is_finite());
+        assert!(start_angle.is_finite() && end_angle.is_finite());
+        assert_eq!(extrusion, (0.0, 0.0, 1.0));
+    }
+
+    #[test]
+    fn the_circle_of_the_specification_reads_with_its_handle_and_exact_size() {
+        let (envelope, primitive, position) = read(&CIRCLE);
+        assert_eq!((envelope.object_type, envelope.handle), (TYPE_CIRCLE, 0x92));
+        assert_eq!(position, envelope.data_bits as usize + 16);
+        let Primitive::Circle { radius, extrusion, .. } = primitive else { panic!("a circle") };
+        assert!(radius > 0.0 && radius.is_finite());
+        assert_eq!(extrusion, (0.0, 0.0, 1.0));
+    }
+
+    #[test]
+    fn a_changed_object_is_refused_and_other_types_give_no_primitive() {
+        let mut bad = LINE;
+        bad[20] ^= 0x01;
+        assert!(read_envelope(&bad, 0, builtin_entity).unwrap_err().0.contains("check value"));
+        assert!(read_envelope(&LINE, 1000, builtin_entity).is_err(), "an offset outside the data");
+        assert!(read_envelope(&LINE[..30], 0, builtin_entity).is_err(), "cut short");
+        // the same bytes read as a non-entity give no primitive (the type is not a line of a drawing we know to be an entity)
+        let (mut envelope, mut reader) = read_envelope(&CIRCLE, 0, builtin_entity).unwrap();
+        envelope.object_type = 0x32;
+        assert_eq!(read_primitive(&envelope, &mut reader).unwrap(), None);
+    }
+
+    #[test]
+    fn the_built_in_entity_table_separates_entities_from_table_objects() {
+        for entity in [1, 7, TYPE_ARC, TYPE_CIRCLE, TYPE_LINE, 0x2C, 0x4D] {
+            assert!(builtin_entity(entity), "{entity}");
+        }
+        for object in [0x2A, 0x30, 0x32, 0x33, 0x4F, 500] {
+            assert!(!builtin_entity(object), "{object}");
+        }
+    }
+}

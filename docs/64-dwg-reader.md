@@ -1,4 +1,4 @@
-# Reading DWG files (stage 1: the R13/R14 container)
+# Reading DWG files (stages 1 to 3: container, bit-level types, objects)
 
 Visio can embed an AutoCAD drawing in a page and draws it itself. LayoutCraft cannot read DWG yet; this note records the first stage of a
 reader, which only *frames* a file. Nothing is drawn from it yet.
@@ -22,5 +22,22 @@ tests use as a test vector. No other reader's source code was consulted (AGENTS 
     (22,283 of 22,283 neighbours);
   - handle steps are unsigned modular numbers; position steps are signed: a set 0x40 bit in the last byte negates.
 
+## Stage 2: bit-level types and the class section
+- `BitReader`: bits most significant first, at any bit position: B, BB, 3B, RC, RS, RL, RD, BS, BL, BLL, BD, DD, 2BD/3BD, MS, handle
+  references (code, byte count, bytes) and text (bitshort length, bytes). Each form follows the examples in chapter 2 of the specification,
+  and the unit tests run those examples (257, 0, 256, 15, 0 for bitshorts; 4,650,033 for the modular short; handle 5.2.05.E7).
+- `classes`: the class table of chapter 10.1 (class number, flag, application, C++ and DXF names, entity or object). Checked on a real
+  R14 drawing: all 24 classes read with their expected names (LWPOLYLINE, HATCH, OLE2FRAME and so on). Application names carry literal
+  quote characters in some files; they are kept as stored.
+
+## Stage 3: objects and the line, arc and circle entities
+- `read_envelope`: the start of any object (chapter 20): length, type, handle, extended-data and graphic skipping, the object-data size in
+  bits, reactors, and for entities the mode, linetype and links flags, colour, linetype scale and visibility. The check value of the whole
+  object is verified. Entities and table objects differ (`builtin_entity` tells them apart; classes above 500 say it with their class).
+- `read_primitive`: LINE, ARC and CIRCLE data (3BD points, BD radius and angles, thickness, extrusion).
+- Checked on a real R14 drawing with 22,284 objects: every envelope reads, each object's own handle equals the object map's handle
+  (22,284 of 22,284), and for all 21,469 lines, arcs and circles the entity data ends exactly where the envelope says the object data ends
+  (a constant 16 bits after the size field). The specification's own LINE, ARC and CIRCLE dumps are test vectors.
+
 ## What is not done
-Bit-coded data (header variables, classes, entities), R2000 and later (other layouts, compression, encryption), anything drawn.
+Layers and colours, the other entities (polylines, text, hatches, block inserts), header variables, a picture of the drawing, R2000 and later (other layouts, compression, encryption), anything drawn.
