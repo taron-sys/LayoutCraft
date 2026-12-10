@@ -36,6 +36,15 @@ impl<'a> BitReader<'a> {
     }
 
     /// B: one bit.
+    /// Move to an absolute bit position of the data.
+    pub fn skip_to(&mut self, bit: usize) -> Result<()> {
+        if bit > self.data.len() * 8 {
+            return Err(cut_short());
+        }
+        self.position = bit;
+        Ok(())
+    }
+
     pub fn bit(&mut self) -> Result<bool> {
         let byte = *self.data.get(self.position / 8).ok_or_else(cut_short)?;
         let bit = byte >> (7 - self.position % 8) & 1;
