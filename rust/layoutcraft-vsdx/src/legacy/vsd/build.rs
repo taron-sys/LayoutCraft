@@ -1386,7 +1386,13 @@ fn finish_shape(raw: &mut Raw, version: u8, drawing: &mut Drawing) {
     if !ole.is_empty() {
         match raw.shape.picture.is_none().then(|| ole_picture(&ole)).flatten() {
             Some(picture) => raw.shape.picture = Some(picture),
-            None => drawing.note("embedded OLE objects are not carried over"),
+            None => {
+                drawing.note("embedded OLE objects are not carried over");
+                // The object is still on the page: Visio draws it (or a placeholder) inside its frame, so the picture of the page reaches
+                // the frame. Keep the frame visible as a hairline outline instead of letting it count as an empty shape.
+                raw.shape.sheet.set("LinePattern", "1");
+                raw.shape.sheet.set("LineWeight", "0.0104166666666667");
+            }
         }
     }
     // Curves first: their rows are addressed by position.
