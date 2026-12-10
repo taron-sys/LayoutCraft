@@ -1945,6 +1945,13 @@ impl Bounds {
                     if y1 - y0 <= SLIVER_Y_RATIO * shape.h {
                         (box_y0, box_y1) = (shape.y + y0, shape.y + y1);
                     }
+                    // ink that reaches outside the box on a side (an arc hanging below its chord) is the picture's edge, not the empty box beyond it
+                    if y1 > shape.h || y0 < 0.0 {
+                        (box_y0, box_y1) = (shape.y + y0, shape.y + y1);
+                    }
+                    if x1 > shape.w || x0 < 0.0 {
+                        (box_x0, box_x1) = (shape.x + x0, shape.x + x1);
+                    }
                 }
                 self.add(box_x0, box_y0);
                 self.add(box_x1, box_y1);
