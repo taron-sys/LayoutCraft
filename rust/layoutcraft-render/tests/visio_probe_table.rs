@@ -1,0 +1,77 @@
+//! The size of the exported picture for single synthetic shapes, as measured in Visio (a hidden instance exported each one-shape page at 192
+//! pixels per inch; sizes in inches below, times 96 for scene pixels). Each row is one measured mechanism; a tolerance of 3 px covers the one
+//! pixel outline the probe shapes carried. Provenance: one-shape pages written by our own writer and exported through the application's automation
+//! interface; the numbers are the measured sizes. No Microsoft file or asset is used.
+use layoutcraft_model::Document;
+use layoutcraft_render::scene_from_document;
+use serde_json::{json, Value};
+
+const TOLERANCE: f64 = 3.0;
+
+/// The picture (width, height) in px of a page holding this one shape.
+fn picture(shape: Value) -> (f64, f64) {
+    let document: Document = serde_json::from_value(json!({ "pages": [{ "name": "p", "connectors": [], "shapes": [shape] }] })).unwrap();
+    let scene = scene_from_document(&document, 0).unwrap();
+    (scene.width, scene.height)
+}
+
+fn check(name: &str, shape: Value, visio_in: (f64, f64)) {
+    let (w, h) = picture(shape);
+    let (vw, vh) = (visio_in.0 * 96.0, visio_in.1 * 96.0);
+    assert!((w - vw).abs() <= TOLERANCE && (h - vh).abs() <= TOLERANCE, "{name}: ours {w:.1}x{h:.1} px, Visio {vw:.1}x{vh:.1} px");
+}
+
+/// A 6 x 4 in box (576 x 384 px) whose only ink is the middle `share` of it along one axis.
+fn inked(axis_x: bool, share: f64) -> Value {
+    let (w, h) = (576.0, 384.0);
+    let d = if axis_x {
+        let (x0, x1) = (w * (1.0 - share) / 2.0, w * (1.0 + share) / 2.0);
+        format!("M{x0} 0L{x1} 0L{x1} {h}L{x0} {h}Z")
+    } else {
+        let (y0, y1) = (h * (1.0 - share) / 2.0, h * (1.0 + share) / 2.0);
+        format!("M0 {y0}L{w} {y0}L{w} {y1}L0 {y1}Z")
+    };
+    json!({ "id": "1", "type": "rect", "x": 100, "y": 100, "w": w, "h": h, "stroke": "none", "strokeWidth": 0, "parts": [{ "d": d, "fill": "#c0392b", "stroke": "none", "strokeWidth": 0 }] })
+}
+
+/// A 2 x 1 in filled box (192 x 96 px) with extra fields.
+fn boxed(extra: Value) -> Value {
+    let mut shape = json!({ "id": "1", "type": "rect", "x": 100, "y": 100, "w": 192, "h": 96, "fill": "#c0392b", "stroke": "none", "strokeWidth": 0 });
+    for (key, value) in extra.as_object().unwrap() {
+        shape[key] = value.clone();
+    }
+    shape
+}
+
+#[test]
+fn ink_share_along_x_and_y() {
+    check("ink 20 % of the width", inked(true, 0.2), (1.208, 4.005));
+    check("ink 75 % of the width", inked(true, 0.75), (4.505, 4.005));
+    check("ink 90 % of the width", inked(true, 0.9), (5.411, 4.005));
+    check("ink 20 % of the height", inked(false, 0.2), (6.005, 0.813));
+    check("ink 97 % of the height", inked(false, 0.97), (6.005, 3.891));
+}
+
+#[test]
+fn glow_soft_edges_and_shadows() {
+    let glow = |size_in: f64| boxed(json!({ "glow": { "radius": size_in * 96.0, "color": "#ff0000", "opacity": 1.0 } }));
+    check("glow 0.05 in", glow(0.05), (2.08, 1.08));
+    check("glow 0.15 in", glow(0.15), (2.24, 1.24));
+    check("glow 0.30 in", glow(0.30), (2.46, 1.46));
+    check("soft edges 0.3 in", boxed(json!({ "softEdge": { "radius": 28.8 } })), (2.0, 1.0));
+    let shadow = |dx: f64, dy: f64, blur: f64| boxed(json!({ "shadow": { "dx": dx, "dy": dy, "blur": blur, "color": "#000000", "opacity": 1.0, "kind": 1 } }));
+    check("shadow 0.1 in right and down", shadow(9.6, 9.6, 0.0), (2.11, 1.11));
+    check("shadow 0.3 in right and down", shadow(28.8, 28.8, 0.0), (2.31, 1.31));
+    check("shadow blur 0.3 in", shadow(0.0, 0.0, 28.8), (2.61, 1.61));
+    check("shadow 0.2 in up and left", shadow(-19.2, -19.2, 0.0), (2.21, 1.21));
+}
+
+#[test]
+fn a_turned_rectangle_is_exported_by_its_turned_outline() {
+    let turned = |degrees: f64| json!({ "id": "1", "type": "rect", "x": 100, "y": 100, "w": 288, "h": 96, "fill": "#c0392b", "stroke": "none", "strokeWidth": 0, "rot": degrees });
+    check("turned 0", turned(0.0), (3.0, 1.0));
+    check("turned 30", turned(30.0), (3.11, 2.38));
+    check("turned 45", turned(45.0), (2.84, 2.84));
+    check("turned 90", turned(90.0), (1.0, 3.0));
+    check("turned 135", turned(135.0), (2.84, 2.84));
+}
