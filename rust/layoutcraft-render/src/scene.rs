@@ -2151,7 +2151,8 @@ impl Bounds {
                 let em = text.glyph_size();
                 self.add(x0 - em * TEXT_INK_PAD_X, y0 - em * TEXT_INK_PAD_TOP);
                 self.add(x1 + em * TEXT_INK_PAD_X, y1 + em * TEXT_INK_PAD_BOTTOM);
-            } else {
+            } else if !(y1 > shape.y + shape.h && y1 <= shape.y + shape.h + (text.glyph_size() * HANG_TOLERANCE_EM).max(1.0)) {
+                // (a label that only overshoots its box by a hair, the "S" of an actor icon, keeps the picture at the shape)
                 // measured: a painted shape's picture also reaches the padded ink of its text (as a text-only shape does)
                 let em = text.glyph_size();
                 self.add(x0 - em * TEXT_INK_PAD_X, y0 - em * TEXT_INK_PAD_TOP);

@@ -78,7 +78,7 @@ fn a_turned_rectangle_is_exported_by_its_turned_outline() {
 
 /// A 2 x 0.3 in filled box (192 x 28.8 px) holding "Hello" at the given size in points, centred.
 fn labelled(pt: f64) -> Value {
-    boxed(json!({ "h": 28.8, "label": "Hello", "fontSize": pt * 96.0 / 72.0, "align": "center", "vAlign": "middle" }))
+    boxed(json!({ "h": 28.8, "label": "Hello", "fontSize": pt * 96.0 / 72.0, "align": "center", "vAlign": "middle", "parts": [{ "d": "M0 0L192 0L192 28.8L0 28.8Z", "fill": "#c0392b", "stroke": "none", "strokeWidth": 0 }] }))
 }
 
 #[test]
