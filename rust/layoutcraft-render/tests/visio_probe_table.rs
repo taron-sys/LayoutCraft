@@ -116,3 +116,18 @@ fn geometry_that_hangs_out_of_its_box_is_the_edge_of_the_picture_not_the_empty_b
     assert!((w - 192.0).abs() <= TOLERANCE, "width {w}");
     assert!((h - 96.0).abs() <= TOLERANCE, "height {h}: the picture is the V (96 px), not the V plus the empty box above it");
 }
+
+#[test]
+fn a_bullet_widens_the_picture_of_a_text_only_shape() {
+    // "Hello world" at 12 pt in a wide box, left aligned: with a bullet Visio's picture is 0.59 in wider than without (1.59 against 1.00 in):
+    // the line then spans from the bullet to the end of its text, which starts 0.573 in after the bullet. The difference is asserted, not the
+    // widths, because the width of the text depends on the font.
+    let lined = |bullet: bool| {
+        json!({ "id": "1", "type": "rect", "x": 100, "y": 100, "w": 384, "h": 96, "fill": "none", "stroke": "none", "strokeWidth": 0, "label": "Hello world",
+            "fontSize": 16.0, "align": "left", "vAlign": "middle", "textBox": { "x": 0, "y": 0, "w": 384, "h": 96 },
+            "rich": { "paragraphs": [{ "align": "left", "bullet": bullet, "bulletStr": "•", "indent": 0.0, "runs": [{ "text": "Hello world", "style": { "fontSize": 16.0 } }] }] } })
+    };
+    let plain = picture(lined(false)).0;
+    let bulleted = picture(lined(true)).0;
+    assert!(bulleted - plain >= 0.55 * 96.0 && bulleted - plain <= 0.62 * 96.0, "plain {plain:.1} px, bulleted {bulleted:.1} px; Visio: 0.59 in wider");
+}
