@@ -1386,7 +1386,16 @@ fn finish_shape(raw: &mut Raw, version: u8, drawing: &mut Drawing) {
     if !ole.is_empty() {
         match raw.shape.picture.is_none().then(|| ole_picture(&ole)).flatten() {
             Some(picture) => raw.shape.picture = Some(picture),
-            None => drawing.note("embedded OLE objects are not carried over"),
+            None => {
+                drawing.note("embedded OLE objects are not carried over");
+                // An embedded CAD drawing (a DWG in the object's contents stream) is drawn by Visio inside the shape's frame, so the picture of
+                // the page reaches the frame (probed: six Hitachi stencils). Keep the frame visible as a hairline outline instead of letting it
+                // count as an empty shape. Other objects we cannot read (the Rittal rack stencil) come out blank in Visio and stay empty.
+                if super::super::cfb::stream(&ole, "Contents").is_ok_and(|contents| contents.starts_with(b"AC10")) {
+                    raw.shape.sheet.set("LinePattern", "1");
+                    raw.shape.sheet.set("LineWeight", "0.0104166666666667");
+                }
+            }
         }
     }
     // Curves first: their rows are addressed by position.
