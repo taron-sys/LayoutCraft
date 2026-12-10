@@ -11,6 +11,7 @@ mod bits;
 mod classes;
 mod container;
 mod crc;
+mod objects;
 
 pub use container::{
     class_section, header_variables_section, object_map, read_header, section_bytes, DwgHeader, DwgVersion, ObjectLocation, SectionLocator,
@@ -18,3 +19,4 @@ pub use container::{
 pub use bits::BitReader;
 pub use classes::{classes, ClassDefinition};
 pub use crc::crc16;
+pub use objects::{builtin_entity, read_envelope, read_primitive, EntityFields, ObjectEnvelope, Primitive, TYPE_ARC, TYPE_CIRCLE, TYPE_LINE};

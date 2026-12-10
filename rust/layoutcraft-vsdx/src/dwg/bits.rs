@@ -4,6 +4,7 @@
 use crate::{Error, Result};
 
 /// A cursor over bit-coded data. Reading past the end is an error, never a panic.
+#[derive(Debug, Clone)]
 pub struct BitReader<'a> {
     data: &'a [u8],
     /// The position in bits from the start of `data`.
