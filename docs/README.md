@@ -61,6 +61,7 @@ is intended to be read before changing the importer or writer.
 - [61 Editing a master](61-stencil-master-editing.md) — a master as a one-page drawing; placed shapes stay
 - [62 Picking and ungrouping](62-picking-and-ungrouping.md) — a click picks what is painted; a picked part stands for its group
 - [63 Nested masters](63-nested-masters.md) — where a shape takes its cells from, `master_id` against `master_explicit`, groups with a body, frames that are not ink
+- [64 DWG reader, stage 1](64-dwg-reader.md) — the R13/R14 DWG container: file header, section checks, object map (nothing is drawn yet)
 - [Feature names](feature-names.md) — naming checks and the labels to ship (naming policy record, not legal advice)
 
 ## Quick start
