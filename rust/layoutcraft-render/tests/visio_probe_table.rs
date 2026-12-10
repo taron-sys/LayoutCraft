@@ -131,3 +131,17 @@ fn a_bullet_widens_the_picture_of_a_text_only_shape() {
     let bulleted = picture(lined(true)).0;
     assert!(bulleted - plain >= 0.55 * 96.0 && bulleted - plain <= 0.62 * 96.0, "plain {plain:.1} px, bulleted {bulleted:.1} px; Visio: 0.59 in wider");
 }
+
+#[test]
+fn a_label_on_a_thin_line_grows_the_picture_with_its_padding() {
+    // a 4 in line (a shape 2 px high) with a 24 pt label: Visio exported 4.00 x 0.64 in. The label overshoots the thin box by far more than a
+    // hair, so the allowance that keeps an icon's glyph overshoot out of the picture does not apply (ours was 0.48 in high). The relation is
+    // asserted, not the exact height, because the label's width and ink depend on the font.
+    let line = json!({ "id": "1", "type": "custom", "x": 100, "y": 100, "w": 384, "h": 2, "fill": "none", "stroke": "#000000", "strokeWidth": 0.96,
+        "label": "Label", "fontSize": 32.0, "align": "center", "vAlign": "middle",
+        "parts": [{ "d": "M0 0L384 0", "fill": "none", "stroke": "#000000", "strokeWidth": 0.96 }],
+        "textBox": { "x": 5.3, "y": -23.5, "w": 373.3, "h": 18.1 } });
+    let (w, h) = picture(line);
+    assert!((w - 384.0).abs() <= TOLERANCE, "width {w}");
+    assert!(h >= 0.58 * 96.0 && h <= 0.70 * 96.0, "height {h} px: Visio 0.64 in = 61 px");
+}
