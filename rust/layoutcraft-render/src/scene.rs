@@ -2078,6 +2078,13 @@ impl Bounds {
                                 cx + dx * angle.cos() - dy * angle.sin() + sign_x * rotated_pad,
                                 cy + dx * angle.sin() + dy * angle.cos() + sign_y * rotated_pad,
                             );
+                            // measured: the shadow's offset is in page directions, the turned shape's shadow is the turned outline moved by it
+                            if outer_shadow.is_some() {
+                                self.add(
+                                    cx + dx * angle.cos() - dy * angle.sin() + shadow_dx + sign_x * shadow_pad,
+                                    cy + dx * angle.sin() + dy * angle.cos() + shadow_dy + sign_y * shadow_pad,
+                                );
+                            }
                         }
                     }
                 }

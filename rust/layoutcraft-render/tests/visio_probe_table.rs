@@ -116,3 +116,12 @@ fn geometry_that_hangs_out_of_its_box_is_the_edge_of_the_picture_not_the_empty_b
     assert!((w - 192.0).abs() <= TOLERANCE, "width {w}");
     assert!((h - 96.0).abs() <= TOLERANCE, "height {h}: the picture is the V (96 px), not the V plus the empty box above it");
 }
+
+#[test]
+fn the_shadow_of_a_turned_shape_is_its_turned_outline_moved_by_the_offset() {
+    // a 2 x 1 in box with a shadow 0.2 in right and down: upright the picture grows by 0.2 in each way (2.21 x 1.21 above); turned by 30 or
+    // 90 degrees the offset still counts, in page directions (the picture used to ignore it for a turned shape)
+    let shadowed = |degrees: f64| boxed(json!({ "rot": degrees, "shadow": { "dx": 19.2, "dy": 19.2, "blur": 0.0, "color": "#000000", "opacity": 1.0, "kind": 1 } }));
+    check("turned 30 with an offset shadow", shadowed(30.0), (2.44, 2.08));
+    check("turned 90 with an offset shadow", shadowed(90.0), (1.21, 2.21));
+}
