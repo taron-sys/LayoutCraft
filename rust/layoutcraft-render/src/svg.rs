@@ -1539,9 +1539,16 @@ pub(crate) fn text_ink_extent(text: &SceneText) -> (f64, f64, f64, f64) {
     let (mut left, mut right) = (f64::INFINITY, f64::NEG_INFINITY);
     for paragraph in &text.paragraphs {
         let (lines, hangs) = wrap_paragraph_hanging(paragraph, text);
-        for (line, hang) in lines.into_iter().zip(hangs) {
+        let geometry = paragraph_geometry(paragraph, text);
+        for (index, (line, hang)) in lines.into_iter().zip(hangs).enumerate() {
             let width: f64 = line.iter().map(|run| run_width(run, text)).sum();
             let (x0, x1) = match paragraph.align.as_str() {
+                // the first line of a bulleted paragraph spans from its bullet to the end of its text, which starts after the bullet
+                // (measured: the picture of a bulleted line is 0.59 in wider than the plain line, whatever the alignment)
+                _ if index == 0 && geometry.as_ref().is_some_and(|geometry| geometry.bullet_x.is_some()) => {
+                    let geometry = geometry.as_ref().expect("checked above");
+                    (text.x + geometry.bullet_x.unwrap_or(geometry.first_x), text.x + geometry.first_x + width + hang)
+                }
                 "left" | "start" => (text.x + paragraph.indent, text.x + paragraph.indent + width + hang),
                 "right" | "end" => (text.x + text.w - width, text.x + text.w),
                 _ => {
