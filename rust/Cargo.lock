@@ -1937,6 +1937,7 @@ dependencies = [
  "resvg",
  "roxmltree 0.21.2",
  "serde_json",
+ "zip",
 ]
 
 [[package]]

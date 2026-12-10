@@ -18,3 +18,4 @@ flate2 = { version = "1", default-features = false, features = ["zlib-rs"] }
 
 [dev-dependencies]
 resvg = "0.50" # MIT OR Apache-2.0: tests draw the page to check what is seen
+zip = { version = "~9.1", default-features = false, features = ["deflate-flate2-zlib-rs"] } # MIT: writes the one-group pages of tests/group_probe_table.rs (already a dependency of layoutcraft-vsdx)
