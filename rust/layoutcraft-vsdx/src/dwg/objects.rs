@@ -212,6 +212,32 @@ mod tests {
         assert_eq!(read_primitive(&envelope, &mut reader).unwrap(), None);
     }
 
+    /// Bits written most significant first, for a hand-made polyline.
+    fn bits(parts: &[(u64, u32)]) -> Vec<u8> {
+        let all: Vec<bool> = parts.iter().flat_map(|(v, n)| (0..*n).rev().map(move |i| v >> i & 1 == 1)).collect();
+        all.chunks(8).map(|ch| (0..8).fold(0u8, |a, i| a << 1 | u8::from(ch.get(i).copied().unwrap_or(false)))).collect()
+    }
+
+    #[test]
+    fn a_light_polyline_reads_its_points_and_a_wild_count_is_refused() {
+        // flag 512 (closed) as a bitshort in the short form, 2 points as a bitlong in the char form (01 + byte), then two raw doubles each
+        let one = 1.0f64.to_le_bytes();
+        let two = 2.0f64.to_le_bytes();
+        let mut parts: Vec<(u64, u32)> = vec![(0, 2), (512 & 0xFF, 8), (512 >> 8, 8), (1, 2), (2, 8)];
+        for v in [one, two, two, one] {
+            for b in v {
+                parts.push((u64::from(b), 8));
+            }
+        }
+        let data = bits(&parts);
+        let polyline = read_light_polyline(&mut BitReader::new(&data)).unwrap();
+        assert!(polyline.closed);
+        assert_eq!(polyline.points, vec![(1.0, 2.0), (2.0, 1.0)]);
+        // a count far beyond what the data holds is an error, not an allocation
+        let wild = bits(&[(0, 2), (0, 8), (0, 8), (0, 2), (0x7FFF_FFFF, 32)]);
+        assert!(read_light_polyline(&mut BitReader::new(&wild)).is_err());
+    }
+
     #[test]
     fn the_built_in_entity_table_separates_entities_from_table_objects() {
         for entity in [1, 7, TYPE_ARC, TYPE_CIRCLE, TYPE_LINE, 0x2C, 0x4D] {
@@ -221,4 +247,48 @@ mod tests {
             assert!(!builtin_entity(object), "{object}");
         }
     }
+}
+
+/// A lightweight polyline (chapter 20.4.85, R13/R14 form): 2D points with optional bulges (the tangent of a quarter of the arc's angle).
+#[derive(Debug, Clone, PartialEq)]
+pub struct LightPolyline {
+    pub closed: bool,
+    pub points: Vec<(f64, f64)>,
+    /// One per point when present, else empty.
+    pub bulges: Vec<f64>,
+}
+
+/// The data of a lightweight polyline, from the reader `read_envelope` returned. Its type number is not fixed: it is the number of the
+/// class whose DXF name is `LWPOLYLINE`.
+pub fn read_light_polyline(reader: &mut BitReader<'_>) -> Result<LightPolyline> {
+    let flag = reader.bs()?;
+    if flag & 4 != 0 {
+        reader.bd()?; // constant width
+    }
+    if flag & 8 != 0 {
+        reader.bd()?; // elevation
+    }
+    if flag & 2 != 0 {
+        reader.bd()?; // thickness
+    }
+    if flag & 1 != 0 {
+        reader.bd3()?; // normal
+    }
+    let count = reader.bl()?;
+    let bulge_count = if flag & 16 != 0 { reader.bl()? } else { 0 };
+    let width_count = if flag & 32 != 0 { reader.bl()? } else { 0 };
+    // every point takes at least 2 bits per coordinate; refuse counts the data cannot hold
+    let limit = reader.remaining() as i64 / 4;
+    if [count, bulge_count, width_count].iter().any(|n| *n < 0 || i64::from(*n) > limit) {
+        return Err(Error("DWG: a polyline claims more points than its data holds".to_string()));
+    }
+    let mut points = Vec::with_capacity(count as usize);
+    for _ in 0..count {
+        points.push(reader.rd2()?);
+    }
+    let mut bulges = Vec::with_capacity(bulge_count as usize);
+    for _ in 0..bulge_count {
+        bulges.push(reader.bd()?);
+    }
+    Ok(LightPolyline { closed: flag & 512 != 0, points, bulges })
 }
