@@ -477,15 +477,11 @@ pub fn scene_from_document_with_options(
             SceneItem::Connector(connector) => bounds.add_connector(connector),
         }
     }
-    // a page of nothing but such frames is exported with them
+    // a page with nothing to paint (no shapes, or only frames that paint nothing) is exported as a blank 5 x 3 in picture (probed: an empty
+    // page, and pages of one unpainted frame of 2 x 1 in and of 6 x 4 in, all came out 5.00 x 3.00 in)
     if !bounds.min_x.is_finite() {
-        for item in &items {
-            if let SceneItem::Shape(shape) = item {
-                if !lies_above_the_page(shape) {
-                    bounds.add_shape(shape);
-                }
-            }
-        }
+        bounds.add(0.0, 0.0);
+        bounds.add(BLANK_PAGE_WIDTH, BLANK_PAGE_HEIGHT);
     }
     let (min_x, min_y, width, height) = bounds.finish();
     Ok(Scene {
@@ -1789,6 +1785,10 @@ const TEXT_ONLY_PAD_BOTTOM: f64 = 0.40;
 /// A shape that paints nothing and only holds text, lying wholly above the page's top edge (a watermark heading): Visio's picture leaves it out.
 /// A group that has no geometry, text, picture or effect of its own to paint: its frame only spans the members (the seats of a poker table with
 /// their callouts), which count for themselves.
+/// The picture of a page that paints nothing, in px (5 x 3 in).
+const BLANK_PAGE_WIDTH: f64 = 480.0;
+const BLANK_PAGE_HEIGHT: f64 = 288.0;
+
 fn holds_nothing_to_paint(shape: &SceneShape) -> bool {
     shape.image.is_none()
         && shape.parts.is_empty()
