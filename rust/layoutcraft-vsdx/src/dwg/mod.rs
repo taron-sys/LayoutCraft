@@ -7,10 +7,14 @@
 //! This module only frames a file: the file header, the section locators, the sections with their sentinels and checks, and the object
 //! map (handle to file position). The bit-coded contents of the sections (header variables, classes, entities) come in later stages.
 
+mod bits;
+mod classes;
 mod container;
 mod crc;
 
 pub use container::{
     class_section, header_variables_section, object_map, read_header, section_bytes, DwgHeader, DwgVersion, ObjectLocation, SectionLocator,
 };
+pub use bits::BitReader;
+pub use classes::{classes, ClassDefinition};
 pub use crc::crc16;
