@@ -1776,6 +1776,9 @@ const HANG_TOLERANCE_EM: f64 = 0.1;
 /// sequence diagrams are drawn 6 % shorter than their frame, and Visio's picture ends with the box).
 const SLIVER_Y_RATIO: f64 = 0.97;
 
+/// How far a glow reaches beyond its shape, as a share of its size (probed in Visio with sizes 0.05 to 0.3 in: 0.77 to 0.8).
+const GLOW_REACH: f64 = 0.8;
+
 /// Padding (in ems) Visio leaves around the text of a shape that paints nothing.
 const TEXT_INK_PAD_X: f64 = 0.5;
 const TEXT_INK_PAD_TOP: f64 = 0.25;
@@ -1887,18 +1890,8 @@ impl Bounds {
         let shadow_pad = outer_shadow
             .map(|shadow| shadow.blur.max(0.0))
             .unwrap_or(0.0);
-        let effect_pad = shape
-            .glow
-            .as_ref()
-            .map(|glow| glow.radius)
-            .unwrap_or(0.0)
-            .max(
-                shape
-                    .soft_edge
-                    .as_ref()
-                    .map(|edge| edge.radius)
-                    .unwrap_or(0.0),
-            );
+        // A glow reaches GLOW_REACH of its size beyond the shape; soft edges fade inwards and add nothing outside it.
+        let effect_pad = shape.glow.as_ref().map(|glow| glow.radius * GLOW_REACH).unwrap_or(0.0);
         let reflection_extra = shape
             .reflection
             .as_ref()
