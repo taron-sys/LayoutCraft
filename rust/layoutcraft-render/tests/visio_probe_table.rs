@@ -133,6 +133,15 @@ fn a_bullet_widens_the_picture_of_a_text_only_shape() {
 }
 
 #[test]
+fn the_shadow_of_a_turned_shape_is_its_turned_outline_moved_by_the_offset() {
+    // a 2 x 1 in box with a shadow 0.2 in right and down: upright the picture grows by 0.2 in each way (2.21 x 1.21 above); turned by 30 or
+    // 90 degrees the offset still counts, in page directions (the picture used to ignore it for a turned shape)
+    let shadowed = |degrees: f64| boxed(json!({ "rot": degrees, "shadow": { "dx": 19.2, "dy": 19.2, "blur": 0.0, "color": "#000000", "opacity": 1.0, "kind": 1 } }));
+    check("turned 30 with an offset shadow", shadowed(30.0), (2.44, 2.08));
+    check("turned 90 with an offset shadow", shadowed(90.0), (1.21, 2.21));
+}
+
+#[test]
 fn a_label_on_a_thin_line_grows_the_picture_with_its_padding() {
     // a 4 in line (a shape 2 px high) with a 24 pt label: Visio exported 4.00 x 0.64 in. The label overshoots the thin box by far more than a
     // hair, so the allowance that keeps an icon's glyph overshoot out of the picture does not apply (ours was 0.48 in high). The relation is
