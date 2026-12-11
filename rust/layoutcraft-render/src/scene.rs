@@ -410,7 +410,10 @@ pub fn scene_from_document_with_options(
                 .filter(|member| member.group.as_ref().and_then(|group| group.get("id")).and_then(Value::as_str) == own && own.is_some())
                 .filter_map(|member| member.z)
                 .fold(f64::NEG_INFINITY, f64::max);
-            if top.is_finite() && top >= z {
+            // A group's own filled body stays behind its members (Visio paints the group, then the members, then the text): raising the whole
+            // item would cover the pictures of the members with the body's fill (the card of an Endace master).
+            let body_is_filled = shape.fill.as_deref().is_some_and(|fill| fill != "none") || shape.parts.iter().any(|part| part.fill.as_deref().is_some_and(|fill| fill != "none"));
+            if top.is_finite() && top >= z && !body_is_filled {
                 z = top + 0.001;
             }
             background_members = page
