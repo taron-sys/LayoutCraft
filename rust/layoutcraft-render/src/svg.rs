@@ -229,9 +229,11 @@ fn render_shape(out: &mut String, shape: &SceneShape, index: usize) {
             // (ImgWidth/ImgOffset, 12 % margins around the WEBMAP icons) do not apply to it.
             let metafile = uri.starts_with("data:image/svg+xml") && !image.bitmap;
             let x = if metafile { shape.x } else { shape.x + image.offset_x * shape.w };
-            let y = if metafile { shape.y } else { shape.y + image.offset_y * shape.h };
             let w = if metafile { shape.w } else { (image.scale_x * shape.w).max(1.0) };
             let h = if metafile { shape.h } else { (image.scale_y * shape.h).max(1.0) };
+            // `ImgOffsetY` is measured upward from the shape's bottom edge to the picture's bottom edge (page y runs down): a picture taller than its shape
+            // that sits lower than the shape (offset below zero) shows its upper part, not its lower part.
+            let y = if metafile { shape.y } else { shape.y + shape.h - image.offset_y * shape.h - h };
             out.push_str(&format!(
                 r#"<image x="{}" y="{}" width="{}" height="{}" preserveAspectRatio="none"{}{} clip-path="url(#imgClip{index})" href="{}"/>"#,
                 num(x),
