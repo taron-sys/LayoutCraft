@@ -458,6 +458,45 @@ fn shape_text(node: Node<'_, '_>) -> Option<String> {
     }
 }
 
+/// The index of each Field row of master shape `selected` whose formula is just `Sheet.N!Prop.X` (the shape's own cached value is not used) where
+/// master shape N has no `Prop.X` row, and that the instance gives no value of its own. Visio evaluates such a field to an error, which it shows as
+/// `?` (the part-number label of the HPE MicroServer RAM masters, in a 2 pt font: nothing shows and it adds nothing to the picture).
+fn unresolved_field_rows(master: &Master, selected: &MasterShape, own_sections: &[Section]) -> Vec<String> {
+    let mut out = Vec::new();
+    for section in selected.sections.iter().filter(|section| section.name == "Field") {
+        for row in &section.rows {
+            let ix = row.index.as_deref().unwrap_or("0");
+            let own_value = own_sections
+                .iter()
+                .filter(|section| section.name == "Field")
+                .flat_map(|section| section.rows.iter())
+                .any(|own| own.index.as_deref().unwrap_or("0") == ix && own.cells.get("Value").is_some_and(|cell| cell.value.is_some() && cell.formula.as_deref().is_none_or(|f| f != "Inh")));
+            if own_value {
+                continue;
+            }
+            let Some(formula) = row.cells.get("Value").and_then(|cell| cell.formula.as_deref()) else { continue };
+            let Some((shape_ref, property)) = formula.trim().split_once('!') else { continue };
+            let Some(id) = shape_ref.strip_prefix("Sheet.").filter(|id| !id.is_empty() && id.bytes().all(|b| b.is_ascii_digit())) else { continue };
+            let Some(name) = property.strip_prefix("Prop.") else { continue };
+            let name = name.strip_suffix(".Value").unwrap_or(name);
+            if name.is_empty() || !name.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'_') {
+                continue;
+            }
+            let Some(target) = master.shapes.get(id) else { continue };
+            let has_row = target
+                .sections
+                .iter()
+                .filter(|section| section.name == "Prop")
+                .flat_map(|section| section.rows.iter())
+                .any(|prop| prop.name.as_deref().is_some_and(|n| n.eq_ignore_ascii_case(name)));
+            if !has_row {
+                out.push(ix.to_string());
+            }
+        }
+    }
+    out
+}
+
 fn shape_text_tokens(node: Node<'_, '_>) -> Vec<TextToken> {
     let Some(text) = node
         .children()
@@ -894,6 +933,34 @@ fn resolve_node(
     } else {
         selected.map(|s| s.text_tokens.clone()).unwrap_or_default()
     };
+    // A field the master inherits that names a property its master shape does not have shows `?` in Visio, not the value the master file cached.
+    let mut text = text;
+    let mut text_tokens = text_tokens;
+    if let (Some(master), Some(selected)) = (master, selected) {
+        for ix in unresolved_field_rows(master, selected, &own_sections) {
+            for section in sections.iter_mut().filter(|section| section.name == "Field") {
+                for row in section.rows.iter_mut().filter(|row| row.index.as_deref().unwrap_or("0") == ix) {
+                    if let Some(cell) = row.cells.get_mut("Value") {
+                        cell.value = Some("?".to_string());
+                    }
+                }
+            }
+            if !node.has_text {
+                for token in text_tokens.iter_mut() {
+                    if let TextToken::Field { ix: token_ix, text: shown } = token {
+                        if *token_ix == ix {
+                            if let Some(whole) = text.as_mut() {
+                                if !shown.is_empty() {
+                                    *whole = whole.replacen(shown.as_str(), "?", 1);
+                                }
+                            }
+                            *shown = "?".to_string();
+                        }
+                    }
+                }
+            }
+        }
+    }
     let child_context = if node.master.is_some() {
         master
     } else {
@@ -992,4 +1059,50 @@ fn resolve_node(
         depth,
         children,
     })
+}
+
+#[cfg(test)]
+mod unresolved_field_tests {
+    use super::*;
+
+    fn cell(value: &str, formula: Option<&str>) -> Cell {
+        Cell { value: Some(value.to_string()), formula: formula.map(str::to_string), ..Default::default() }
+    }
+
+    fn field_section(value: &str, formula: Option<&str>) -> Section {
+        let mut row = SectionRow { index: Some("0".to_string()), ..Default::default() };
+        row.cells.insert("Value".to_string(), cell(value, formula));
+        Section { name: "Field".to_string(), rows: vec![row], ..Default::default() }
+    }
+
+    fn prop_section(name: &str) -> Section {
+        let row = SectionRow { name: Some(name.to_string()), ..Default::default() };
+        Section { name: "Prop".to_string(), rows: vec![row], ..Default::default() }
+    }
+
+    fn master(top_props: Vec<Section>) -> (Master, MasterShape) {
+        let top = MasterShape { id: "5".to_string(), sections: top_props, ..Default::default() };
+        let label = MasterShape {
+            id: "8".to_string(),
+            sections: vec![field_section("2GB SRx8 PC3-12800E", Some("Sheet.5!Prop.ProductNumber"))],
+            ..Default::default()
+        };
+        let mut shapes = BTreeMap::new();
+        shapes.insert("5".to_string(), top);
+        shapes.insert("8".to_string(), label.clone());
+        (Master { id: "3".to_string(), top: Some("5".to_string()), shapes, ..Default::default() }, label)
+    }
+
+    /// The part-number label of the HPE MicroServer RAM masters names `Sheet.5!Prop.ProductNumber`, and the master's top shape has no such property:
+    /// Visio shows `?` for it, not the value the master file cached.
+    #[test]
+    fn a_field_naming_a_property_its_shape_lacks_is_unresolved() {
+        let (without, label) = master(Vec::new());
+        assert_eq!(unresolved_field_rows(&without, &label, &[]), ["0"]);
+        let (with, label) = master(vec![prop_section("ProductNumber")]);
+        assert!(unresolved_field_rows(&with, &label, &[]).is_empty(), "with the property the field is the master's");
+        let (without, label) = master(Vec::new());
+        let own = [field_section("16GB DRx8", None)];
+        assert!(unresolved_field_rows(&without, &label, &own).is_empty(), "a value the instance stores itself wins");
+    }
 }

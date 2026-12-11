@@ -726,7 +726,10 @@ pub fn body_parts(
                     text = own;
                 }
             }
-            if text.is_empty() || matches!(text.as_str(), "?" | "Abc" | "Label") {
+            // A field that Visio cannot evaluate (it names a property its master shape lacks) shows `?`, not the value the master file cached: the
+            // import has set the instance's field to `?` where the master's cached value is another one.
+            let field_is_an_error = text == "?" && page_child.is_some_and(field_shows_error) && !matches!(field_text(child).as_str(), "" | "?");
+            if !field_is_an_error && (text.is_empty() || matches!(text.as_str(), "?" | "Abc" | "Label")) {
                 text = page_child
                     .and_then(resolved_field_text)
                     .unwrap_or_else(|| field_text(child));
@@ -1185,6 +1188,17 @@ fn sub_text_indent(
             .find_map(|cells| cells.get("IndLeft").and_then(|cell| numeric(Some(cell))))
     })
     .map_or(0.0, |value| (value * DPI).max(0.0))
+}
+
+/// True when the first Field row of the shape (as resolved, the instance's row first) is `?`.
+fn field_shows_error(node: &ResolvedShape) -> bool {
+    [node.own_sections.as_slice(), node.sections.as_slice()]
+        .iter()
+        .find_map(|sections| sections.iter().find(|section| section.name == "Field"))
+        .and_then(|section| section.rows.first())
+        .and_then(|row| row.cells.get("Value"))
+        .and_then(|cell| cell.value.as_deref())
+        .is_some_and(|value| value.trim_matches('"').trim() == "?")
 }
 
 fn resolved_field_text(node: &ResolvedShape) -> Option<String> {
