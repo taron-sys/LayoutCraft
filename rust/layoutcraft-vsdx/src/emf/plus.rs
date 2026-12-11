@@ -23,6 +23,8 @@ pub(super) enum Obj {
     Pen { width: f64, color: String, alpha: f64 },
     Path { points: Vec<(f64, f64)>, types: Vec<u8> },
     Image { uri: String, width: f64, height: f64, metafile: bool },
+    /// A font: its em size (in `unit`, 0 = world), family and style flags (1 bold, 2 italic, 4 underline).
+    Font { em: f64, unit: u32, family: String, style: u32 },
     Region(Region),
     Other,
 }
@@ -72,7 +74,7 @@ const MAX_OBJECT: usize = 64 << 20;
 const SUPPORTED: &[u16] = &[
     0x4001, 0x4002, 0x4003, 0x4004, 0x4008, 0x4009, 0x400A, 0x400B, 0x400C, 0x400E, 0x400F, 0x4014, 0x4015, 0x401B,
     0x401D, 0x401E, 0x401F, 0x4020, 0x4021, 0x4022, 0x4023, 0x4024, 0x4025, 0x4026, 0x402A, 0x402B, 0x402C,
-    0x402D, 0x402E, 0x402F, 0x4030, 0x4031, 0x4032, 0x4033, 0x4034, 0x4035,
+    0x402D, 0x402E, 0x402F, 0x4030, 0x4031, 0x4032, 0x4033, 0x4034, 0x4035, 0x4036,
 ];
 
 /// Does the metafile carry EMF+ records, and are all of them ones we can play? Returns the
@@ -114,7 +116,7 @@ pub(super) fn prescan(bytes: &[u8]) -> Option<(f64, f64)> {
                 if record == 0x4001 {
                     dpi = Some((u32_at(bytes, at + 12 + 8)? as f64, u32_at(bytes, at + 12 + 12)? as f64));
                 }
-                if matches!(record, 0x400A | 0x400B | 0x400C | 0x400E | 0x400F | 0x4014 | 0x4015 | 0x401B) {
+                if matches!(record, 0x400A | 0x400B | 0x400C | 0x400E | 0x400F | 0x4014 | 0x4015 | 0x401B | 0x4036) {
                     drawing = true;
                 }
                 at += rsize;
@@ -184,6 +186,16 @@ fn read_rects(data: &[u8], at: usize, count: usize, compressed: bool) -> Option<
     Some(out)
 }
 
+/// A font object: version, em size, unit, style, reserved, name length, name (UTF-16).
+fn read_font(data: &[u8]) -> Option<Obj> {
+    let em = f32_at(data, 4)? as f64;
+    let unit = u32_at(data, 8)?;
+    let style = u32_at(data, 12)?;
+    let length = u32_at(data, 20)? as usize;
+    let units: Vec<u16> = (0..length.min(256)).map(|i| Some(u16::from_le_bytes([*data.get(24 + i * 2)?, *data.get(25 + i * 2)?]))).collect::<Option<_>>()?;
+    Some(Obj::Font { em, unit, family: String::from_utf16_lossy(&units), style })
+}
+
 fn read_object(object_type: u8, data: &[u8]) -> Obj {
     match object_type {
         1 => read_brush(data, 0).map_or(Obj::Other, |(color, alpha)| Obj::Brush { color, alpha, grad: read_gradient(data, 0) }),
@@ -191,6 +203,7 @@ fn read_object(object_type: u8, data: &[u8]) -> Obj {
         3 => read_path(data).unwrap_or(Obj::Other),
         4 => Obj::Region(read_region(data)),
         5 => read_image(data).unwrap_or(Obj::Other),
+        6 => read_font(data).unwrap_or(Obj::Other),
         _ => Obj::Other,
     }
 }
@@ -877,6 +890,62 @@ fn play(conv: &mut Converter, st: &mut Plus, kind: u16, flags: u16, data: &[u8])
                 conv.body,
                 "<g{}><g transform=\"matrix({a:.6} {b:.6} {c:.6} {d:.6} {e:.3} {f:.3})\" clip-path=\"url(#p{id})\"><image x=\"{ix:.2}\" y=\"{iy:.2}\" width=\"{width:.2}\" height=\"{height:.2}\" preserveAspectRatio=\"none\" href=\"{uri}\"/></g></g>",
                 clip_attr(st)
+            );
+        }
+        // DrawDriverString: font id in the flags, brush (an ARGB colour when flag 0x8000 is set), options, matrix flag, glyph count, glyphs
+        // (UTF-16 characters when the CmapLookup option is set; not padded), then a position per glyph, and the optional matrix.
+        0x4036 => {
+            let Some(Obj::Font { em, unit, family, style }) = st.objects.get(&((flags & 0xff) as u8)).cloned() else {
+                return Some(());
+            };
+            let options = u32_at(data, 4)?;
+            let matrix_present = u32_at(data, 8)? != 0;
+            let count = u32_at(data, 12)? as usize;
+            if count == 0 || count > 1 << 14 || options & 0x1 == 0 {
+                return Some(()); // glyph indices cannot be shown as text
+            }
+            let chars: Vec<u16> = (0..count).map(|i| Some(u16::from_le_bytes([*data.get(16 + i * 2)?, *data.get(17 + i * 2)?]))).collect::<Option<_>>()?;
+            let text = String::from_utf16_lossy(&chars);
+            let positions_at = 16 + count * 2;
+            // With the RealizedAdvance option only the first position is stored.
+            let stored = if options & 0x4 != 0 { 1 } else { count };
+            let positions = read_points(data, positions_at, stored, false)?;
+            let matrix_pos = positions_at + stored * 8;
+            let matrix = if matrix_present { matrix_at(data, matrix_pos)? } else { Xf::IDENTITY };
+            let xf = matrix.then(&st.device_xf());
+            let (colour, alpha) = if flags & 0x8000 != 0 {
+                argb(u32_at(data, 0)?)
+            } else {
+                match st.objects.get(&(u32_at(data, 0)? as u8)) {
+                    Some(Obj::Brush { color, alpha, .. }) => (color.clone(), *alpha),
+                    _ => ("#000000".to_string(), 1.0),
+                }
+            };
+            // The em size is in world units (unit 0); another unit is a size in page units.
+            let size = if unit == 0 { em * (xf.a * xf.a + xf.b * xf.b).sqrt() } else { em * st.page_scale };
+            if size < 0.1 || text.trim().is_empty() || alpha <= 0.0 {
+                return Some(());
+            }
+            let first = xf.apply(positions[0].0, positions[0].1);
+            let turn = xf.b.atan2(xf.a).to_degrees();
+            let (xs, ys): (Vec<String>, Vec<String>) = if turn.abs() < 0.01 && positions.len() == count && count > 1 {
+                positions.iter().map(|point| xf.apply(point.0, point.1)).map(|(x, y)| (format!("{x:.2}"), format!("{y:.2}"))).unzip()
+            } else {
+                (vec![format!("{:.2}", first.0)], vec![format!("{:.2}", first.1)])
+            };
+            let rotate = if turn.abs() >= 0.01 { format!(" transform=\"rotate({turn:.2} {:.2} {:.2})\"", first.0, first.1) } else { String::new() };
+            let _ = write!(
+                conv.body,
+                "<text xml:space=\"preserve\" x=\"{}\" y=\"{}\" font-family=\"{}\" font-size=\"{size:.2}\"{}{}{} fill=\"{colour}\"{}{rotate}{}>{}</text>",
+                xs.join(" "),
+                ys.join(" "),
+                super::escape_text(&super::font_stack(&family)),
+                if style & 1 != 0 { " font-weight=\"bold\"" } else { "" },
+                if style & 2 != 0 { " font-style=\"italic\"" } else { "" },
+                if style & 4 != 0 { " text-decoration=\"underline\"" } else { "" },
+                if alpha < 1.0 { format!(" fill-opacity=\"{alpha:.3}\"") } else { String::new() },
+                clip_attr(st),
+                super::escape_text(&text)
             );
         }
         _ => {}

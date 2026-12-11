@@ -305,3 +305,43 @@ fn an_image_object_stored_in_several_records_is_put_together_and_drawn() {
     ]);
     assert_eq!(emf_to_svg_at(&outer, None).unwrap().svg, svg, "the repeated total size is not part of the image");
 }
+
+/// A font object (id 1): version, em size, unit (0 = world), style, reserved, name length, name in UTF-16.
+fn font_object(name: &str, em: f32) -> Vec<u8> {
+    let mut data = Vec::new();
+    data.extend(0xDBC0_1002u32.to_le_bytes());
+    data.extend(em.to_le_bytes());
+    data.extend(0u32.to_le_bytes());
+    data.extend(0u32.to_le_bytes());
+    data.extend(0u32.to_le_bytes());
+    data.extend((name.encode_utf16().count() as u32).to_le_bytes());
+    for unit in name.encode_utf16() {
+        data.extend(unit.to_le_bytes());
+    }
+    plus(0x4008, 0x0601, &data)
+}
+
+/// DrawDriverString with an ARGB brush: the glyph characters come unpadded, then one position each.
+fn draw_driver_string(text: &str, argb: u32, origin: (f32, f32)) -> Vec<u8> {
+    let count = text.encode_utf16().count();
+    let mut data = Vec::new();
+    data.extend(argb.to_le_bytes());
+    data.extend(1u32.to_le_bytes()); // options: character codes
+    data.extend(0u32.to_le_bytes()); // no matrix
+    data.extend((count as u32).to_le_bytes());
+    for unit in text.encode_utf16() {
+        data.extend(unit.to_le_bytes());
+    }
+    for i in 0..count {
+        data.extend(f32s(&[origin.0 + i as f32 * 10.0, origin.1]));
+    }
+    plus(0x4036, 0x8001, &data)
+}
+
+#[test]
+fn text_drawn_as_a_driver_string_is_kept_and_sits_at_its_position() {
+    let svg = emf_to_svg_at(&picture(vec![font_object("Arial", 16.0), draw_driver_string("Backup", 0xFF00_0000, (12.0, 60.0))]), None).unwrap().svg;
+    assert!(svg.contains(">Backup</text>"), "{svg}");
+    assert!(svg.contains("font-size=\"16.00\""), "{svg}");
+    assert!(svg.contains("x=\"12.00 22.00 32.00"), "{svg}");
+}
