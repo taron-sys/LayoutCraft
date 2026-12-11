@@ -624,7 +624,7 @@ pub fn emf_to_svg_at(bytes: &[u8], display_width_px: Option<f64>) -> Option<EmfS
             left = left.min(fl);
             top = top.min(ft);
             // GDI shows the frame. Bounds that reach well outside it (some writers count the origin) must not shrink the picture.
-            let (slack_x, slack_y) = ((fr - fl) / 10.0 + 2.0, (fb - ft) / 10.0 + 2.0);
+            let (slack_x, slack_y) = (3.0, 3.0);
             // only a frame that is a plausible window onto them: overlapping and at least a quarter of their size (a damaged header can name any frame)
             let plausible = fr - fl >= (right - left) / 4.0 && fb - ft >= (bottom - top) / 4.0 && fl < right && fr > left && ft < bottom && fb > top;
             if plausible && (left < fl - slack_x || top < ft - slack_y || right > fr + slack_x || bottom > fb + slack_y) {
@@ -1841,6 +1841,18 @@ mod tests {
         data.extend(polygon16(&[(60, 60), (90, 60), (90, 90)]));
         let svg = emf_to_svg(&data).expect("svg");
         assert!(svg.svg.contains("viewBox=\"50.00 50.00 50.00 50.00\""), "{}", svg.svg);
+    }
+
+    #[test]
+    fn bounds_a_few_pixels_outside_the_frame_still_show_the_frame() {
+        // bounds that overshoot the frame on every side by 5 px (0.5 %-1 % of a real picture): GDI shows the frame, so the picture is the frame
+        let mut data = header(100, 100);
+        for (index, value) in [50i32, 50, 950, 950].iter().enumerate() {
+            data[24 + index * 4..28 + index * 4].copy_from_slice(&value.to_le_bytes()); // frame, 0.01 mm
+        }
+        data.extend(polygon16(&[(20, 20), (60, 20), (60, 60)]));
+        let svg = emf_to_svg(&data).expect("svg");
+        assert!(svg.svg.contains("viewBox=\"5.00 5.00 90.00 90.00\""), "{}", svg.svg);
     }
 
     #[test]
