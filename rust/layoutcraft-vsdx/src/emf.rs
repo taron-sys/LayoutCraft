@@ -1005,17 +1005,22 @@ fn process(c: &mut Converter, kind: u32, rec: &[u8]) -> Option<()> {
             let _ = emf_bitmap(c, kind, rec);
         }
         // --- text ---
-        84 => {
+        // EXTTEXTOUTA (83, one byte per character) and EXTTEXTOUTW (84, UTF-16) share their layout.
+        83 | 84 => {
             let (rx, ry) = (i32_at(rec, 36)? as f64, i32_at(rec, 40)? as f64);
             let chars = u32_at(rec, 44)? as usize;
             let off = u32_at(rec, 48)? as usize;
             if chars == 0 || chars > 1 << 16 {
                 return Some(());
             }
-            let units: Vec<u16> = (0..chars)
-                .filter_map(|i| Some(u16::from_le_bytes([*rec.get(off + i * 2)?, *rec.get(off + i * 2 + 1)?])))
-                .collect();
-            let text = String::from_utf16_lossy(&units);
+            let text = if kind == 83 {
+                (0..chars).map(|i| rec.get(off + i).map(|byte| *byte as char)).collect::<Option<String>>()?
+            } else {
+                let units: Vec<u16> = (0..chars)
+                    .filter_map(|i| Some(u16::from_le_bytes([*rec.get(off + i * 2)?, *rec.get(off + i * 2 + 1)?])))
+                    .collect();
+                String::from_utf16_lossy(&units)
+            };
             if text.trim().is_empty() {
                 return Some(());
             }
@@ -1048,7 +1053,7 @@ fn process(c: &mut Converter, kind: u32, rec: &[u8]) -> Option<()> {
             let decoration = if font.underline { " text-decoration=\"underline\"" } else { "" };
             let _ = write!(
                 c.body,
-                "<text x=\"{:.2}\" y=\"{:.2}\" font-family=\"{}\" font-size=\"{:.2}\"{}{} text-anchor=\"{anchor}\" fill=\"{}\"{decoration}{rotate}{}>{}</text>",
+                "<text xml:space=\"preserve\" x=\"{:.2}\" y=\"{:.2}\" font-family=\"{}\" font-size=\"{:.2}\"{}{} text-anchor=\"{anchor}\" fill=\"{}\"{decoration}{rotate}{}>{}</text>",
                 x,
                 y + baseline,
                 escape_text(&font_stack(&font.face)),
@@ -1402,7 +1407,7 @@ fn wmf_text(c: &mut Converter, x: f64, y: f64, bytes: &[u8]) {
     };
     let _ = write!(
         c.body,
-        "<text x=\"{:.2}\" y=\"{:.2}\" font-family=\"{}\" font-size=\"{:.2}\"{}{} text-anchor=\"{anchor}\" fill=\"{}\"{}>{}</text>",
+        "<text xml:space=\"preserve\" x=\"{:.2}\" y=\"{:.2}\" font-family=\"{}\" font-size=\"{:.2}\"{}{} text-anchor=\"{anchor}\" fill=\"{}\"{}>{}</text>",
         px,
         py + baseline,
         escape_text(&font_stack(&font.face)),
@@ -1925,6 +1930,22 @@ mod tests {
         // the baseline offset is laid out below the point and then turns with the text
         assert!(svg.svg.contains("rotate(-90.00 40.00 60.00)"), "{}", svg.svg);
         assert!(svg.svg.contains("x=\"40.00\" y=\"76.00\""), "{}", svg.svg);
+    }
+
+    #[test]
+    fn ansi_text_keeps_its_leading_spaces() {
+        // ExtTextOutA "  To" at (40, 60): one byte per character (the \"More Shapes\" masters of the Altima stencils are all ANSI text),
+        // and the spaces that indent it stay in the picture.
+        let mut text = vec![0u8; 68];
+        for (at, value) in [(28, 40i32), (32, 60), (36, 4), (40, 76)] {
+            text[at..at + 4].copy_from_slice(&value.to_le_bytes()); // reference, character count, string offset
+        }
+        text.extend(b"  To");
+        let mut data = header(100, 100);
+        data.extend(rec(83, &text));
+        let svg = emf_to_svg(&data).expect("svg");
+        assert!(svg.svg.contains("xml:space=\"preserve\""), "{}", svg.svg);
+        assert!(svg.svg.contains(">  To</text>"), "{}", svg.svg);
     }
 
     #[test]
