@@ -627,7 +627,10 @@ pub fn emf_to_svg_at(bytes: &[u8], display_width_px: Option<f64>) -> Option<EmfS
             let (slack_x, slack_y) = (3.0, 3.0);
             // only a frame that is a plausible window onto them: overlapping and at least a quarter of their size (a damaged header can name any frame)
             let plausible = fr - fl >= (right - left) / 4.0 && fb - ft >= (bottom - top) / 4.0 && fl < right && fr > left && ft < bottom && fb > top;
-            if plausible && (left < fl - slack_x || top < ft - slack_y || right > fr + slack_x || bottom > fb + slack_y) {
+            // Bounds that enclose the frame on every side, far beyond it, are a header whose bounds were never filled in (a metafile nested in a GDI+ image names -1692..3719 around a 60 px frame):
+            // the frame is the picture.
+            let enclose = left < fl - slack_x && top < ft - slack_y && right > fr + slack_x && bottom > fb + slack_y;
+            if (plausible || enclose) && (left < fl - slack_x || top < ft - slack_y || right > fr + slack_x || bottom > fb + slack_y) {
                 (left, top, right, bottom) = (fl, ft, fr, fb);
             }
         }
@@ -1849,6 +1852,21 @@ mod tests {
     }
 
     #[test]
+    fn bounds_that_enclose_a_small_frame_on_every_side_still_show_the_frame() {
+        // bounds many times the frame in every direction (unfilled in the header): the picture is the frame, 100 px
+        let mut data = header(100, 100);
+        for (index, value) in [-2000i32, -2000, 5000, 5000].iter().enumerate() {
+            data[8 + index * 4..12 + index * 4].copy_from_slice(&value.to_le_bytes()); // bounds, px
+        }
+        for (index, value) in [0i32, 0, 1000, 1000].iter().enumerate() {
+            data[24 + index * 4..28 + index * 4].copy_from_slice(&value.to_le_bytes()); // frame, 0.01 mm
+        }
+        data.extend(polygon16(&[(20, 20), (60, 20), (60, 60)]));
+        let svg = emf_to_svg(&data).expect("svg");
+        assert!(svg.svg.contains("viewBox=\"0.00 0.00 100.00 100.00\""), "{}", svg.svg);
+    }
+
+#[test]
     fn bounds_a_few_pixels_outside_the_frame_still_show_the_frame() {
         // bounds that overshoot the frame on every side by 5 px (0.5 %-1 % of a real picture): GDI shows the frame, so the picture is the frame
         let mut data = header(100, 100);
