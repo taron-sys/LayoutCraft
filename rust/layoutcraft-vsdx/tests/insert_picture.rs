@@ -63,3 +63,39 @@ fn bad_pictures_and_boxes_are_refused() {
     assert!(insert_picture(&package, 0, &png(), 0.0, 0.0, 300.0, 5.0).is_err(), "too large");
     assert!(insert_picture(&package, 5, &png(), 1.0, 1.0, 2.0, 2.0).is_err(), "no such page");
 }
+
+/// The package with `from` replaced by `to` in its first page part.
+fn with_page_text_replaced(bytes: Vec<u8>, from: &str, to: &str) -> Package {
+    use std::io::Write;
+    let package = Package::from_reader(Cursor::new(bytes)).unwrap();
+    let mut out = Cursor::new(Vec::new());
+    {
+        let mut writer = zip::ZipWriter::new(&mut out);
+        let mut done = false;
+        for name in package.names().map(str::to_string).collect::<Vec<_>>() {
+            let mut data = package.entry(&name).unwrap().to_vec();
+            if !done && name.starts_with("visio/pages/page") && name.ends_with(".xml") {
+                let text = String::from_utf8(data).unwrap();
+                assert!(text.contains(from), "{from} in {name}");
+                data = text.replacen(from, to, 1).into_bytes();
+                done = true;
+            }
+            writer.start_file(name, zip::write::SimpleFileOptions::default()).unwrap();
+            writer.write_all(&data).unwrap();
+        }
+        writer.finish().unwrap();
+    }
+    Package::from_reader(Cursor::new(out.into_inner())).unwrap()
+}
+
+#[test]
+fn a_picture_whose_own_width_is_zero_is_not_drawn() {
+    // Masters with several views write `ImgWidth` as IF(Geometry1.NoShow,0,Width): the views they do not show have a picture of width 0.
+    let (bytes, id) = insert_picture(&blank(), 0, &png(), 2.0, 3.0, 5.0, 4.0).unwrap();
+    let shown = import_document(&Package::from_reader(Cursor::new(bytes.clone())).unwrap()).unwrap();
+    assert!(shown.pages[0].shapes.iter().find(|s| s.visio_id.as_deref() == Some(id.as_str())).unwrap().image.is_some(), "the picture is drawn with its width");
+    let hidden = with_page_text_replaced(bytes, "<Cell N='ImgWidth' V='3'/>", "<Cell N='ImgWidth' V='0'/>");
+    let document = import_document(&hidden).unwrap();
+    let shape = document.pages[0].shapes.iter().find(|s| s.visio_id.as_deref() == Some(id.as_str())).unwrap();
+    assert!(shape.image.is_none(), "a picture of width 0 shows nothing");
+}

@@ -1808,6 +1808,8 @@ fn lies_above_the_page(shape: &SceneShape) -> bool {
         && !shape.parts.iter().any(|part| part_paints(part) || part.fill != "none")
         && shape.rot.abs() < 1e-9
         && shape.y + shape.h <= 0.5
+        // measured on a poster template: a heading above AND left of the page (white text on the pasteboard) is in the picture
+        && shape.x + shape.w > 0.0
 }
 
 /// Whether a geometry part leaves any mark: a fill, a gradient, a pattern or a visible line.

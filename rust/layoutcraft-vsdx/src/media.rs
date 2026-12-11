@@ -339,6 +339,11 @@ pub(crate) fn attach_images(
                 }
             }
         }
+        // A picture whose own width or height is 0 shows nothing: masters with several views set `ImgWidth` to `IF(Geometry1.NoShow,0,Width)`, so
+        // the views they do not show have none (the front and rear of the nGenius servers; a metafile ignores the crop cells otherwise).
+        if ["ImgWidth", "ImgHeight"].iter().any(|name| fd.cells.get(*name).and_then(|c| c.value.as_deref()).and_then(|v| v.parse::<f64>().ok()).is_some_and(|v| v == 0.0)) {
+            continue;
+        }
         let Some(record) = media.media_for(package, rels, &fd.foreign) else {
             continue;
         };

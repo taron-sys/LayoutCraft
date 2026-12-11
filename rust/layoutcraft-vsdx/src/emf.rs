@@ -624,7 +624,7 @@ pub fn emf_to_svg_at(bytes: &[u8], display_width_px: Option<f64>) -> Option<EmfS
             left = left.min(fl);
             top = top.min(ft);
             // GDI shows the frame. Bounds that reach well outside it (some writers count the origin) must not shrink the picture.
-            let (slack_x, slack_y) = ((fr - fl) / 10.0 + 2.0, (fb - ft) / 10.0 + 2.0);
+            let (slack_x, slack_y) = (3.0, 3.0);
             // only a frame that is a plausible window onto them: overlapping and at least a quarter of their size (a damaged header can name any frame)
             let plausible = fr - fl >= (right - left) / 4.0 && fb - ft >= (bottom - top) / 4.0 && fl < right && fr > left && ft < bottom && fb > top;
             if plausible && (left < fl - slack_x || top < ft - slack_y || right > fr + slack_x || bottom > fb + slack_y) {
@@ -1005,17 +1005,22 @@ fn process(c: &mut Converter, kind: u32, rec: &[u8]) -> Option<()> {
             let _ = emf_bitmap(c, kind, rec);
         }
         // --- text ---
-        84 => {
+        // EXTTEXTOUTA (83, one byte per character) and EXTTEXTOUTW (84, UTF-16) share their layout.
+        83 | 84 => {
             let (rx, ry) = (i32_at(rec, 36)? as f64, i32_at(rec, 40)? as f64);
             let chars = u32_at(rec, 44)? as usize;
             let off = u32_at(rec, 48)? as usize;
             if chars == 0 || chars > 1 << 16 {
                 return Some(());
             }
-            let units: Vec<u16> = (0..chars)
-                .filter_map(|i| Some(u16::from_le_bytes([*rec.get(off + i * 2)?, *rec.get(off + i * 2 + 1)?])))
-                .collect();
-            let text = String::from_utf16_lossy(&units);
+            let text = if kind == 83 {
+                (0..chars).map(|i| rec.get(off + i).map(|byte| *byte as char)).collect::<Option<String>>()?
+            } else {
+                let units: Vec<u16> = (0..chars)
+                    .filter_map(|i| Some(u16::from_le_bytes([*rec.get(off + i * 2)?, *rec.get(off + i * 2 + 1)?])))
+                    .collect();
+                String::from_utf16_lossy(&units)
+            };
             if text.trim().is_empty() {
                 return Some(());
             }
@@ -1048,7 +1053,7 @@ fn process(c: &mut Converter, kind: u32, rec: &[u8]) -> Option<()> {
             let decoration = if font.underline { " text-decoration=\"underline\"" } else { "" };
             let _ = write!(
                 c.body,
-                "<text x=\"{:.2}\" y=\"{:.2}\" font-family=\"{}\" font-size=\"{:.2}\"{}{} text-anchor=\"{anchor}\" fill=\"{}\"{decoration}{rotate}{}>{}</text>",
+                "<text xml:space=\"preserve\" x=\"{:.2}\" y=\"{:.2}\" font-family=\"{}\" font-size=\"{:.2}\"{}{} text-anchor=\"{anchor}\" fill=\"{}\"{decoration}{rotate}{}>{}</text>",
                 x,
                 y + baseline,
                 escape_text(&font_stack(&font.face)),
@@ -1402,7 +1407,7 @@ fn wmf_text(c: &mut Converter, x: f64, y: f64, bytes: &[u8]) {
     };
     let _ = write!(
         c.body,
-        "<text x=\"{:.2}\" y=\"{:.2}\" font-family=\"{}\" font-size=\"{:.2}\"{}{} text-anchor=\"{anchor}\" fill=\"{}\"{}>{}</text>",
+        "<text xml:space=\"preserve\" x=\"{:.2}\" y=\"{:.2}\" font-family=\"{}\" font-size=\"{:.2}\"{}{} text-anchor=\"{anchor}\" fill=\"{}\"{}>{}</text>",
         px,
         py + baseline,
         escape_text(&font_stack(&font.face)),
@@ -1844,6 +1849,18 @@ mod tests {
     }
 
     #[test]
+    fn bounds_a_few_pixels_outside_the_frame_still_show_the_frame() {
+        // bounds that overshoot the frame on every side by 5 px (0.5 %-1 % of a real picture): GDI shows the frame, so the picture is the frame
+        let mut data = header(100, 100);
+        for (index, value) in [50i32, 50, 950, 950].iter().enumerate() {
+            data[24 + index * 4..28 + index * 4].copy_from_slice(&value.to_le_bytes()); // frame, 0.01 mm
+        }
+        data.extend(polygon16(&[(20, 20), (60, 20), (60, 60)]));
+        let svg = emf_to_svg(&data).expect("svg");
+        assert!(svg.svg.contains("viewBox=\"5.00 5.00 90.00 90.00\""), "{}", svg.svg);
+    }
+
+    #[test]
     fn window_viewport_scales_coordinates() {
         let mut data = header(100, 100);
         data.extend(rec(17, &8u32.to_le_bytes())); // anisotropic
@@ -1913,6 +1930,22 @@ mod tests {
         // the baseline offset is laid out below the point and then turns with the text
         assert!(svg.svg.contains("rotate(-90.00 40.00 60.00)"), "{}", svg.svg);
         assert!(svg.svg.contains("x=\"40.00\" y=\"76.00\""), "{}", svg.svg);
+    }
+
+    #[test]
+    fn ansi_text_keeps_its_leading_spaces() {
+        // ExtTextOutA "  To" at (40, 60): one byte per character (the \"More Shapes\" masters of the Altima stencils are all ANSI text),
+        // and the spaces that indent it stay in the picture.
+        let mut text = vec![0u8; 68];
+        for (at, value) in [(28, 40i32), (32, 60), (36, 4), (40, 76)] {
+            text[at..at + 4].copy_from_slice(&value.to_le_bytes()); // reference, character count, string offset
+        }
+        text.extend(b"  To");
+        let mut data = header(100, 100);
+        data.extend(rec(83, &text));
+        let svg = emf_to_svg(&data).expect("svg");
+        assert!(svg.svg.contains("xml:space=\"preserve\""), "{}", svg.svg);
+        assert!(svg.svg.contains(">  To</text>"), "{}", svg.svg);
     }
 
     #[test]

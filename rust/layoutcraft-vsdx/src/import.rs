@@ -832,6 +832,11 @@ fn is_connector(node: &ResolvedShape) -> bool {
     if cell_num(node, "ObjType").map(|v| v == 2.0).unwrap_or(false) {
         return true;
     }
+    // A group that has member shapes is the picture of its members, whatever its name says (the "Connector uFL/IPX" master of the Spark Core
+    // stencil is a 1-D group of shapes that is dropped like a cable): its ends place it, they do not make it a line.
+    if node.shape_type.as_deref() == Some("Group") && !node.children.is_empty() {
+        return false;
+    }
     let Some(name) = node.master_name.as_deref().or(node.name.as_deref()) else {
         return false;
     };
@@ -3162,6 +3167,12 @@ fn convert_shape(
         shape.label.clear();
         shape.rich = None;
     }
+    // The picture of a master-backed group carries the group's label as its own text and hides it with its own `HideText` (the "Show
+    // Equipment Label" toggle of the APC UPS masters: cached 1, Visio's export shows no label).
+    if node.parent.is_some() && node.shape_type.as_deref() == Some("Foreign") && cell_num(node, "HideText").is_some_and(|value| value != 0.0) {
+        shape.label.clear();
+        shape.rich = None;
+    }
     // A nested shape that comes from no master has nothing to inherit: its `HideText` is its own (the sheet-number labels a
     // group keeps for debugging).
     if node.parent.is_some() && node.master_id.is_none() && node.master_shape_id.is_none() && cell_num(node, "HideText").is_some_and(|value| value != 0.0) {
@@ -4986,4 +4997,28 @@ fn has_negative_line_box(nodes: &[ResolvedShape]) -> bool {
         has_negative_line_box(&node.children)
             || ((is_line_shape(node) || is_line_group(node)) && !is_connector(node) && ["Width", "Height"].iter().any(|name| cell_num(node, name).is_some_and(|size| size < 0.0)))
     })
+}
+
+#[cfg(test)]
+mod one_d_group_tests {
+    use super::is_connector;
+    use crate::shapes::{Cell, ResolvedShape};
+
+    fn node(name: &str, group_of: usize) -> ResolvedShape {
+        let mut node = ResolvedShape::default();
+        node.name = Some(name.to_string());
+        node.shape_type = Some("Group".to_string());
+        for cell in ["BeginX", "EndX"] {
+            node.cells.insert(cell.to_string(), Cell { value: Some("1".to_string()), ..Default::default() });
+        }
+        node.children = (0..group_of).map(|_| ResolvedShape::default()).collect();
+        node
+    }
+
+    /// The "Connector uFL/IPX" master of the Spark Core stencil is a 1-D group of shapes (a cable): Visio draws its members, not a line.
+    #[test]
+    fn a_group_of_shapes_is_not_a_connector_whatever_its_name_says() {
+        assert!(is_connector(&node("Connector uFL/IPX", 0)), "a childless 1-D shape named Connector is one");
+        assert!(!is_connector(&node("Connector uFL/IPX", 2)), "with members it is their picture");
+    }
 }
