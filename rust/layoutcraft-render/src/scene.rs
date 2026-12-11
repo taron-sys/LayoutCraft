@@ -1968,7 +1968,11 @@ impl Bounds {
                 if let Some((x0, y0, x1, y1)) = path_extent(&part.d) {
                     // The part's own line reaches half its width beyond the geometry, which can be
                     // more than the shape's (a group has no line of its own).
-                    let part_pad = if paints_line { pad.max(part.stroke_width / 2.0) } else { pad };
+                    let mut part_pad = if paints_line { pad.max(part.stroke_width / 2.0) } else { pad };
+                    // measured: the square end of an open line reaches the corner of the cap, w / sqrt 2 from the line in every direction
+                    if paints_line && part.dash.as_deref().is_some_and(|dash| dash.contains("+square")) && !part.d.trim_end().ends_with(['Z', 'z']) {
+                        part_pad = part_pad.max(part.stroke_width * std::f64::consts::FRAC_1_SQRT_2);
+                    }
                     self.add(shape.x + x0 - part_pad, shape.y + y0 - part_pad);
                     self.add(shape.x + x1 + part_pad, shape.y + y1 + part_pad);
                 }

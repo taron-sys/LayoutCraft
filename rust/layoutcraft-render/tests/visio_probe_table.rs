@@ -154,3 +154,12 @@ fn a_label_on_a_thin_line_grows_the_picture_with_its_padding() {
     assert!((w - 384.0).abs() <= TOLERANCE, "width {w}");
     assert!(h >= 0.58 * 96.0 && h <= 0.70 * 96.0, "height {h} px: Visio 0.64 in = 61 px");
 }
+
+#[test]
+fn the_square_end_of_a_thick_open_line_reaches_the_corner_of_its_cap() {
+    // a 4 in line of weight 0.3 in with square ends: Visio exported 4.42 x 0.42 in (the line plus the corner of the cap, w / sqrt 2 = 0.21 in,
+    // at both ends and on both sides); with round ends 4.30 x 0.30 in
+    let line = |dash: &str| boxed(json!({ "w": 384, "h": 192, "fill": "none", "parts": [{ "d": "M0 96L384 96", "fill": "none", "stroke": "#000000", "strokeWidth": 28.8, "dash": dash }] }));
+    check("round ends", line("solid"), (4.30, 0.30));
+    check("square ends", line("solid+square"), (4.42, 0.42));
+}
