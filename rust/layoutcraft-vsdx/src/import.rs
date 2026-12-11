@@ -3162,6 +3162,12 @@ fn convert_shape(
         shape.label.clear();
         shape.rich = None;
     }
+    // The picture of a master-backed group carries the group's label as its own text and hides it with its own `HideText` (the "Show
+    // Equipment Label" toggle of the APC UPS masters: cached 1, Visio's export shows no label).
+    if node.parent.is_some() && node.shape_type.as_deref() == Some("Foreign") && cell_num(node, "HideText").is_some_and(|value| value != 0.0) {
+        shape.label.clear();
+        shape.rich = None;
+    }
     // A nested shape that comes from no master has nothing to inherit: its `HideText` is its own (the sheet-number labels a
     // group keeps for debugging).
     if node.parent.is_some() && node.master_id.is_none() && node.master_shape_id.is_none() && cell_num(node, "HideText").is_some_and(|value| value != 0.0) {
