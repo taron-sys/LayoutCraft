@@ -81,6 +81,16 @@ impl Ribbon {
         }
         let tools = ribbon.tabs.iter_mut().find(|tab| tab.name == "Home").and_then(|tab| tab.groups.iter_mut().find(|group| group.name == "Tools"));
         if let Some(tools) = tools {
+            // the two point commands go into the Shapes drop-down, so Home keeps its width
+            tools.items.retain(|item| !matches!(item, Item::Command { id } if id == "editPointsBtn" || id == "fitCurveBtn"));
+            let shapes = tools.items.iter_mut().find_map(|item| match item {
+                Item::Menu { menu, ids } if menu == "Shapes" => Some(ids),
+                _ => None,
+            });
+            if let Some(ids) = shapes {
+                ids.push("editPointsBtn".to_string());
+                ids.push("fitCurveBtn".to_string());
+            }
             tools.items.push(Item::Command { id: "textBlockTool".to_string() });
         }
         let editing = ribbon.tabs.iter_mut().find(|tab| tab.name == "Home").and_then(|tab| tab.groups.iter_mut().find(|group| group.name == "Editing"));
@@ -308,6 +318,10 @@ pub enum Native {
     PaperColour,
     /// The Text Block tool: drag the text inside a shape.
     TextBlock,
+    /// Edit a freeform shape's points.
+    EditPoints,
+    /// Fit a smooth curve through the selected polyline's points.
+    FitCurve,
 }
 
 impl Native {
@@ -376,6 +390,8 @@ pub fn native(id: &str) -> Option<Native> {
         "backgroundPage" => Native::BackgroundPage,
         "paperColor" => Native::PaperColour,
         "textBlockTool" => Native::TextBlock,
+        "editPointsBtn" => Native::EditPoints,
+        "fitCurveBtn" => Native::FitCurve,
         "gridStep" => Native::GridStep,
         "fit" => Native::Fit,
         "zoomWidth" => Native::FitWidth,
@@ -607,7 +623,7 @@ mod tests {
         web_ids.extend(["save", "undo", "redo"].map(String::from));
         let expected = [
             "undo", "redo", "save", "copy", "cut", "paste", "dup", "del", "grp", "ungrp", "zFront", "zBack", "zFwd", "zBwd", "rotR", "rotL", "flipH", "flipV", "sameW", "sameH", "sameWH", "opUnion", "opCombine", "opFragment", "opIntersect", "opSubtract", "opJoin", "opTrim", "arrL", "arrCx", "arrRt", "arrT",
-            "arrM", "arrB", "arrDistH", "arrDistV", "pageAdd", "pageDup", "pageRename", "pageDel", "pageLeft", "pageRight", "connectTool", "handTool", "snapGrid", "snapShapes", "snapGuides", "showGrid", "showRulers", "showGuides", "autoConnectToggle", "reverseEnds", "lockShape", "paperColor", "gridStep", "fit", "zoomWidth", "zoom100", "zin", "zout", "newBtn", "file", "docPropsBtn", "helpShortcuts", "helpAbout", "mcpInfo", "insertTextBox", "pageSetup", "showComments", "newComment", "checkDiagram", "compareBtn", "reportBtn", "exportBtn", "paneShapes", "copyImgBtn", "paneSheet", "paneSizePos", "connPointTool", "stylesBtn", "layersBtn", "fullScreen", "dataBtn", "findBtn", "insertPicture", "painter", "insertHyperlink", "changeShapeBtn", "borderStyle", "borderTitle", "borderApply", "borderRemove",
+            "arrM", "arrB", "arrDistH", "arrDistV", "pageAdd", "pageDup", "pageRename", "pageDel", "pageLeft", "pageRight", "connectTool", "handTool", "snapGrid", "snapShapes", "snapGuides", "showGrid", "showRulers", "showGuides", "autoConnectToggle", "reverseEnds", "lockShape", "paperColor", "editPointsBtn", "fitCurveBtn", "gridStep", "fit", "zoomWidth", "zoom100", "zin", "zout", "newBtn", "file", "docPropsBtn", "helpShortcuts", "helpAbout", "mcpInfo", "insertTextBox", "pageSetup", "showComments", "newComment", "checkDiagram", "compareBtn", "reportBtn", "exportBtn", "paneShapes", "copyImgBtn", "paneSheet", "paneSizePos", "connPointTool", "stylesBtn", "layersBtn", "fullScreen", "dataBtn", "findBtn", "insertPicture", "painter", "insertHyperlink", "changeShapeBtn", "borderStyle", "borderTitle", "borderApply", "borderRemove",
         ];
         for id in expected {
             assert!(web_ids.contains(id), "{id} is a command id of the web ribbon");
@@ -619,7 +635,7 @@ mod tests {
                 assert!(expected.contains(&id.as_str()), "{id} maps to a native command but is not in the list this test knows");
             }
         }
-        assert!(native("pictureFile").is_none() && native("fitCurveBtn").is_none());
+        assert!(native("pictureFile").is_none());
         // the desktop's own Backgrounds entry (it is not a command of the web ribbon)
         assert!(native("backgroundPage").is_some() && native("textBlockTool").is_some());
     }

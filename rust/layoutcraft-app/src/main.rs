@@ -4379,6 +4379,76 @@ label"), 0.0, 0.0, 0.0, 0.0, 0).unwrap();
     }
 
     #[test]
+    fn edit_points_move_and_delete_a_freeform_point_in_one_step_each() {
+        let (mut driver, _ids) = Driver::new();
+        let polyline = driver.app.engine.draw_polyline(0, &[(1.0, 1.0), (3.0, 2.0), (5.0, 1.0), (7.0, 2.0)], false).unwrap();
+        driver.app.build_page(&driver.ctx.clone(), false);
+        driver.app.selected = Some(polyline.clone());
+        driver.frames(3);
+        let choose = |driver: &mut Driver, label: &str| {
+            if driver.texts(label).is_empty() {
+                let menu = *driver.texts("Shapes \u{25be}").first().expect("the Shapes menu");
+                driver.click(menu.center(), Modifiers::NONE);
+                driver.frames(3);
+            }
+            let at = *driver.texts(label).first().unwrap_or_else(|| panic!("nothing says {label:?}"));
+            driver.click(at.center(), Modifiers::NONE);
+            driver.frames(3);
+        };
+        choose(&mut driver, "Edit Points");
+        assert!(driver.app.edit_points, "{}", driver.app.status);
+        let points = |driver: &Driver| -> Vec<(f64, f64)> {
+            let value: serde_json::Value = serde_json::from_str(&driver.app.engine.freeform_points_json(0, &polyline).unwrap()).unwrap();
+            value["points"].as_array().unwrap().iter().map(|point| (point[0].as_f64().unwrap(), point[1].as_f64().unwrap())).collect()
+        };
+        let before = points(&driver);
+        assert_eq!(before.len(), 4);
+        let cached = driver.app.edit_points_cache.as_ref().expect("the handles").1.clone();
+        let image = driver.app.image_rect(driver.app.last_viewport);
+        let from = driver.app.scene_rect_to_screen(egui::Rect::from_min_size(cached[1].1, egui::Vec2::ZERO), image).center();
+        let to = from + vec2(24.0, 0.0);
+        let depth = driver.app.engine.undo_depth();
+        driver.run(vec![Event::PointerMoved(from)]);
+        driver.run(vec![Event::PointerButton { pos: from, button: PointerButton::Primary, pressed: true, modifiers: Modifiers::NONE }]);
+        for step in 1..=6 {
+            driver.run(vec![Event::PointerMoved(from + (to - from) * (step as f32 / 6.0))]);
+        }
+        driver.run(vec![Event::PointerButton { pos: to, button: PointerButton::Primary, pressed: false, modifiers: Modifiers::NONE }]);
+        driver.frames(3);
+        let moved = points(&driver);
+        assert!(moved[1].0 > before[1].0 + 0.1, "{before:?} -> {moved:?}: {}", driver.app.status);
+        assert_eq!(driver.app.engine.undo_depth(), depth + 1, "moving one point is one step");
+        // a click chooses a point, and Delete removes it
+        let cached = driver.app.edit_points_cache.as_ref().expect("the handles").1.clone();
+        let at = driver.app.scene_rect_to_screen(egui::Rect::from_min_size(cached[1].1, egui::Vec2::ZERO), image).center();
+        driver.click(at, Modifiers::NONE);
+        driver.frames(3);
+        let depth = driver.app.engine.undo_depth();
+        driver.key(Key::Delete, Modifiers::NONE);
+        driver.frames(3);
+        assert_eq!(points(&driver).len(), 3, "{}", driver.app.status);
+        assert_eq!(driver.app.engine.undo_depth(), depth + 1, "deleting one point is one step");
+    }
+
+    #[test]
+    fn fit_curve_smooths_the_selected_polyline_in_one_step() {
+        let (mut driver, _ids) = Driver::new();
+        let polyline = driver.app.engine.draw_polyline(0, &[(1.0, 1.0), (3.0, 2.0), (5.0, 1.0), (7.0, 2.0), (9.0, 1.0)], false).unwrap();
+        driver.app.build_page(&driver.ctx.clone(), false);
+        driver.app.selected = Some(polyline);
+        driver.frames(3);
+        let menu = *driver.texts("Shapes \u{25be}").first().expect("the Shapes menu");
+        driver.click(menu.center(), Modifiers::NONE);
+        driver.frames(3);
+        let depth = driver.app.engine.undo_depth();
+        let at = *driver.texts("Fit Curve").first().expect("the Fit Curve command");
+        driver.click(at.center(), Modifiers::NONE);
+        driver.frames(3);
+        assert!(driver.app.status.contains("Fitted"), "{}", driver.app.status);
+        assert_eq!(driver.app.engine.undo_depth(), depth + 1, "{}", driver.app.status);
+    }
+
+    #[test]
     fn the_design_tabs_backgrounds_open_and_the_paper_colour_changes_only_the_view() {
         let (mut driver, _ids) = Driver::new();
         let design = driver.texts("Design")[0];
@@ -6277,6 +6347,8 @@ enum DragMode {
     ConnEnd,
     /// Drag a shape's text block inside it (`App::preview` is the block's box).
     TextBlock,
+    /// Drag point `index` of the selected freeform.
+    Vertex(usize),
 }
 
 /// A connector end being dragged: which end, and where the other end stays (scene px).
@@ -6712,6 +6784,12 @@ struct LayoutCraftApp {
     struck_cache: Option<(String, [bool; 5])>,
     /// The shapes of the shown page that are locked (position, size, rotation, delete), as the page was built.
     locked_shapes: std::collections::BTreeSet<String>,
+    /// The Edit Points mode is on: the selected freeform shows its points, and a point can be dragged or deleted.
+    edit_points: bool,
+    /// The shown shape's points for Edit Points: (page, shape, undo depth), the points in scene pixels, and closed.
+    edit_points_cache: Option<((usize, String, usize), Vec<(usize, egui::Pos2)>, bool)>,
+    /// The point last pressed in Edit Points: its shape and index.
+    selected_vertex: Option<(String, usize)>,
     page_setup_open: bool,
     check_open: bool,
     shapes_open: bool,
@@ -6923,6 +7001,9 @@ impl LayoutCraftApp {
             find: None,
             struck_cache: None,
             locked_shapes: Default::default(),
+            edit_points: false,
+            edit_points_cache: None,
+            selected_vertex: None,
             page_setup_open: false,
             check_open: false,
             shapes_open: true,
@@ -8365,6 +8446,16 @@ impl LayoutCraftApp {
             self.status = "Drag the text block; release to place it.".to_string();
             return;
         }
+        if self.edit_points {
+            if let Some((id, index)) = self.edit_point_at(scene_pointer) {
+                self.selected_vertex = Some((id.clone(), index));
+                let start = egui::Rect::from_min_size(scene_pointer, egui::Vec2::ZERO);
+                self.drag = Some(DragState { visio_id: id, mode: DragMode::Vertex(index), start_pointer: scene_pointer, end_pointer: scene_pointer, start_rect: start });
+                self.status = "Drag the point; Delete removes it.".to_string();
+                return;
+            }
+            self.selected_vertex = None;
+        }
         if self.press_connect_arrow(pointer, image_rect) {
             return;
         }
@@ -8501,6 +8592,7 @@ impl LayoutCraftApp {
                 start_rect
             }
             DragMode::TextBlock => egui::Rect::from_min_size(drag.start_rect.min + (pointer - drag.start_pointer), drag.start_rect.size()),
+            DragMode::Vertex(_) => egui::Rect::from_min_size(pointer, egui::Vec2::ZERO),
             DragMode::Move => {
                 let raw = pointer - drag.start_pointer;
                 let (mut delta, mut found) = self.snapped_move(drag.start_rect, raw);
@@ -8523,7 +8615,7 @@ impl LayoutCraftApp {
                 }
             }
         };
-        self.preview = Some(rect);
+        self.preview = if matches!(drag.mode, DragMode::Vertex(_)) { None } else { Some(rect) };
         self.snap_guide = guides;
         // the connectors glued to the shapes being moved follow live (Engine::preview_move keeps its editor between calls)
         let move_start = match &self.drag {
@@ -8566,6 +8658,17 @@ impl LayoutCraftApp {
             self.preview = None;
             return;
         };
+        if let DragMode::Vertex(index) = drag.mode {
+            self.preview = None;
+            if drag.end_pointer.distance(drag.start_pointer) < 0.5 {
+                return;
+            }
+            let ppi = self.ppi();
+            let text = format!("{}|{}|{}|{}", drag.visio_id, index, f64::from(drag.end_pointer.x) / ppi, self.page_height_in - f64::from(drag.end_pointer.y) / ppi);
+            let result = self.engine.page_op(27, self.page_index, 0, &text).map(|_| ());
+            self.finish_edit(ctx, result, "Moved the point", Some(drag.visio_id));
+            return;
+        }
         let Some(rect) = self.preview.take() else {
             return;
         };
@@ -8636,7 +8739,7 @@ impl LayoutCraftApp {
         let verb = match drag.mode {
             DragMode::Move => "Moved",
             DragMode::Resize(_) => "Resized",
-            DragMode::Draw(_) | DragMode::Connect | DragMode::Rotate | DragMode::Marquee | DragMode::Lasso | DragMode::ConnEnd | DragMode::TextBlock => "Drew",
+            DragMode::Draw(_) | DragMode::Connect | DragMode::Rotate | DragMode::Marquee | DragMode::Lasso | DragMode::ConnEnd | DragMode::TextBlock | DragMode::Vertex(_) => "Drew",
         };
         let resized = matches!(drag.mode, DragMode::Resize(_));
         self.commit_rect(ctx, &drag.visio_id, rect, verb, resized);
@@ -9674,6 +9777,8 @@ impl LayoutCraftApp {
                 ribbon::Native::Undo => self.engine.undo_depth() > 0,
                 ribbon::Native::ReverseEnds => !self.selected_connectors().is_empty(),
                 ribbon::Native::Lock => self.selected.is_some(),
+                ribbon::Native::EditPoints => self.selected.is_some() || self.edit_points,
+                ribbon::Native::FitCurve => self.selected.is_some(),
                 ribbon::Native::Redo => self.engine.can_redo(),
                 _ => true,
             }
@@ -9695,6 +9800,7 @@ impl LayoutCraftApp {
             || (native == ribbon::Native::Painter && self.painter.is_some())
             || (native == ribbon::Native::Lock && self.selection_locked())
             || (native == ribbon::Native::TextBlock && self.tool == Tool::TextBlock)
+            || (native == ribbon::Native::EditPoints && self.edit_points)
     }
 
     /// Whether every selected shape is locked (position, size, rotation and delete).
@@ -9736,6 +9842,12 @@ impl LayoutCraftApp {
             ribbon::Native::BackgroundPage => *action = Some(Action::BackgroundPage),
             ribbon::Native::PaperColour => *action = Some(Action::PaperColour),
             ribbon::Native::TextBlock => self.tool = if on { Tool::Select } else { Tool::TextBlock },
+            ribbon::Native::EditPoints => {
+                self.edit_points = !on;
+                self.selected_vertex = None;
+                self.status = if self.edit_points { "Edit Points: drag a point; Delete removes the chosen one." } else { "Edit Points off" }.to_string();
+            }
+            ribbon::Native::FitCurve => *action = Some(Action::FitCurve),
             other => *action = Some(Self::action_for(other)),
         }
     }
@@ -10080,6 +10192,56 @@ impl LayoutCraftApp {
         self.finish_edit(ctx, result, if locked { "Locked the selection" } else { "Unlocked the selection" }, self.selected.clone());
     }
 
+    /// The selected freeform's points, in scene pixels, for the Edit Points handles; read again after an edit or a
+    /// selection change. A shape with no editable points leaves no handles.
+    fn refresh_edit_points(&mut self) {
+        let Some(id) = self.selected.clone() else {
+            self.edit_points_cache = None;
+            return;
+        };
+        let key = (self.page_index, id.clone(), self.engine.undo_depth());
+        if self.edit_points_cache.as_ref().is_some_and(|(known, ..)| *known == key) {
+            return;
+        }
+        let (ppi, height) = (self.ppi(), self.page_height_in);
+        let value: Option<serde_json::Value> = self.engine.freeform_points_json(self.page_index, &id).ok().and_then(|text| serde_json::from_str(&text).ok());
+        let points = value
+            .as_ref()
+            .and_then(|value| value["points"].as_array())
+            .map(|list| {
+                list.iter()
+                    .enumerate()
+                    .filter_map(|(index, point)| Some((index, egui::pos2((point.get(0)?.as_f64()? * ppi) as f32, ((height - point.get(1)?.as_f64()?) * ppi) as f32))))
+                    .collect()
+            })
+            .unwrap_or_default();
+        let closed = value.as_ref().and_then(|value| value["closed"].as_bool()).unwrap_or(false);
+        self.edit_points_cache = Some((key, points, closed));
+    }
+
+    /// The Edit Points handle under `at` (scene px), when Edit Points is on.
+    fn edit_point_at(&self, at: egui::Pos2) -> Option<(String, usize)> {
+        let ((_, id, _), points, _) = self.edit_points_cache.as_ref()?;
+        points.iter().find(|(_, point)| point.distance(at) <= 8.0).map(|(index, _)| (id.clone(), *index))
+    }
+
+    /// Delete the chosen point of the selected freeform (one undo step).
+    fn delete_selected_vertex(&mut self, ctx: &egui::Context) {
+        let Some((id, index)) = self.selected_vertex.take() else { return };
+        let result = self.engine.page_op(29, self.page_index, 0, &format!("{id}|{index}")).map(|_| ());
+        self.finish_edit(ctx, result, "Deleted the point", Some(id));
+    }
+
+    /// Fit a smooth curve through the selected open polyline's points (one undo step).
+    fn fit_curve(&mut self, ctx: &egui::Context) {
+        let Some(id) = self.selected.clone() else {
+            self.status = "Select an open polyline first.".to_string();
+            return;
+        };
+        let result = self.engine.page_op(35, self.page_index, 0, &id).map(|_| ());
+        self.finish_edit(ctx, result, "Fitted a curve through the points", Some(id));
+    }
+
     /// Give the selection quick style `index` (one undo step) and say which one it was.
     fn apply_quick_style(&mut self, ctx: &egui::Context, index: usize) {
         let ids = self.all_selected();
@@ -10188,7 +10350,7 @@ impl LayoutCraftApp {
             // the tool is taken where the button is drawn
             N::ConnectionPoint => Action::Fit,
             // the snap switches, the grid step and Lock are state, handled where the button is drawn
-            N::SnapGrid | N::SnapShapes | N::SnapGuides | N::GridStep | N::ShowGrid | N::ShowRulers | N::ShowGuides | N::ConnectArrows | N::Inspector | N::Lock | N::BackgroundPage | N::PaperColour | N::TextBlock => Action::Fit,
+            N::SnapGrid | N::SnapShapes | N::SnapGuides | N::GridStep | N::ShowGrid | N::ShowRulers | N::ShowGuides | N::ConnectArrows | N::Inspector | N::Lock | N::BackgroundPage | N::PaperColour | N::TextBlock | N::EditPoints | N::FitCurve => Action::Fit,
             N::ReverseEnds => Action::ReverseEnds,
         }
     }
@@ -11989,6 +12151,9 @@ impl eframe::App for LayoutCraftApp {
         self.settle_raster(&ctx);
         self.shift_down = ctx.input(|input| input.modifiers.shift);
         self.add_down = ctx.input(|input| adds_to_selection(input.modifiers));
+        if self.edit_points {
+            self.refresh_edit_points();
+        }
         let mut action: Option<Action> = None;
         // what an inspector field that was just left asks for: kept apart, so that it does not take the place of the click that
         // left the field (a page tab)
@@ -12078,7 +12243,9 @@ impl eframe::App for LayoutCraftApp {
             {
                 action = Some(Action::EditText);
             }
-            if self.tool == Tool::ConnectionPoint {
+            if self.edit_points && self.selected_vertex.is_some() && (ctx.input(|input| input.key_pressed(egui::Key::Delete) || input.key_pressed(egui::Key::Backspace))) {
+                self.delete_selected_vertex(&ctx);
+            } else if self.tool == Tool::ConnectionPoint {
                 // Delete is the tool's: it never removes shapes while it is held
                 if ctx.input(|input| input.key_pressed(egui::Key::Delete) || input.key_pressed(egui::Key::Backspace)) {
                     self.delete_connection_point(&ctx);
@@ -13175,6 +13342,23 @@ impl eframe::App for LayoutCraftApp {
                     let block = self.scene_rect_to_screen(block, image_rect);
                     painter.rect_stroke(block, 0.0, egui::Stroke::new(1.5, appearance::mark::GUIDE), egui::StrokeKind::Inside);
                 }
+                // the Edit Points handles
+                if self.edit_points {
+                    if let Some((_, points, _)) = &self.edit_points_cache {
+                        for (index, at) in points {
+                            let moving = match &self.drag {
+                                Some(DragState { mode: DragMode::Vertex(moving), end_pointer, .. }) if moving == index => Some(*end_pointer),
+                                _ => None,
+                            };
+                            let at = moving.unwrap_or(*at);
+                            let screen = self.scene_rect_to_screen(egui::Rect::from_min_size(at, egui::Vec2::ZERO), image_rect).center();
+                            let chosen = self.selected_vertex.as_ref().is_some_and(|(_, chosen)| chosen == index);
+                            let box_ = egui::Rect::from_center_size(screen, egui::Vec2::splat(7.0));
+                            painter.rect_filled(box_, 1.0, if chosen { appearance::mark::SELECTED } else { egui::Color32::WHITE });
+                            painter.rect_stroke(box_, 1.0, egui::Stroke::new(1.0, appearance::mark::SELECTED), egui::StrokeKind::Inside);
+                        }
+                    }
+                }
                 // while several shapes are dragged the others follow the primary one
                 let move_delta = match (&self.drag, self.preview) {
                     (Some(DragState { mode: DragMode::Move, start_rect, .. }), Some(now)) => now.min - start_rect.min,
@@ -14187,6 +14371,7 @@ impl LayoutCraftApp {
             Some(Action::StyleSelected(ref json)) => self.style_selected(&ctx, json),
             Some(Action::QuickStyle(index)) => self.apply_quick_style(&ctx, index),
             Some(Action::LockShape(locked)) => self.lock_selection(&ctx, locked),
+            Some(Action::FitCurve) => self.fit_curve(&ctx),
             Some(Action::StyleShapes(ref ids, ref json)) => self.style_shapes(&ctx, ids, json),
             Some(Action::DefaultLineEnds(ref json)) => self.set_default_line_ends(json),
             Some(Action::ResetDefaultLineEnds) => self.reset_default_line_ends(),
@@ -14404,6 +14589,8 @@ enum Action {
     QuickStyle(usize),
     /// Lock or unlock the selection's position, size, rotation and delete.
     LockShape(bool),
+    /// Fit a smooth curve through the selected polyline's points.
+    FitCurve,
     /// Style these shapes (op 10 JSON).
     StyleShapes(Vec<String>, String),
     /// The line ends new connectors get, as a `ConnectorEnds` JSON change (no undo step).

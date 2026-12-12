@@ -61,8 +61,9 @@ rolling desktop-parity pull request; the first unchecked item is the next one to
   moves and keeps its size, in the shape's own axes (turned or mirrored shapes follow the pointer), in one undo step.
   The engine writes the `TextXForm` cells (`page_op` 41, `layoutcraft-vsdx`'s `text_block_patches`). No Ctrl+Shift+4
   shortcut yet.
-- [ ] P2 Tools: edit points and fit curve. UI only: engine ops 27 to 29 (move, insert and delete a vertex), 34 (arc bow)
-  and 35 (fit curve) exist; `editPointsBtn` and `fitCurveBtn` are labels that map to nothing.
+- [x] P2 Tools: edit points and fit curve. Built 2026-12-12: Home > Tools > Shapes > Edit Points shows a freeform's points
+  (the engine's op 27 moves one, op 29 deletes the chosen one, each one undo step); Fit Curve (op 35) smooths an open
+  polyline. Inserting a point (op 28) and the arc bow (op 34) are not wired to the app yet.
 - [ ] P2 View: page breaks. The file setting is written for a fresh drawing; the app has no way to show them.
 - [ ] P2 View: print preview. Printing itself is built (File > Print, `print.rs`); there is no preview of the pages.
 - [ ] P2 Options: customise the ribbon and the quick toolbar.

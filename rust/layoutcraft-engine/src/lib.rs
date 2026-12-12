@@ -1624,6 +1624,14 @@ impl Engine {
         }
     }
 
+    /// The vertices of a freeform shape, page inches y up, as `{points: [[x, y], ...], closed}`; an error when the shape
+    /// has no editable points (not a freeform, or arcs it cannot move point by point).
+    pub fn freeform_points_json(&self, page: usize, id: &str) -> Result<String, String> {
+        let package = self.package.as_ref().ok_or("no document")?;
+        let (points, closed) = layoutcraft_vsdx::groupedit::vertices::freeform_vertices(package, page, id).map_err(|e| e.to_string())?;
+        Ok(serde_json::json!({ "points": points, "closed": closed }).to_string())
+    }
+
     /// The page-level connectors of `page` as JSON (route, ends, what each end is glued to).
     pub fn connectors_json(&self, page: usize) -> Result<String, String> {
         let package = self.package_ref()?;
