@@ -70,6 +70,7 @@ impl Ribbon {
                     let menu = Item::Menu { menu: borders.name.clone(), ids: ids.collect() };
                     if let Some(backgrounds) = design.groups.iter_mut().find(|group| group.name == "Backgrounds") {
                         backgrounds.items.insert(0, menu);
+                        backgrounds.items.insert(1, Item::Command { id: "backgroundPage".to_string() });
                     }
                 }
             }
@@ -297,6 +298,10 @@ pub enum Native {
     ReverseEnds,
     /// Lock or unlock the selected shapes: position, size, rotation and delete.
     Lock,
+    /// The Background page window of the Design tab.
+    BackgroundPage,
+    /// The view-only paper colour of the Design tab.
+    PaperColour,
 }
 
 impl Native {
@@ -362,6 +367,8 @@ pub fn native(id: &str) -> Option<Native> {
         "autoConnectToggle" => Native::ConnectArrows,
         "reverseEnds" => Native::ReverseEnds,
         "lockShape" => Native::Lock,
+        "backgroundPage" => Native::BackgroundPage,
+        "paperColor" => Native::PaperColour,
         "gridStep" => Native::GridStep,
         "fit" => Native::Fit,
         "zoomWidth" => Native::FitWidth,
@@ -431,6 +438,8 @@ pub fn label(id: &str) -> String {
         "paneSizePos" => "Size and Position",
         "autoConnectToggle" => "Add and Connect Arrows",
         "lockShape" => "Lock",
+        "backgroundPage" => "Background page",
+        "paperColor" => "Paper colour",
         "borderStyle" => "Border Style",
         "borderTitle" => "Border Title",
         "borderApply" => "Add Border",
@@ -590,7 +599,7 @@ mod tests {
         web_ids.extend(["save", "undo", "redo"].map(String::from));
         let expected = [
             "undo", "redo", "save", "copy", "cut", "paste", "dup", "del", "grp", "ungrp", "zFront", "zBack", "zFwd", "zBwd", "rotR", "rotL", "flipH", "flipV", "sameW", "sameH", "sameWH", "opUnion", "opCombine", "opFragment", "opIntersect", "opSubtract", "opJoin", "opTrim", "arrL", "arrCx", "arrRt", "arrT",
-            "arrM", "arrB", "arrDistH", "arrDistV", "pageAdd", "pageDup", "pageRename", "pageDel", "pageLeft", "pageRight", "connectTool", "handTool", "snapGrid", "snapShapes", "snapGuides", "showGrid", "showRulers", "showGuides", "autoConnectToggle", "reverseEnds", "lockShape", "gridStep", "fit", "zoomWidth", "zoom100", "zin", "zout", "newBtn", "file", "docPropsBtn", "helpShortcuts", "helpAbout", "mcpInfo", "insertTextBox", "pageSetup", "showComments", "newComment", "checkDiagram", "compareBtn", "reportBtn", "exportBtn", "paneShapes", "copyImgBtn", "paneSheet", "paneSizePos", "connPointTool", "stylesBtn", "layersBtn", "fullScreen", "dataBtn", "findBtn", "insertPicture", "painter", "insertHyperlink", "changeShapeBtn", "borderStyle", "borderTitle", "borderApply", "borderRemove",
+            "arrM", "arrB", "arrDistH", "arrDistV", "pageAdd", "pageDup", "pageRename", "pageDel", "pageLeft", "pageRight", "connectTool", "handTool", "snapGrid", "snapShapes", "snapGuides", "showGrid", "showRulers", "showGuides", "autoConnectToggle", "reverseEnds", "lockShape", "paperColor", "gridStep", "fit", "zoomWidth", "zoom100", "zin", "zout", "newBtn", "file", "docPropsBtn", "helpShortcuts", "helpAbout", "mcpInfo", "insertTextBox", "pageSetup", "showComments", "newComment", "checkDiagram", "compareBtn", "reportBtn", "exportBtn", "paneShapes", "copyImgBtn", "paneSheet", "paneSizePos", "connPointTool", "stylesBtn", "layersBtn", "fullScreen", "dataBtn", "findBtn", "insertPicture", "painter", "insertHyperlink", "changeShapeBtn", "borderStyle", "borderTitle", "borderApply", "borderRemove",
         ];
         for id in expected {
             assert!(web_ids.contains(id), "{id} is a command id of the web ribbon");
@@ -603,6 +612,8 @@ mod tests {
             }
         }
         assert!(native("pictureFile").is_none() && native("fitCurveBtn").is_none());
+        // the desktop's own Backgrounds entry (it is not a command of the web ribbon)
+        assert!(native("backgroundPage").is_some());
     }
 
     #[test]
@@ -627,6 +638,7 @@ mod tests {
         // the desktop's own additions
         expected.insert("View paneInspector".to_string());
         expected.insert("Insert insertContainer".to_string());
+        expected.insert("Design backgroundPage".to_string());
         expected.insert("Home selectMenu".to_string());
         expected.insert("Home tidySpacing".to_string());
         assert_eq!(commands(Ribbon::for_desktop()), expected);

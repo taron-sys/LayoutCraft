@@ -228,7 +228,7 @@ these are row counts, not a count of every Visio button.
 | Page Setup: Size | S4 | designSize | present | present | | P1 |
 | Themes (hover preview) | S8 | themeGallery | partial | present | Engine `themes_json`; desktop Design tab shows themes and the four variants as pictures drawn by our renderer (the theme list with names stays beside them); resting the pointer or the keyboard focus on one shows the shown page that way until it leaves; not compared with Visio by hand | P1 |
 | Variants | S8 | variantGallery | present | present | | P2 |
-| Backgrounds | S8 | paperColor | missing | partial | Visio adds a background page (S5, S8); LC sets a colour | P2 |
+| Backgrounds | S8 | paperColor; desktop: Design > Backgrounds > Background page and Paper colour | present | partial | Desktop: background-page assignment and a view-only paper colour; no gallery of Visio backgrounds | P2 |
 | Borders & Titles | S8 | borderStyle borderTitle borderApply borderRemove | present | present | | P2 |
 | Layout: Re-Layout Page (gallery: flowchart, compact tree, radial, circular, more options) | S23 | - | missing | missing | New engine work; see 5, batch 7 | P2 |
 | Layout: Connectors style | S4 | - | missing | missing | | P2 |

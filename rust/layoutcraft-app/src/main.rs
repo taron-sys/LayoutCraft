@@ -4343,6 +4343,33 @@ label"), 0.0, 0.0, 0.0, 0.0, 0).unwrap();
     }
 
     #[test]
+    fn the_design_tabs_backgrounds_open_and_the_paper_colour_changes_only_the_view() {
+        let (mut driver, _ids) = Driver::new();
+        let design = driver.texts("Design")[0];
+        driver.click(design.center(), Modifiers::NONE);
+        driver.frames(3);
+        assert!(!driver.texts("Background page").is_empty() && !driver.texts("Paper colour").is_empty(), "the Backgrounds group has both");
+        // the paper colour is the view's, not the drawing's
+        let at = driver.texts("Paper colour")[0];
+        driver.click(at.center(), Modifiers::NONE);
+        driver.frames(3);
+        assert!(driver.app.paper_open);
+        let before = driver.app.engine.export().unwrap().to_vec();
+        driver.app.paper_draft = [240, 230, 200];
+        let apply = driver.texts("Apply")[0];
+        driver.click(apply.center(), Modifiers::NONE);
+        driver.frames(3);
+        assert_eq!((driver.app.paper_colour, driver.app.scene.as_ref().unwrap().background.as_str()), ([240, 230, 200], "#f0e6c8"));
+        assert_eq!(driver.app.engine.export().unwrap().to_vec(), before, "the file is not changed");
+        assert!(driver.app.status.contains("not changed"), "{}", driver.app.status);
+        // the background page window is the other entry of the group
+        let at = driver.texts("Background page")[0];
+        driver.click(at.center(), Modifiers::NONE);
+        driver.frames(3);
+        assert!(driver.app.background_open && !driver.texts("Make this page a background page").is_empty());
+    }
+
+    #[test]
     fn the_ribbon_locks_and_unlocks_the_selection_in_one_step_each() {
         let (mut driver, ids) = Driver::new();
         driver.app.selected = Some(ids[0].clone());
@@ -6562,6 +6589,12 @@ struct LayoutCraftApp {
     /// The Container settings window is open, and what it shows.
     container_open: bool,
     container_draft: Option<ContainerDraft>,
+    /// The Background page window is open.
+    background_open: bool,
+    /// The Paper colour window is open; the colour the view uses, and the one being picked.
+    paper_open: bool,
+    paper_colour: [u8; 3],
+    paper_draft: [u8; 3],
     /// Where a box being dragged with the magnifier (Ctrl+Shift) began.
     magnify_from: Option<egui::Pos2>,
     /// The Shapes panel is narrowed to a column.
@@ -6797,6 +6830,10 @@ impl LayoutCraftApp {
             colour_draft: None,
             container_open: false,
             container_draft: None,
+            background_open: false,
+            paper_open: false,
+            paper_colour: [255, 255, 255],
+            paper_draft: [255, 255, 255],
             magnify_from: None,
             shapes_minimised: false,
             open_stencil_shown: None,
@@ -7165,13 +7202,15 @@ impl LayoutCraftApp {
         }
         self.page_paper = document.pages.get(self.page_index).map_or(1.0, |page| page.scale).max(1e-6);
         let scene_timer = Timer::new("  scene_from_document", 0.0);
-        let scene = match self.page_scene(document) {
+        let mut scene = match self.page_scene(document) {
             Ok(scene) => scene,
             Err(error) => {
                 self.status = format!("Could not build page scene: {error}");
                 return;
             }
         };
+        // the view's paper colour (Design > Paper colour); the drawing, its export and its print stay white
+        scene.background = hex(self.paper_colour);
         drop(scene_timer);
         let keep_view = !reset_view;
         self.font_warnings = scene_font_substitutions(&scene);
@@ -7647,6 +7686,93 @@ impl LayoutCraftApp {
         }
         self.container_draft = Some(draft);
         self.container_open = open;
+    }
+
+    /// The Background page window: what lies beneath the shown page, and the way to make the shown page a background
+    /// page (the page tab and Page Setup offered this before; the Design tab's Backgrounds group now has an entry).
+    fn draw_background_window(&mut self, ctx: &egui::Context) {
+        if !self.background_open {
+            return;
+        }
+        let info: serde_json::Value = self.engine.background_info_json().ok().and_then(|text| serde_json::from_str(&text).ok()).unwrap_or_default();
+        let assigned = info["assigned"][self.page_index].as_str().unwrap_or("").to_string();
+        let pages: Vec<(String, String)> = info["backgrounds"].as_array().map_or_else(Vec::new, |list| {
+            list.iter().filter_map(|page| Some((page["id"].as_str()?.to_string(), page["name"].as_str()?.to_string()))).collect()
+        });
+        let (mut open, mut chosen) = (true, assigned.clone());
+        let mut make_background = false;
+        egui::Window::new("Background page").open(&mut open).collapsible(false).resizable(false).show(ctx, |ui| {
+            ui.label("A background page has no tab of its own; Page Setup shows which page it lies beneath.");
+            ui.horizontal(|ui| {
+                let label = ui.label("Shown beneath this page");
+                let shown = pages.iter().find(|(id, _)| *id == chosen).map_or("None", |(_, name)| name.as_str());
+                egui::ComboBox::from_id_salt("background-page").selected_text(shown).show_ui(ui, |ui| {
+                    ui.selectable_value(&mut chosen, String::new(), "None");
+                    for (id, name) in &pages {
+                        ui.selectable_value(&mut chosen, id.clone(), name);
+                    }
+                })
+                .response
+                .labelled_by(label.id);
+            });
+            if pages.is_empty() {
+                ui.label(egui::RichText::new("No background pages yet.").small().weak());
+            }
+            if ui.button("Make this page a background page").on_hover_text("It leaves the tabs; Page Setup makes it an ordinary page again").clicked() {
+                make_background = true;
+            }
+            if ui.button("Paper colour...").clicked() {
+                self.paper_draft = self.paper_colour;
+                self.paper_open = true;
+            }
+        });
+        if chosen != assigned {
+            let result = self.engine.page_op(12, self.page_index, 0, &chosen).map(|_| ());
+            self.finish_edit(ctx, result, if chosen.is_empty() { "The page has no background page now" } else { "Background page set" }, self.selected.clone());
+        }
+        if make_background {
+            let result = self.engine.page_op(13, self.page_index, 0, "").map(|_| ());
+            self.finish_edit(ctx, result, "Made a background page (Page Setup makes it ordinary again)", None);
+            open = false;
+        }
+        self.background_open = open && !ctx.input(|input| input.key_pressed(egui::Key::Escape));
+    }
+
+    /// The Paper colour window: the colour the view draws the page on. The drawing, its export and its print keep their
+    /// own paper colour, as the web shell's paper colour did.
+    fn draw_paper_window(&mut self, ctx: &egui::Context) {
+        if !self.paper_open {
+            return;
+        }
+        let (mut open, mut apply, mut white, mut cancel) = (true, false, false, false);
+        egui::Window::new("Paper colour").open(&mut open).collapsible(false).resizable(false).show(ctx, |ui| {
+            ui.label("Only the view: the drawing, its export and its print are not changed.");
+            let [r, g, b] = self.paper_draft;
+            let mut colour = egui::Color32::from_rgb(r, g, b);
+            if egui::widgets::color_picker::color_picker_color32(ui, &mut colour, egui::widgets::color_picker::Alpha::Opaque) {
+                self.paper_draft = [colour.r(), colour.g(), colour.b()];
+            }
+            ui.horizontal(|ui| {
+                white = ui.button("White").clicked();
+                apply = ui.button("Apply").clicked();
+                cancel = ui.button("Cancel").clicked();
+            });
+        });
+        if white {
+            self.paper_draft = [255, 255, 255];
+        }
+        if cancel {
+            open = false;
+        }
+        if apply {
+            self.paper_colour = self.paper_draft;
+            open = false;
+            if self.texture.is_some() {
+                self.build_page(ctx, false);
+            }
+            self.status = "Paper colour changed for the view; the drawing is not changed".to_string();
+        }
+        self.paper_open = open && !ctx.input(|input| input.key_pressed(egui::Key::Escape));
     }
 
     fn disband_container(&mut self, ctx: &egui::Context) {
@@ -9535,6 +9661,8 @@ impl LayoutCraftApp {
                 self.selected_guide = None;
             }
             ribbon::Native::Lock => *action = Some(Action::LockShape(!on)),
+            ribbon::Native::BackgroundPage => *action = Some(Action::BackgroundPage),
+            ribbon::Native::PaperColour => *action = Some(Action::PaperColour),
             other => *action = Some(Self::action_for(other)),
         }
     }
@@ -9987,7 +10115,7 @@ impl LayoutCraftApp {
             // the tool is taken where the button is drawn
             N::ConnectionPoint => Action::Fit,
             // the snap switches, the grid step and Lock are state, handled where the button is drawn
-            N::SnapGrid | N::SnapShapes | N::SnapGuides | N::GridStep | N::ShowGrid | N::ShowRulers | N::ShowGuides | N::ConnectArrows | N::Inspector | N::Lock => Action::Fit,
+            N::SnapGrid | N::SnapShapes | N::SnapGuides | N::GridStep | N::ShowGrid | N::ShowRulers | N::ShowGuides | N::ConnectArrows | N::Inspector | N::Lock | N::BackgroundPage | N::PaperColour => Action::Fit,
             N::ReverseEnds => Action::ReverseEnds,
         }
     }
@@ -13654,6 +13782,8 @@ impl eframe::App for LayoutCraftApp {
         self.draw_stencil_dialogs(&ctx);
         self.draw_snap_window(&ctx);
         self.draw_container_window(&ctx);
+        self.draw_background_window(&ctx);
+        self.draw_paper_window(&ctx);
         self.draw_styles_window(&ctx);
         self.draw_zoom_window(&ctx);
         self.draw_colour_window(&ctx, &mut action);
@@ -14025,6 +14155,11 @@ impl LayoutCraftApp {
             Some(Action::SelectContents) => self.select_contents(),
             Some(Action::FitContainer) => self.fit_container(&ctx),
             Some(Action::ContainerSettings) => self.open_container_settings(),
+            Some(Action::BackgroundPage) => self.background_open = true,
+            Some(Action::PaperColour) => {
+                self.paper_draft = self.paper_colour;
+                self.paper_open = true;
+            }
             Some(Action::DisbandContainer) => self.disband_container(&ctx),
             Some(Action::InsertContainer) => self.insert_container(&ctx),
             Some(Action::SelectKind(kind)) => self.select_kind(kind),
@@ -14094,6 +14229,10 @@ enum Action {
     FitContainer,
     /// Show the selected container's margin and resize setting.
     ContainerSettings,
+    /// Show the background page window.
+    BackgroundPage,
+    /// Show the view-only paper colour window.
+    PaperColour,
     /// Remove the selected container and keep its contents.
     DisbandContainer,
     /// Put a new container round the selected shapes.

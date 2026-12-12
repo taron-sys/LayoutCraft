@@ -48,8 +48,10 @@ rolling desktop-parity pull request; the first unchecked item is the next one to
 - [x] P2 Lock a shape from the ribbon. Built 2026-12-12: Home > Arrange > Lock is a switch that locks or unlocks the
   selection's position, size, rotation and delete through the file's Protection cells, one undo step; text and format
   stay editable. The switch shows the selection's state.
-- [ ] P2 Backgrounds: an entry on the Design tab and a paper colour. The background-page mechanism is done (the page
-  tab's menu, Page Setup, engine ops 12 to 14); the Design tab's Backgrounds group still holds only the border commands.
+- [x] P2 Backgrounds: an entry on the Design tab and a paper colour. Built 2026-12-12: Design > Backgrounds has a
+  **Background page** window (which background page lies beneath, and making the shown page a background page; the page
+  tab and Page Setup keep their entries) and a **Paper colour** window that changes only the view, as the web shell's
+  paper colour did. The drawing, its export and its print keep their own paper.
 - [ ] P2 Layout: connector style; re-layout page (a large engine feature, agree on it first).
 - [ ] P2 Tools: text block (move the text inside a shape; engine work; `Engine::edit` has no text-block operation).
 - [ ] P2 Tools: edit points and fit curve. UI only: engine ops 27 to 29 (move, insert and delete a vertex), 34 (arc bow)
