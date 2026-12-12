@@ -4,36 +4,45 @@ Written 2026-11-29, when the desktop parity work moved to another machine and th
 that open badly. [43](43-ui-parity.md) is the full comparison, with sources and priorities; this note is the working list.
 Check the code first: parts of 43 are older than the app.
 
+Re-checked against the code on 2026-12-12. Three entries were smaller than the list said: the engine already takes a
+shape's `lock` through its style edit, already edits freeform points and fits a curve, and already makes and shows
+background pages. The list below now says what is actually left for each. The unchecked boxes are the checklist of the
+rolling desktop-parity pull request; the first unchecked item is the next one to build.
+
 ## Asked for by the maintainer
 
-1. **Connector line ends before drawing** (2026-11-29, for drawings with many connectors of one non-default kind, such as
-   network diagrams). With the Connector tool in hand, or with nothing selected, the Line ends menu should set the ends and
-   sizes that new connectors get; the setting stays until changed, is visible, and has a way back to the default. It
-   applies to every way of making a connector (Connector tool, connect arrows, a shape dropped on an arrow). The rule
-   belongs in the engine, one undo step per connector. Check in Visio that a connector drawn this way shows those ends.
-   Today: ends can only be changed on what is already selected (Home > Select > All connectors, then Line ends, changes
-   them all at once); Copy Format does not copy line ends.
+- [ ] **Connector line ends before drawing** (P1, 2026-11-29, for drawings with many connectors of one non-default kind,
+  such as network diagrams). With the Connector tool in hand, or with nothing selected, the Line ends menu should set the
+  ends and sizes that new connectors get; the setting stays until changed, is visible, and has a way back to the default.
+  It applies to every way of making a connector (Connector tool, connect arrows, a shape dropped on an arrow). The rule
+  belongs in the engine, one undo step per connector. Check in Visio that a connector drawn this way shows those ends.
+  Today: ends can only be changed on what is already selected (Home > Select > All connectors, then Line ends, changes
+  them all at once); Copy Format does not copy line ends.
 
 ## Containers, callouts and lists ([45](45-containers.md))
 
-- Fit to contents in LayoutCraft.
-- A container grows to hold what is dropped on it (measure in Visio first).
-- Align, distribute and rotate containers (measure first).
-- A container tools tab or menu: margins, resize setting, styles.
-- Callouts.
-- Lists and swimlanes.
+- [ ] Fit to contents in LayoutCraft.
+- [ ] A container grows to hold what is dropped on it (measure in Visio first).
+- [ ] Align, distribute and rotate containers (measure first).
+- [ ] A container tools tab or menu: margins, resize setting, styles. The right-click menu today selects the contents,
+  disbands the container and locks / unlocks its membership.
+- [ ] Callouts.
+- [ ] Lists and swimlanes.
 
 ## Missing in the desktop app
 
-| Priority | Feature |
-| --- | --- |
-| P1 | Shape Styles: quick style gallery |
-| P2 | Lock a shape from the ribbon |
-| P2 | Backgrounds as background pages from the Design tab |
-| P2 | Layout: connector style; re-layout page (a large engine feature, agree on it first) |
-| P2 | Tools: text block (move the text inside a shape; engine work); edit points and fit curve |
-| P2 | View: page breaks; print preview |
-| P2 | Options: customise the ribbon and the quick toolbar |
+- [ ] P1 Shape Styles: quick style gallery. The Styles window applies the drawing's named styles; there is no gallery.
+- [ ] P2 Lock a shape from the ribbon. UI only: `Engine::edit` op 10 already takes `"lock"`, locked shapes are refused
+  for edits, and the model reports them; no control sends the value and `lockShape` is filtered out of the ribbon.
+- [ ] P2 Backgrounds: an entry on the Design tab and a paper colour. The background-page mechanism is done (the page
+  tab's menu, Page Setup, engine ops 12 to 14); the Design tab's Backgrounds group still holds only the border commands.
+- [ ] P2 Layout: connector style; re-layout page (a large engine feature, agree on it first).
+- [ ] P2 Tools: text block (move the text inside a shape; engine work; `Engine::edit` has no text-block operation).
+- [ ] P2 Tools: edit points and fit curve. UI only: engine ops 27 to 29 (move, insert and delete a vertex), 34 (arc bow)
+  and 35 (fit curve) exist; `editPointsBtn` and `fitCurveBtn` are labels that map to nothing.
+- [ ] P2 View: page breaks. The file setting is written for a fresh drawing; the app has no way to show them.
+- [ ] P2 View: print preview. Printing itself is built (File > Print, `print.rs`); there is no preview of the pages.
+- [ ] P2 Options: customise the ribbon and the quick toolbar.
 
 The ribbon tests in `rust/layoutcraft-app/src/ribbon.rs` list which commands are not built and which desktop-only
 commands exist; a new button changes those lists, so say so in the pull request.
@@ -45,7 +54,7 @@ commands exist; a new button changes those lists, so say so in the pull request.
 - Dynamic grid and AutoConnect: simpler than described in 43.
 - Task panes menu, comments pane (no replies, not docked), Shape Data window, New (blank pages only, no templates), help
   pane, snap and glue settings (no glue settings).
-- Copy Format gives the format once and leaves out gradients, fill patterns and effects other than the shadow.
+- Copy Format gives the format once and leaves out gradients, fill patterns, effects other than the shadow, and line ends.
 - Shape effects are one preset each, without settings.
 - Container style: one plain look.
 
