@@ -1254,7 +1254,7 @@ impl Theme {
             .stops
             .iter()
             .filter_map(|stop| {
-                let color = self.resolve_color_ref(&stop.color, &stop.modifiers, ph)?;
+                let color = self.resolve_color_ref_with(&stop.color, &stop.modifiers, ph, true)?;
                 Some(json!({
                     "color": color,
                     "opacity": stop.opacity.clamp(0.0, 1.0),
@@ -2192,6 +2192,26 @@ mod hsl_tests {
         assert_eq!(hsl_modify("#336699", 1.0, 0.0, 0.0, 0.0), "#000000");
         // a grey stays grey under satMod; satOff gives it colour only through its hue, which a grey has none of (0 = red)
         assert_eq!(hsl_modify("#808080", 5.0, 1.0, 0.0, 0.0), "#808080");
+    }
+}
+
+#[cfg(test)]
+mod gradient_stop_tests {
+    use super::*;
+
+    /// A theme gradient lightens its first stop by `lumMod` above 100 percent in HSL (Visio paints #1E5155 from #2C777C down to #1E4C4F under
+    /// "147 percent, 94 percent"); the older linear rule capped lumMod at 100 percent and left the first stop flat.
+    #[test]
+    fn a_theme_gradient_stop_can_be_lighter_than_the_colour_it_modifies() {
+        let stop = |position: f64, lum_mod: f64| ThemeGradientStop { color: "phClr".into(), modifiers: vec![("lumMod".into(), lum_mod)], position, opacity: 1.0 };
+        let gradient = ThemeGradient { stops: vec![stop(0.0, 147000.0), stop(1.0, 94000.0)], angle: std::f64::consts::FRAC_PI_2 };
+        let json = office_theme().gradient_json(&gradient, "#1e5155");
+        let channel = |index: usize| {
+            let hex = json["stops"][index]["color"].as_str().unwrap().to_string();
+            u32::from_str_radix(&hex[3..5], 16).unwrap()
+        };
+        assert!(channel(0) > 0x51, "the first stop is lighter than the base green channel");
+        assert!(channel(1) < 0x51, "the last stop is darker");
     }
 }
 
