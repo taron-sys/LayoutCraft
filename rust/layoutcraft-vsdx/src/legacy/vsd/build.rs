@@ -1390,6 +1390,22 @@ fn follow_row_numbers(shape: &mut Shape, source: &Shape) {
     for section in shape.sheet.sections.iter_mut().filter(|section| section.name == "Geometry") {
         let geometry = section.index.unwrap_or(0);
         let numbers: HashMap<u32, u32> = source.row_numbers.iter().filter(|row| row.0 == geometry).map(|row| (row.1, row.2)).collect();
+        let ids: Vec<u32> = section.rows.iter().filter_map(|row| row.index).collect();
+        // An outline of the instance's own, with every row of the master's, is in the order its list gives: an id there is
+        // not the master's, so only the place counts (a `1..n` list must not be shuffled by the master's renumbering).
+        let rows = source.sheet.sections.iter().find(|s| s.name == "Geometry" && s.index == section.index).map_or(0, |s| s.rows.len());
+        if starts_an_outline(section) && rows > 0 && ids.len() >= rows {
+            let by_place = ids.iter().copied().eq(1..=ids.len() as u32);
+            let rising = ids.windows(2).all(|pair| pair[0] < pair[1]);
+            if by_place {
+                continue;
+            }
+            if numbers.is_empty() && !rising {
+                for (row, number) in section.rows.iter_mut().zip(1..) {
+                    row.index = Some(number);
+                }
+            }
+        }
         if numbers.is_empty() {
             continue;
         }
@@ -1646,6 +1662,24 @@ mod row_number_tests {
 
     fn numbers(shape: &Shape) -> Vec<u32> {
         shape.sheet.sections[0].rows.iter().filter_map(|row| row.index).collect()
+    }
+
+    #[test]
+    fn a_whole_outline_of_an_instance_keeps_the_order_of_its_own_list() {
+        let outline = |ids: &[u32]| {
+            let mut shape = shape(ids);
+            shape.sheet.sections[0].rows[0].kind = Some("MoveTo".to_string());
+            shape
+        };
+        let mut master = outline(&[3, 1, 2]);
+        number_rows(&mut master);
+        for listed in [[1, 2, 3], [2, 3, 1]] {
+            // numbered by place already, or with ids of its own the master never renumbered
+            let mut instance = outline(&listed);
+            let other = outline(&[1, 2, 3]);
+            follow_row_numbers(&mut instance, if listed[0] == 1 { &master } else { &other });
+            assert!(numbers(&instance).windows(2).all(|pair| pair[0] < pair[1]), "{listed:?} -> {:?}", numbers(&instance));
+        }
     }
 
     #[test]
