@@ -18,3 +18,4 @@ ttf-parser = "0.25"
 image = { version = "0.25", default-features = false, features = ["png"] }
 serde_json = { version = "1", features = ["float_roundtrip"] }
 layoutcraft-vsdx = { path = "../layoutcraft-vsdx" }
+zip = { version = "~9.1", default-features = false, features = ["deflate-flate2-zlib-rs"] }

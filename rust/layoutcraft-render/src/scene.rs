@@ -300,6 +300,8 @@ pub struct SceneParagraph {
     pub space_after: f64,
     /// `IndFirst` in pixels: the first line starts this far from the left indent (negative: a hanging bullet).
     pub indent_first: f64,
+    /// Size of the line break that ends the paragraph when it is larger than its characters, pixels (else 0).
+    pub break_size: f64,
     pub runs: Vec<SceneRun>,
 }
 
@@ -924,6 +926,7 @@ fn scene_shape(
                 space_before: 0.0,
                 space_after: 0.0,
                 indent_first: 0.0,
+                break_size: 0.0,
                 runs: vec![SceneRun {
                     text: sub.text.clone(),
                     font_size: Some(sub.font_size),
@@ -1495,7 +1498,7 @@ fn shape_text(shape: &Shape, shapes: &BTreeMap<&str, &Shape>) -> Option<SceneTex
         return (!text.is_empty()).then(|| text_scene(shape, &text));
     }
     if let Some(rich) = &shape.rich {
-        let paragraphs = rich_paragraphs(rich, &shape.align, &shape.paragraph_spacing);
+        let paragraphs = rich_paragraphs(rich, &shape.align, &shape.paragraph_spacing, &shape.paragraph_break_size);
         if !paragraphs.is_empty() {
             return Some(text_scene_with_paragraphs(shape, paragraphs));
         }
@@ -1594,6 +1597,7 @@ fn text_scene(shape: &Shape, text: &str) -> SceneText {
             space_before: 0.0,
             space_after: 0.0,
             indent_first: 0.0,
+            break_size: 0.0,
             runs: vec![SceneRun {
                 text: line.to_string(),
                 font_size: None,
@@ -1677,7 +1681,7 @@ fn text_scene_with_paragraphs(shape: &Shape, paragraphs: Vec<SceneParagraph>) ->
     }
 }
 
-fn rich_paragraphs(rich: &Value, fallback_align: &Option<String>, spacing: &[[f64; 4]]) -> Vec<SceneParagraph> {
+fn rich_paragraphs(rich: &Value, fallback_align: &Option<String>, spacing: &[[f64; 4]], breaks: &[f64]) -> Vec<SceneParagraph> {
     let Some(paragraphs) = rich.get("paragraphs").and_then(Value::as_array) else {
         return Vec::new();
     };
@@ -1758,6 +1762,7 @@ fn rich_paragraphs(rich: &Value, fallback_align: &Option<String>, spacing: &[[f6
                 space_before: spacing.map_or(0.0, |s| s[1]),
                 space_after: spacing.map_or(0.0, |s| s[2]),
                 indent_first: spacing.map_or(0.0, |s| s[3]),
+                break_size: breaks.get(paragraph_index).copied().unwrap_or(0.0),
                 runs,
             }
         })

@@ -1990,6 +1990,7 @@ dependencies = [
  "roxmltree 0.21.2",
  "serde_json",
  "ttf-parser",
+ "zip",
 ]
 
 [[package]]

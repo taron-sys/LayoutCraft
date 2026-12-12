@@ -2057,6 +2057,8 @@ impl ParagraphStyle {
 struct ParagraphAccum {
     pp: String,
     runs: Vec<Value>,
+    /// Character size of the line break that ended it, pixels (0: none, or unstated).
+    break_size: f64,
 }
 
 fn paragraph_has_content(paragraph: &ParagraphAccum) -> bool {
@@ -2077,6 +2079,7 @@ fn start_paragraph(paragraphs: &mut Vec<ParagraphAccum>, current: &mut Paragraph
         ParagraphAccum {
             pp: pp.to_string(),
             runs: Vec::new(),
+            break_size: 0.0,
         },
     );
     paragraphs.push(finished);
@@ -2592,6 +2595,7 @@ fn rich_text(
     let mut current = ParagraphAccum {
         pp: "0".to_string(),
         runs: Vec::new(),
+        break_size: 0.0,
     };
     let mut cp = "0".to_string();
 
@@ -2635,6 +2639,8 @@ fn rich_text(
                 for (index, part) in normalized.split('\n').enumerate() {
                     if index > 0 {
                         let pp = current.pp.clone();
+                        let style = cached_run_style(&mut style_cache, node, ctx, theme, &cp, has_fill);
+                        current.break_size = style.get("fontSize").and_then(Value::as_f64).unwrap_or(0.0);
                         start_paragraph(&mut paragraphs, &mut current, &pp);
                     }
                     if part.is_empty() {
@@ -2662,6 +2668,9 @@ fn rich_text(
     let mut out = Vec::new();
     for paragraph in paragraphs {
         let style = paragraph_style(node, &ctx.paragraph_styles, &paragraph.pp, fallback_align);
+        // Visio counts the break in the height of the line it ends
+        let largest = paragraph.runs.iter().filter_map(|run| run["style"]["fontSize"].as_f64()).reduce(f64::max);
+        let break_size = if largest.is_some_and(|largest| paragraph.break_size > largest) { paragraph.break_size } else { 0.0 };
         let mut entry = json!({
             "pp": paragraph.pp,
             "runs": paragraph.runs,
@@ -2677,6 +2686,7 @@ fn rich_text(
             map.insert("spaceBefore".to_string(), json!(style.space_before));
             map.insert("spaceAfter".to_string(), json!(style.space_after));
             map.insert("indentFirst".to_string(), json!(style.indent_first));
+            map.insert("breakSize".to_string(), json!(break_size));
         }
         out.push(entry);
     }
@@ -3001,15 +3011,20 @@ fn convert_shape(
     let mut rich = rich_text(node, &style, theme, align.as_deref(), text_on_background);
     // paragraph spacing travels next to `rich`, not inside it (the golden models keep their shape)
     let mut paragraph_spacing: Vec<[f64; 4]> = Vec::new();
+    let mut paragraph_break_size: Vec<f64> = Vec::new();
     if let Some(paragraphs) = rich.as_mut().and_then(|value| value.get_mut("paragraphs")).and_then(Value::as_array_mut) {
         for paragraph in paragraphs.iter_mut() {
             let mut take = |key: &str, default: f64| -> f64 {
                 paragraph.as_object_mut().and_then(|map| map.remove(key)).and_then(|value| value.as_f64()).unwrap_or(default)
             };
             paragraph_spacing.push([take("lineSpacing", 0.0), take("spaceBefore", 0.0), take("spaceAfter", 0.0), take("indentFirst", 0.0)]);
+            paragraph_break_size.push(take("breakSize", 0.0));
         }
         if paragraph_spacing.iter().all(|s| *s == [0.0, 0.0, 0.0, 0.0]) {
             paragraph_spacing.clear();
+        }
+        if paragraph_break_size.iter().all(|size| *size == 0.0) {
+            paragraph_break_size.clear();
         }
     }
 
@@ -3143,6 +3158,7 @@ fn convert_shape(
         text_in_body,
         layer_color: None,
         paragraph_spacing,
+        paragraph_break_size,
         front_parts,
         layer_nonprinting: false,
         data_color: None,

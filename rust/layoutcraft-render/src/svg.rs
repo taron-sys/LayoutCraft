@@ -1374,10 +1374,15 @@ fn laid(text: &SceneText, bounds: bool) -> Vec<LaidLine> {
     let mut previous_size = text.font_size;
     for (index, paragraph) in text.paragraphs.iter().enumerate() {
         let geometry = paragraph_geometry(paragraph, text);
-        for (position, line) in wrap_paragraph(paragraph, text).into_iter().enumerate() {
+        let wrapped = wrap_paragraph(paragraph, text);
+        let last = wrapped.len().saturating_sub(1);
+        for (position, line) in wrapped.into_iter().enumerate() {
             // A line is as high as its own largest characters (measured in Visio, docs/04), also when the text before it is larger.
             // The format of a line break is not kept: an empty line is as high as the line before it.
             let size = line.iter().filter(|run| !run.text.is_empty()).map(|run| run.font_size.unwrap_or(text.font_size)).reduce(f64::max).unwrap_or(previous_size);
+            // the line break that ends the paragraph counts in the height of its last line (measured in Visio with TEXTHEIGHT), but
+            // not in the extent: Visio's picture ends at the ink
+            let size = if position == last && !bounds { size.max(paragraph.break_size) } else { size };
             previous_size = size;
             let size = if bounds && text.v_align != "top" { size.max(text.font_size) } else { size };
             let height = if paragraph.line_spacing > 0.0 {
