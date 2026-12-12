@@ -136,7 +136,7 @@ these are row counts, not a count of every Visio button.
 | Copy as picture | unverified | copyImgBtn | partial | present | Desktop: the whole page; not a selection | P3 |
 | Print | S1 (Ctrl+P is a web shortcut) | print; desktop: File > Print | present | present | Browser prints through the page | P1 |
 | Info / document properties | unverified | docPropsBtn | present | present | | P2 |
-| Options (Customize Ribbon, Advanced) | S16, S11 | - | missing | missing | | P2 |
+| Options (Customize Ribbon, Advanced) | S16, S11 | - | partial | missing | Desktop: File > Options; quick access toolbar and hiding ribbon commands; no Advanced tab | P2 |
 | Close / recent files | unverified | - | partial | missing | Desktop: recent drawings on the File page; no Close | P2 |
 
 ### 3.2 Quick Access Toolbar
@@ -146,7 +146,7 @@ these are row counts, not a count of every Visio button.
 | Undo | S16 | undo | present | present | | P0 |
 | Redo | S16 | redo | present | present | | P0 |
 | Save | S16 | save | partial | present | see 3.1 | P0 |
-| Customise the toolbar (More Commands) | S16 | - | missing | partial | `qat.js` extent unverified | P2 |
+| Customise the toolbar (More Commands) | S16 | - | present | partial | Desktop: File > Options; up to ten commands, add, remove and reorder | P2 |
 
 ### 3.3 Home
 

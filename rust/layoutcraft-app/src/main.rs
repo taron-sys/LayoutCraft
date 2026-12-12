@@ -25,6 +25,7 @@ mod masteredit;
 mod mcpinfo;
 mod myshapes;
 mod print;
+mod options;
 mod ribbon;
 mod settings;
 mod staging;
@@ -4449,6 +4450,36 @@ label"), 0.0, 0.0, 0.0, 0.0, 0).unwrap();
     }
 
     #[test]
+    fn options_customise_the_quick_toolbar_and_the_ribbon() {
+        let (mut driver, _ids) = Driver::new();
+        driver.app.options_open = true;
+        driver.frames(3);
+        assert!(!driver.texts("Quick access toolbar").is_empty() && !driver.texts("Restore the defaults").is_empty());
+        assert_eq!(driver.app.qat_commands, ["save", "undo", "redo"]);
+        let remove = *driver.texts("Remove").first().expect("the first Remove button");
+        driver.click(remove.center(), Modifiers::NONE);
+        driver.frames(3);
+        assert_eq!(driver.app.qat_commands, ["undo", "redo"], "{}", driver.app.status);
+        // the ribbon leaves out a hidden command
+        let shown = |driver: &Driver| {
+            driver.app.ribbon.tabs.iter().flat_map(|tab| &tab.groups).flat_map(|group| &group.items).flat_map(|item| match item {
+                super::ribbon::Item::Command { id } => std::slice::from_ref(id),
+                super::ribbon::Item::Menu { ids, .. } => ids.as_slice(),
+            }).any(|id| id == "paste")
+        };
+        assert!(shown(&driver));
+        driver.app.hidden_commands.insert("paste".to_string());
+        driver.app.rebuild_ribbon();
+        assert!(!shown(&driver), "Paste is hidden");
+        // and the defaults bring everything back
+        let at = *driver.texts("Restore the defaults").first().expect("the Restore button");
+        driver.click(at.center(), Modifiers::NONE);
+        driver.frames(3);
+        assert_eq!(driver.app.qat_commands, ["save", "undo", "redo"]);
+        assert!(driver.app.hidden_commands.is_empty() && shown(&driver));
+    }
+
+    #[test]
     fn print_preview_draws_the_page_and_steps_through_the_pages() {
         let (mut driver, _ids) = Driver::new();
         driver.app.open_print_preview();
@@ -6875,6 +6906,10 @@ struct LayoutCraftApp {
     /// The Print Preview window is open, and what it shows.
     print_preview_open: bool,
     print_preview: Option<print::Preview>,
+    /// The Options window is open; the quick access toolbar's commands and the ribbon commands left out.
+    options_open: bool,
+    hidden_commands: std::collections::BTreeSet<String>,
+    qat_commands: Vec<String>,
     #[cfg(not(windows))]
     print_printers: print::Printers,
     /// The chosen printer; `None` is the default one.
@@ -7081,6 +7116,9 @@ impl LayoutCraftApp {
             print_open: false,
             print_preview_open: false,
             print_preview: None,
+            options_open: false,
+            hidden_commands: Default::default(),
+            qat_commands: options::default_qat(),
             #[cfg(not(windows))]
             print_printers: print::Printers::default(),
             #[cfg(not(windows))]
@@ -7121,6 +7159,7 @@ impl LayoutCraftApp {
             app.load(&cc.egui_ctx, Path::new(&path));
         }
         // portable mode asked for but its folder cannot be written: the settings go elsewhere, and the user has to know
+        app.restore_ribbon_options();
         if let Some(notice) = &settings::place().notice {
             app.status = format!("{notice} {}", app.status);
         }
@@ -9441,8 +9480,8 @@ impl LayoutCraftApp {
                 titlebar::app_icon(ui, ui.spacing().interact_size.y + 4.0);
             }
             let compact = std::mem::replace(&mut self.ribbon_compact, true);
-            for id in ["save", "undo", "redo"] {
-                self.ribbon_button(ui, &ctx, id, action);
+            for id in self.qat_commands.clone() {
+                self.ribbon_button(ui, &ctx, &id, action);
             }
             self.ribbon_compact = compact;
             if own {
@@ -13723,6 +13762,7 @@ impl eframe::App for LayoutCraftApp {
         }
         self.print_window(&ctx);
         self.print_preview_window(&ctx);
+        self.options_window(&ctx);
         self.draw_svg_question(&ctx);
         if self.borders_open {
             let mut open = true;
@@ -14419,6 +14459,7 @@ impl LayoutCraftApp {
             Some(Action::Export) => self.export_open = true,
             Some(Action::Print) => self.open_print(),
             Some(Action::PrintPreview) => self.open_print_preview(),
+            Some(Action::Options) => self.options_open = true,
             Some(Action::Borders) => self.borders_open = true,
             Some(Action::Reports) => {
                 self.report_open = true;
@@ -14653,6 +14694,8 @@ enum Action {
     Print,
     /// File > Print Preview.
     PrintPreview,
+    /// File > Options.
+    Options,
     ShapesPane,
     ZoomIn,
     ZoomOut,

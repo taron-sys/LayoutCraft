@@ -70,7 +70,9 @@ rolling desktop-parity pull request; the first unchecked item is the next one to
 - [x] P2 View: print preview. Built 2026-12-12: File > Print Preview (and Preview... in the Print dialog) shows one
   page at a time as it prints, with Previous/Next page. The picture comes from the engine's print scene
   (`Engine::print_page_rgba`), which is the same view the PDF export draws.
-- [ ] P2 Options: customise the ribbon and the quick toolbar.
+- [x] P2 Options: customise the ribbon and the quick toolbar. Built 2026-12-12: File > Options lists the quick access
+  toolbar's commands (add, remove, move up or down, up to ten) and a checkbox per ribbon command; the choices are kept
+  in `qat.txt` and `ribbon-hidden.txt` in the settings folder. No Advanced or language settings.
 
 The ribbon tests in `rust/layoutcraft-app/src/ribbon.rs` list which commands are not built and which desktop-only
 commands exist; a new button changes those lists, so say so in the pull request.

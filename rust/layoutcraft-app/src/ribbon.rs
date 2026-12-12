@@ -121,6 +121,24 @@ impl Ribbon {
     }
 }
 
+/// Leave out the commands `hidden` (the Options window's choice), with the menus and groups that held nothing else.
+impl Ribbon {
+    pub fn hide(&mut self, hidden: &std::collections::BTreeSet<String>) {
+        for tab in &mut self.tabs {
+            for group in &mut tab.groups {
+                group.items.retain_mut(|item| match item {
+                    Item::Command { id } => !hidden.contains(id),
+                    Item::Menu { ids, .. } => {
+                        ids.retain(|id| !hidden.contains(id));
+                        !ids.is_empty()
+                    }
+                });
+            }
+            tab.groups.retain(|group| !group.items.is_empty());
+        }
+    }
+}
+
 /// Whether the app does something with a web command id: a native command, or a control it draws itself.
 pub fn is_built(id: &str) -> bool {
     native(id).is_some()
