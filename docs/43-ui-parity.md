@@ -188,7 +188,7 @@ these are row counts, not a count of every Visio button.
 | Arrange: Group / Ungroup | S1 | grp ungrp | present | present | Grouped shapes are read-only for edits on desktop ("Grouped: read-only in this slice") | P0 |
 | Arrange: same width / height / size | unverified | sameW sameH sameWH | present | present | To the first shape selected; connectors and group members are left out | P2 |
 | Arrange: reverse connector ends | unverified | reverseEnds | present | present | | P2 |
-| Arrange: lock | unverified | lockShape | missing | present | | P2 |
+| Arrange: lock | unverified | lockShape | present | present | Desktop: Home > Arrange > Lock toggles position, size, rotation and delete protection; no options dialog | P2 |
 | Arrange: shape operations (Union, Combine, Fragment, Intersect, Subtract, Join, Trim) | S18 for Trim (Developer tab, Shape Design, Operations); the others unverified | opUnion opCombine opFragment opIntersect opSubtract opJoin opTrim | present | present | Visio puts them on Developer (S18); LayoutCraft shows them in Home > Arrange. Engine: `shape_operation`; follow Visio's place | P1 |
 | Editing: Select (Area Select, Lasso Select, Select All, Select by Type) | S19 | - | partial | partial | Rectangle drag, Ctrl+A and a Select menu (all, shapes, connectors, containers) exist, as does a lasso (shapes wholly inside the loop) | P1 |
 | Editing: Layers > Assign to Layer, Layer Properties | S22 | layersBtn | partial | present | Desktop: Layers window and inspector (visible, prints, locked, membership, rename, colour); no Active / Snap / Glue | P2 |

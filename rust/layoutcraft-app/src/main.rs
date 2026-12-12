@@ -4343,6 +4343,29 @@ label"), 0.0, 0.0, 0.0, 0.0, 0).unwrap();
     }
 
     #[test]
+    fn the_ribbon_locks_and_unlocks_the_selection_in_one_step_each() {
+        let (mut driver, ids) = Driver::new();
+        driver.app.selected = Some(ids[0].clone());
+        driver.frames(3);
+        let locked = |driver: &Driver| -> bool {
+            let frames: serde_json::Value = serde_json::from_str(&driver.app.engine.group_info_json(0).unwrap()).unwrap();
+            frames.as_array().unwrap().iter().find(|frame| frame["id"].as_str() == Some(ids[0].as_str())).unwrap()["locked"].as_bool() == Some(true)
+        };
+        assert!(!locked(&driver) && !driver.app.selection_locked());
+        let depth = driver.app.engine.undo_depth();
+        let at = *driver.texts("Lock").first().expect("the Lock command in Arrange");
+        driver.click(at.center(), Modifiers::NONE);
+        driver.frames(3);
+        assert!(locked(&driver) && driver.app.selection_locked(), "{}", driver.app.status);
+        assert_eq!(driver.app.engine.undo_depth(), depth + 1, "{}", driver.app.status);
+        let at = *driver.texts("Lock").first().expect("the Lock command in Arrange");
+        driver.click(at.center(), Modifiers::NONE);
+        driver.frames(3);
+        assert!(!locked(&driver) && !driver.app.selection_locked(), "{}", driver.app.status);
+        assert_eq!(driver.app.engine.undo_depth(), depth + 2, "{}", driver.app.status);
+    }
+
+    #[test]
     fn the_shape_styles_gallery_applies_a_quick_style_in_one_step() {
         let (mut driver, ids) = Driver::new();
         driver.app.selected = Some(ids[0].clone());
@@ -6614,6 +6637,8 @@ struct LayoutCraftApp {
     find: Option<Find>,
     /// (selected ids, whether all their text is struck through) for the Strike button.
     struck_cache: Option<(String, [bool; 5])>,
+    /// The shapes of the shown page that are locked (position, size, rotation, delete), as the page was built.
+    locked_shapes: std::collections::BTreeSet<String>,
     page_setup_open: bool,
     check_open: bool,
     shapes_open: bool,
@@ -6820,6 +6845,7 @@ impl LayoutCraftApp {
             change_shape: false,
             find: None,
             struck_cache: None,
+            locked_shapes: Default::default(),
             page_setup_open: false,
             check_open: false,
             shapes_open: true,
@@ -7113,6 +7139,7 @@ impl LayoutCraftApp {
         let _timer = Timer::new("build_page (whole)", 0.0);
         self.sites_cache.clear();
         self.struck_cache = None;
+        self.locked_shapes.clear();
         if let Some(pane) = self.sheet_pane.as_mut() {
             pane.key = None;
         }
@@ -7149,6 +7176,14 @@ impl LayoutCraftApp {
         let keep_view = !reset_view;
         self.font_warnings = scene_font_substitutions(&scene);
         self.scene = Some(scene);
+        self.locked_shapes = self
+            .engine
+            .group_info_json(self.page_index)
+            .ok()
+            .and_then(|text| serde_json::from_str::<serde_json::Value>(&text).ok())
+            .and_then(|frames| frames.as_array().cloned())
+            .map(|frames| frames.iter().filter(|frame| frame["locked"].as_bool() == Some(true)).filter_map(|frame| frame["id"].as_str().map(str::to_string)).collect())
+            .unwrap_or_default();
         if keep_view && self.texture.is_some() {
             // an edit: the old picture stays on screen until the new one is drawn on the raster thread
             self.clear_detail();
@@ -9441,6 +9476,7 @@ impl LayoutCraftApp {
             && match command {
                 ribbon::Native::Undo => self.engine.undo_depth() > 0,
                 ribbon::Native::ReverseEnds => !self.selected_connectors().is_empty(),
+                ribbon::Native::Lock => self.selected.is_some(),
                 ribbon::Native::Redo => self.engine.can_redo(),
                 _ => true,
             }
@@ -9460,6 +9496,13 @@ impl LayoutCraftApp {
             || (native == ribbon::Native::ConnectArrows && self.connect_arrows)
             || (native == ribbon::Native::Inspector && self.inspector_open)
             || (native == ribbon::Native::Painter && self.painter.is_some())
+            || (native == ribbon::Native::Lock && self.selection_locked())
+    }
+
+    /// Whether every selected shape is locked (position, size, rotation and delete).
+    fn selection_locked(&self) -> bool {
+        let ids = self.all_selected();
+        !ids.is_empty() && ids.iter().all(|id| self.locked_shapes.contains(id))
     }
 
     /// What one press of a command does (`on`: it is switched on now).
@@ -9491,6 +9534,7 @@ impl LayoutCraftApp {
                 self.show_guides = !self.show_guides;
                 self.selected_guide = None;
             }
+            ribbon::Native::Lock => *action = Some(Action::LockShape(!on)),
             other => *action = Some(Self::action_for(other)),
         }
     }
@@ -9822,6 +9866,19 @@ impl LayoutCraftApp {
         }
     }
 
+    /// Lock or unlock every selected shape: position, size, rotation and delete, through the file's Protection cells
+    /// (one undo step). Text and format stay editable, as in Visio.
+    fn lock_selection(&mut self, ctx: &egui::Context, locked: bool) {
+        let ids = self.all_selected();
+        if ids.is_empty() {
+            self.status = "Select a shape first.".to_string();
+            return;
+        }
+        let change = serde_json::json!({ "lock": locked }).to_string();
+        let result = self.engine.edit(self.page_index, 10, &format!("{}\n{change}", ids.join("\n")), 0.0, 0.0, 0.0, 0.0, 0);
+        self.finish_edit(ctx, result, if locked { "Locked the selection" } else { "Unlocked the selection" }, self.selected.clone());
+    }
+
     /// Give the selection quick style `index` (one undo step) and say which one it was.
     fn apply_quick_style(&mut self, ctx: &egui::Context, index: usize) {
         let ids = self.all_selected();
@@ -9929,8 +9986,8 @@ impl LayoutCraftApp {
             N::Hand => Action::Fit,
             // the tool is taken where the button is drawn
             N::ConnectionPoint => Action::Fit,
-            // the snap switches and the grid step are state, handled where the button is drawn
-            N::SnapGrid | N::SnapShapes | N::SnapGuides | N::GridStep | N::ShowGrid | N::ShowRulers | N::ShowGuides | N::ConnectArrows | N::Inspector => Action::Fit,
+            // the snap switches, the grid step and Lock are state, handled where the button is drawn
+            N::SnapGrid | N::SnapShapes | N::SnapGuides | N::GridStep | N::ShowGrid | N::ShowRulers | N::ShowGuides | N::ConnectArrows | N::Inspector | N::Lock => Action::Fit,
             N::ReverseEnds => Action::ReverseEnds,
         }
     }
@@ -13921,6 +13978,7 @@ impl LayoutCraftApp {
             }
             Some(Action::StyleSelected(ref json)) => self.style_selected(&ctx, json),
             Some(Action::QuickStyle(index)) => self.apply_quick_style(&ctx, index),
+            Some(Action::LockShape(locked)) => self.lock_selection(&ctx, locked),
             Some(Action::StyleShapes(ref ids, ref json)) => self.style_shapes(&ctx, ids, json),
             Some(Action::DefaultLineEnds(ref json)) => self.set_default_line_ends(json),
             Some(Action::ResetDefaultLineEnds) => self.reset_default_line_ends(),
@@ -14127,6 +14185,8 @@ enum Action {
     StyleSelected(String),
     /// One of the engine's quick styles (`Engine::apply_quick_style`).
     QuickStyle(usize),
+    /// Lock or unlock the selection's position, size, rotation and delete.
+    LockShape(bool),
     /// Style these shapes (op 10 JSON).
     StyleShapes(Vec<String>, String),
     /// The line ends new connectors get, as a `ConnectorEnds` JSON change (no undo step).

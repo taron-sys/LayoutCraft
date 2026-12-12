@@ -45,8 +45,9 @@ rolling desktop-parity pull request; the first unchecked item is the next one to
   style's fill, line, text and shadow; a click gives the selection that look in one undo step. The seven styles are
   LayoutCraft's own (`layoutcraft-engine`'s `QUICK_STYLES`, `Engine::apply_quick_style`). The Styles window still applies
   the drawing's named styles; a gallery of Visio's own quick styles was not measured and is not claimed.
-- [ ] P2 Lock a shape from the ribbon. UI only: `Engine::edit` op 10 already takes `"lock"`, locked shapes are refused
-  for edits, and the model reports them; no control sends the value and `lockShape` is filtered out of the ribbon.
+- [x] P2 Lock a shape from the ribbon. Built 2026-12-12: Home > Arrange > Lock is a switch that locks or unlocks the
+  selection's position, size, rotation and delete through the file's Protection cells, one undo step; text and format
+  stay editable. The switch shows the selection's state.
 - [ ] P2 Backgrounds: an entry on the Design tab and a paper colour. The background-page mechanism is done (the page
   tab's menu, Page Setup, engine ops 12 to 14); the Design tab's Backgrounds group still holds only the border commands.
 - [ ] P2 Layout: connector style; re-layout page (a large engine feature, agree on it first).
