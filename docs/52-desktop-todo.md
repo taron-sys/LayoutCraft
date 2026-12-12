@@ -32,6 +32,11 @@ rolling desktop-parity pull request; the first unchecked item is the next one to
   grows as needed, and a Styles... button that applies one of the drawing's styles to it. There is still no tab and only
   LayoutCraft's one plain container look (below).
 
+## Waiting on a decision
+
+- Layout: connector style and re-layout page. Both notes call it a large engine feature; agree what it should do before
+  building it.
+
 ## Waiting on a Visio measurement
 
 - Align, distribute and rotate containers: how Visio moves a container's members under Align, Distribute and Rotate has
@@ -52,7 +57,6 @@ rolling desktop-parity pull request; the first unchecked item is the next one to
   **Background page** window (which background page lies beneath, and making the shown page a background page; the page
   tab and Page Setup keep their entries) and a **Paper colour** window that changes only the view, as the web shell's
   paper colour did. The drawing, its export and its print keep their own paper.
-- [ ] P2 Layout: connector style; re-layout page (a large engine feature, agree on it first).
 - [ ] P2 Tools: text block (move the text inside a shape; engine work; `Engine::edit` has no text-block operation).
 - [ ] P2 Tools: edit points and fit curve. UI only: engine ops 27 to 29 (move, insert and delete a vertex), 34 (arc bow)
   and 35 (fit curve) exist; `editPointsBtn` and `fitCurveBtn` are labels that map to nothing.
