@@ -67,7 +67,9 @@ rolling desktop-parity pull request; the first unchecked item is the next one to
 - [x] P2 View: page breaks. Built 2026-12-12: View > Show > Page Breaks draws dashed lines where the printer cuts the
   page into sheets. The engine's `page_breaks_json` carries the rule measured for the web shell (Visio, step 225):
   printable area over the print scale, from the page's bottom-left corner, and no cuts when the drawing fits one sheet.
-- [ ] P2 View: print preview. Printing itself is built (File > Print, `print.rs`); there is no preview of the pages.
+- [x] P2 View: print preview. Built 2026-12-12: File > Print Preview (and Preview... in the Print dialog) shows one
+  page at a time as it prints, with Previous/Next page. The picture comes from the engine's print scene
+  (`Engine::print_page_rgba`), which is the same view the PDF export draws.
 - [ ] P2 Options: customise the ribbon and the quick toolbar.
 
 The ribbon tests in `rust/layoutcraft-app/src/ribbon.rs` list which commands are not built and which desktop-only

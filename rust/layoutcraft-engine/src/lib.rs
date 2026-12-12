@@ -2411,6 +2411,16 @@ impl Engine {
 }
 
 impl Engine {
+    /// One page as it prints, for Print Preview: RGBA rows on white paper at `scale` times 96 dpi.
+    pub fn print_page_rgba(&self, page: usize, scale: f64) -> Result<(u32, u32, Vec<u8>), String> {
+        let (width, height, rgb) = self.render_page_rgb(page, scale)?;
+        let mut rgba = Vec::with_capacity(rgb.len() / 3 * 4);
+        for pixel in rgb.chunks_exact(3) {
+            rgba.extend_from_slice(&[pixel[0], pixel[1], pixel[2], 255]);
+        }
+        Ok((width, height, rgba))
+    }
+
     /// The page rendered to 8 bit RGB rows on white paper at `scale` times 96 dpi (print view), for the picture pages of the PDF export.
     pub(crate) fn render_page_rgb(&self, page: usize, scale: f64) -> Result<(u32, u32, Vec<u8>), String> {
         let document = self.document.as_ref().ok_or("no document")?;

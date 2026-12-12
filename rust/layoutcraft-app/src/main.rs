@@ -4449,6 +4449,26 @@ label"), 0.0, 0.0, 0.0, 0.0, 0).unwrap();
     }
 
     #[test]
+    fn print_preview_draws_the_page_and_steps_through_the_pages() {
+        let (mut driver, _ids) = Driver::new();
+        driver.app.open_print_preview();
+        driver.frames(3);
+        assert!(driver.app.print_preview_open, "{}", driver.app.status);
+        assert!(driver.app.print_preview.as_ref().and_then(|preview| preview.texture.as_ref()).is_some(), "the page is drawn");
+        assert!(!driver.texts("Page 1 of 1").is_empty(), "the page count");
+        // a second page can be stepped to
+        driver.app.engine.page_op(1, 0, 0, "Page-2").unwrap();
+        driver.app.build_page(&driver.ctx.clone(), false);
+        driver.frames(3);
+        assert!(!driver.texts("Page 1 of 2").is_empty(), "{}", driver.app.status);
+        let at = *driver.texts("Next page").first().expect("the Next page button");
+        driver.click(at.center(), Modifiers::NONE);
+        driver.frames(4);
+        assert_eq!(driver.app.print_preview.as_ref().map(|preview| preview.page), Some(1));
+        assert!(!driver.texts("Page 2 of 2").is_empty(), "{}", driver.app.status);
+    }
+
+    #[test]
     fn page_breaks_show_where_a_wide_page_is_cut() {
         let (mut driver, _ids) = Driver::new();
         driver.app.engine.page_op(6, 0, 0, "22,8.5").unwrap();
@@ -6852,6 +6872,9 @@ struct LayoutCraftApp {
     export_open: bool,
     /// File > Print: the dialog, and what it was set to (print.rs).
     print_open: bool,
+    /// The Print Preview window is open, and what it shows.
+    print_preview_open: bool,
+    print_preview: Option<print::Preview>,
     #[cfg(not(windows))]
     print_printers: print::Printers,
     /// The chosen printer; `None` is the default one.
@@ -7056,6 +7079,8 @@ impl LayoutCraftApp {
             armed_master: None,
             export_open: false,
             print_open: false,
+            print_preview_open: false,
+            print_preview: None,
             #[cfg(not(windows))]
             print_printers: print::Printers::default(),
             #[cfg(not(windows))]
@@ -13697,6 +13722,7 @@ impl eframe::App for LayoutCraftApp {
             self.export_open = open;
         }
         self.print_window(&ctx);
+        self.print_preview_window(&ctx);
         self.draw_svg_question(&ctx);
         if self.borders_open {
             let mut open = true;
@@ -14392,6 +14418,7 @@ impl LayoutCraftApp {
             }
             Some(Action::Export) => self.export_open = true,
             Some(Action::Print) => self.open_print(),
+            Some(Action::PrintPreview) => self.open_print_preview(),
             Some(Action::Borders) => self.borders_open = true,
             Some(Action::Reports) => {
                 self.report_open = true;
@@ -14624,6 +14651,8 @@ enum Action {
     Export,
     /// File > Print (Ctrl+P).
     Print,
+    /// File > Print Preview.
+    PrintPreview,
     ShapesPane,
     ZoomIn,
     ZoomOut,

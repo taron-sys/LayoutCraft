@@ -8,6 +8,19 @@ use std::path::PathBuf;
 
 use eframe::egui;
 
+/// The Print Preview: the page shown, its picture and the key (page, scale) it was drawn at.
+pub(super) struct Preview {
+    pub page: usize,
+    pub texture: Option<egui::TextureHandle>,
+    key: Option<(usize, u64)>,
+}
+
+impl Default for Preview {
+    fn default() -> Self {
+        Self { page: 0, texture: None, key: None }
+    }
+}
+
 /// A PDF beside the other temporary files, under a name no other run uses.
 fn temp_pdf() -> PathBuf {
     use std::sync::atomic::{AtomicU32, Ordering};
@@ -132,12 +145,88 @@ impl super::LayoutCraftApp {
         self.print_open = true;
     }
 
+    /// File > Print Preview: show the pages as they print.
+    pub(super) fn open_print_preview(&mut self) {
+        if self.engine.export().is_none() {
+            self.status = "Open a drawing to preview its print.".to_string();
+            return;
+        }
+        self.print_preview = Some(Preview { page: self.page_index, ..Default::default() });
+        self.print_preview_open = true;
+    }
+
+    /// The Print Preview window: one page as it prints, with the pages before and after.
+    pub(super) fn print_preview_window(&mut self, ctx: &egui::Context) {
+        if !self.print_preview_open {
+            return;
+        }
+        let count = self.page_names().len().max(1);
+        let mut open = true;
+        let chosen = self.print_preview.as_ref().map_or(self.page_index, |preview| preview.page);
+        let mut next = None;
+        egui::Window::new("Print Preview").open(&mut open).collapsible(false).resizable(true).default_width(680.0).show(ctx, |ui| {
+            let width = self
+                .engine
+                .page_size_json(chosen)
+                .ok()
+                .and_then(|text| serde_json::from_str::<serde_json::Value>(&text).ok())
+                .and_then(|size| size["w"].as_f64())
+                .unwrap_or(8.5);
+            let scale = (640.0 / (width * 96.0)).clamp(0.05, 4.0);
+            self.update_print_preview(ctx, chosen, scale);
+            egui::ScrollArea::both().max_height(560.0).show(ui, |ui| {
+                if let Some(texture) = self.print_preview.as_ref().and_then(|preview| preview.texture.as_ref()) {
+                    let size = texture.resolution_vec2();
+                    ui.add(egui::Image::new(egui::load::SizedTexture::new(texture.id(), size)).fit_to_exact_size(size));
+                } else {
+                    ui.label("Drawing the page...");
+                }
+            });
+            ui.horizontal(|ui| {
+                if ui.add_enabled(chosen > 0, egui::Button::new("Previous page")).clicked() {
+                    next = Some(chosen - 1);
+                }
+                ui.label(format!("Page {} of {count}", chosen + 1));
+                if ui.add_enabled(chosen + 1 < count, egui::Button::new("Next page")).clicked() {
+                    next = Some(chosen + 1);
+                }
+            });
+            ui.label(egui::RichText::new("The print view; the PDF that File > Export makes is what goes to the printer.").small().weak());
+        });
+        if let Some(page) = next {
+            if let Some(preview) = self.print_preview.as_mut() {
+                preview.page = page;
+            }
+        }
+        self.print_preview_open = open && !ctx.input(|input| input.key_pressed(egui::Key::Escape));
+    }
+
+    /// Draw the page for the preview when it or the scale changed.
+    fn update_print_preview(&mut self, ctx: &egui::Context, page: usize, scale: f64) {
+        let key = (page, scale.to_bits());
+        if self.print_preview.as_ref().and_then(|preview| preview.key) == Some(key) {
+            return;
+        }
+        match self.engine.print_page_rgba(page, scale) {
+            Ok((width, height, rgba)) => {
+                let image = egui::ColorImage::from_rgba_unmultiplied([width as usize, height as usize], &rgba);
+                let texture = ctx.load_texture(format!("print-preview-{page}"), image, egui::TextureOptions::LINEAR);
+                if let Some(preview) = self.print_preview.as_mut() {
+                    preview.page = page;
+                    preview.texture = Some(texture);
+                    preview.key = Some(key);
+                }
+            }
+            Err(error) => self.status = format!("Could not draw the print preview: {error}"),
+        }
+    }
+
     /// The Print dialog, while it is open.
     pub(super) fn print_window(&mut self, ctx: &egui::Context) {
         if !self.print_open {
             return;
         }
-        let (mut open, mut go, mut cancel) = (true, false, false);
+        let (mut open, mut go, mut cancel, mut preview) = (true, false, false, false);
         egui::Window::new("Print").open(&mut open).collapsible(false).resizable(false).show(ctx, |ui| {
             #[cfg(not(windows))]
             {
@@ -172,13 +261,18 @@ impl super::LayoutCraftApp {
             ui.label("LayoutCraft cannot send a drawing to a printer on Windows yet. It can open every page as a PDF in your PDF viewer, to print it from there.");
             ui.horizontal(|ui| {
                 go = ui.button(if cfg!(windows) { "Open as PDF" } else { "Print" }).clicked();
+                preview = ui.button("Preview...").clicked();
                 cancel = ui.button("Cancel").clicked();
             });
         });
         if go {
             self.print_now();
         }
-        self.print_open = open && !go && !cancel;
+        if preview {
+            self.print_open = false;
+            self.open_print_preview();
+        }
+        self.print_open = open && !go && !cancel && !preview;
     }
 
     fn print_now(&mut self) {
