@@ -1453,11 +1453,13 @@ impl Theme {
         }
         // A document without a theme part has nothing for THEMEVAL() to read; Visio shows the
         // cached colour index (0 = black) instead of an invented accent colour.
-        if !self.present {
-            let themed = cell
-                .formula
-                .as_deref()
-                .is_some_and(|formula| formula.to_ascii_uppercase().contains("THEME"));
+        // So has a page that names no theme: a formula with a fallback of its own keeps the index Visio evaluated, not the
+        // drawing's theme colour (measured: imported-SVG boxes are `THEMEVAL("FillColor",15)` grey, not accent blue).
+        if !self.present || self.page_without_theme {
+            let themed = cell.formula.as_deref().is_some_and(|formula| {
+                let formula = formula.to_ascii_uppercase();
+                formula.contains("THEME") && (!self.present || (formula.starts_with("THEMEVAL(\"") && formula.contains(',')))
+            });
             if let (true, Some(value)) = (themed, value) {
                 if !value.is_empty() && value.chars().all(|c| c.is_ascii_digit()) {
                     if let Some(color) = self.colors.get(value).cloned().or_else(|| {
@@ -2222,6 +2224,18 @@ mod quick_fill_tests {
 
     /// The Parallel theme of the Azure sequence diagrams lists a literal white as its first fill style. A shape with a quick fill colour and matrix 1
     /// (the activation bars) is painted in that colour by Visio, not white.
+    #[test]
+    fn a_page_without_a_theme_keeps_the_colour_index_visio_evaluated() {
+        let mut theme = office_theme();
+        theme.present = true;
+        let cell = Cell { value: Some("15".to_string()), formula: Some("THEMEVAL(\"FillColor\",15)".to_string()), unit: None };
+        let themed = theme.color_of(&cell);
+        theme.page_without_theme = true;
+        let cached = theme.color_of(&Cell { formula: None, ..cell.clone() });
+        assert_eq!(theme.color_of(&cell), cached);
+        assert_ne!(themed, cached, "a themed page still reads the theme");
+    }
+
     #[test]
     fn a_literal_white_first_fill_style_does_not_hide_the_quick_fill_colour() {
         let mut theme = office_theme();

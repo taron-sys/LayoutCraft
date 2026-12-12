@@ -186,13 +186,15 @@ pub fn measure(value: &str, family: &str, size: f64, bold: bool, italic: bool) -
         if slot.is_none() {
             *slot = Some(Measurer::new());
         }
-        // Per family in the list: the baked table first, then the system fonts.
+        // Per family in the list, and then what is drawn in its place: the baked table first, then the system fonts.
         for name in parse_family_names(family) {
-            if let Some(width) = TABLE.with(|table| table.width(value, &name, size, bold, italic)) {
-                return width;
-            }
-            if let Some(width) = slot.as_ref().and_then(|m| m.width(value, &name, size, bold, italic)) {
-                return width;
+            for name in std::iter::once(name.as_str()).chain(crate::fonts::aliases(&name).iter().copied()) {
+                if let Some(width) = TABLE.with(|table| table.width(value, name, size, bold, italic)) {
+                    return width;
+                }
+                if let Some(width) = slot.as_ref().and_then(|m| m.width(value, name, size, bold, italic)) {
+                    return width;
+                }
             }
         }
         fallback_width(value, size, bold)
@@ -293,5 +295,14 @@ mod tests {
         assert!((fallback_factor('漢') - 1.0).abs() < 1e-12);
         assert!((fallback_factor('か') - 1.0).abs() < 1e-12);
         assert!(fallback_factor('a') < 1.0);
+    }
+}
+
+#[cfg(test)]
+mod stand_in_tests {
+    #[test]
+    fn segoe_without_ui_takes_the_room_of_calibri() {
+        let width = |family| super::measure("SHAREPOINT SERVICE APPLICATIONS", family, 80.0, true, false);
+        assert_eq!(width("Segoe"), width("Calibri"));
     }
 }

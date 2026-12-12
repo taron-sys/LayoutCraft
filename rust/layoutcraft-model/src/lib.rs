@@ -382,6 +382,10 @@ pub struct Shape {
     /// stays as it was; the renderer reads the in-memory model.
     #[serde(default, skip_serializing)]
     pub paragraph_spacing: Vec<[f64; 4]>,
+    /// Per paragraph of `rich`: the size in pixels of the line break that ends it when that is larger than every character in it
+    /// (else 0); empty when no break is. NOT serialized, like `paragraph_spacing`.
+    #[serde(default, skip_serializing)]
+    pub paragraph_break_size: Vec<f64>,
     /// The text block's width is `TEXTWIDTH(TheText)` (own or inherited from the master: a saved instance carries only `Inh`), so the text is one
     /// line wide by definition and the renderer never wraps it. NOT serialized: `text_fit` is compared with the golden models and keeps its meaning.
     #[serde(default, skip_serializing)]

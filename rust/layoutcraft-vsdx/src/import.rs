@@ -1504,6 +1504,10 @@ fn themed_text_of(node: &ResolvedShape, theme: &Theme, has_fill: bool) -> Option
             .and_then(|index| theme.themed_text_of_part(index as u32, has_fill))
             .or_else(|| Some("#000000".to_string()));
     }
+    // A page that names no theme has no accent colour for an unfilled label: Visio draws it black.
+    if theme.page_without_theme && !has_fill {
+        return Some("#000000".to_string());
+    }
     theme.themed_text(has_fill)
 }
 
@@ -2057,6 +2061,8 @@ impl ParagraphStyle {
 struct ParagraphAccum {
     pp: String,
     runs: Vec<Value>,
+    /// Character size of the line break that ended it, pixels (0: none, or unstated).
+    break_size: f64,
 }
 
 fn paragraph_has_content(paragraph: &ParagraphAccum) -> bool {
@@ -2077,6 +2083,7 @@ fn start_paragraph(paragraphs: &mut Vec<ParagraphAccum>, current: &mut Paragraph
         ParagraphAccum {
             pp: pp.to_string(),
             runs: Vec::new(),
+            break_size: 0.0,
         },
     );
     paragraphs.push(finished);
@@ -2486,19 +2493,60 @@ fn character_color_expression(
 /// The result the instance itself stores for field `ix` (its own Field section). The
 /// master's text only caches the master's placeholder ("New Camera"), so an instance
 /// value always wins.
-fn instance_field_value(node: &ResolvedShape, ix: &str) -> Option<String> {
+/// The result an instance keeps for a field of its master's text. A length is kept in inches, so it is written the way the
+/// master's saved text shows its own.
+fn instance_field_value(node: &ResolvedShape, ix: &str, cached: &str) -> Option<String> {
     let section = node.own_sections.iter().find(|section| section.name == "Field")?;
     let row = section
         .rows
         .iter()
         .find(|row| row.index.as_deref().unwrap_or("0") == ix)?;
-    row.cells.get("Value")?.value.clone()
+    let cell = row.cells.get("Value")?;
+    let value = cell.value.clone()?;
+    let length = matches!(cell.unit.as_deref(), Some("DL" | "MM" | "CM" | "M" | "KM" | "IN" | "FT"));
+    let shown = value.parse::<f64>().ok().filter(|_| length).and_then(|inches| length_like(inches, cached));
+    Some(shown.unwrap_or(value))
+}
+
+/// `inches` written like `cached`: the same unit (feet and inches, or one unit), decimals and decimal separator. `None` when
+/// `cached` is not a length.
+fn length_like(inches: f64, cached: &str) -> Option<String> {
+    // the decimals and separator of a number; `None` when it is not one
+    let shape = |number: &str| -> Option<(usize, char)> {
+        number.replace(',', ".").parse::<f64>().ok()?;
+        let separator = if number.contains(',') { ',' } else { '.' };
+        Some((number.split_once(separator).map_or(0, |(_, decimals)| decimals.len()), separator))
+    };
+    let write = |value: f64, (decimals, separator): (usize, char)| format!("{value:.decimals$}").replace('.', &separator.to_string());
+    let cached = cached.trim();
+    if let Some((feet, rest)) = cached.split_once(" ft ") {
+        feet.parse::<i64>().ok()?;
+        let form = shape(rest.strip_suffix(" in")?)?;
+        // rounded as a whole, so 11.999 in carries into the feet
+        let scale = 10f64.powi(form.0.min(6) as i32);
+        let total = (inches.abs() * scale).round() / scale;
+        let whole = (total / 12.0).floor();
+        let sign = if inches < 0.0 && total > 0.0 { "-" } else { "" };
+        return Some(format!("{sign}{whole:.0} ft {} in", write(total - whole * 12.0, form)));
+    }
+    let end = cached.rfind(|c: char| c.is_ascii_digit())? + 1;
+    let (number, suffix) = cached.split_at(end);
+    let per_inch = match suffix.trim_start().trim_end_matches('.') {
+        "mm" => 25.4,
+        "cm" => 2.54,
+        "m" => 0.0254,
+        "km" => 0.000_025_4,
+        "in" => 1.0,
+        "ft" => 1.0 / 12.0,
+        _ => return None,
+    };
+    Some(format!("{}{suffix}", write(inches * per_inch, shape(number)?)))
 }
 
 /// The shape's text with instance field results substituted, when it has any.
 pub(crate) fn effective_text(node: &ResolvedShape) -> Option<String> {
     let overridden = node.text_tokens.iter().any(|token| {
-        matches!(token, TextToken::Field { ix, .. } if instance_field_value(node, ix).is_some())
+        matches!(token, TextToken::Field { ix, text } if instance_field_value(node, ix, text).is_some())
     });
     if !overridden {
         return None;
@@ -2507,7 +2555,7 @@ pub(crate) fn effective_text(node: &ResolvedShape) -> Option<String> {
     for token in &node.text_tokens {
         match token {
             TextToken::Text(raw) => out.push_str(raw),
-            TextToken::Field { ix, text } => match instance_field_value(node, ix) {
+            TextToken::Field { ix, text } => match instance_field_value(node, ix, text) {
                 Some(own) => out.push_str(&own),
                 None => out.push_str(text),
             },
@@ -2592,6 +2640,7 @@ fn rich_text(
     let mut current = ParagraphAccum {
         pp: "0".to_string(),
         runs: Vec::new(),
+        break_size: 0.0,
     };
     let mut cp = "0".to_string();
 
@@ -2617,7 +2666,7 @@ fn rich_text(
                     .and_then(Value::as_str)
                     .unwrap_or("")
                     .to_string();
-                let text = match instance_field_value(node, ix) {
+                let text = match instance_field_value(node, ix, &text) {
                     Some(own) => own,
                     None if text.is_empty() => value,
                     None => text.clone(),
@@ -2635,6 +2684,8 @@ fn rich_text(
                 for (index, part) in normalized.split('\n').enumerate() {
                     if index > 0 {
                         let pp = current.pp.clone();
+                        let style = cached_run_style(&mut style_cache, node, ctx, theme, &cp, has_fill);
+                        current.break_size = style.get("fontSize").and_then(Value::as_f64).unwrap_or(0.0);
                         start_paragraph(&mut paragraphs, &mut current, &pp);
                     }
                     if part.is_empty() {
@@ -2662,6 +2713,9 @@ fn rich_text(
     let mut out = Vec::new();
     for paragraph in paragraphs {
         let style = paragraph_style(node, &ctx.paragraph_styles, &paragraph.pp, fallback_align);
+        // Visio counts the break in the height of the line it ends
+        let largest = paragraph.runs.iter().filter_map(|run| run["style"]["fontSize"].as_f64()).reduce(f64::max);
+        let break_size = if largest.is_some_and(|largest| paragraph.break_size > largest) { paragraph.break_size } else { 0.0 };
         let mut entry = json!({
             "pp": paragraph.pp,
             "runs": paragraph.runs,
@@ -2677,6 +2731,7 @@ fn rich_text(
             map.insert("spaceBefore".to_string(), json!(style.space_before));
             map.insert("spaceAfter".to_string(), json!(style.space_after));
             map.insert("indentFirst".to_string(), json!(style.indent_first));
+            map.insert("breakSize".to_string(), json!(break_size));
         }
         out.push(entry);
     }
@@ -3001,15 +3056,20 @@ fn convert_shape(
     let mut rich = rich_text(node, &style, theme, align.as_deref(), text_on_background);
     // paragraph spacing travels next to `rich`, not inside it (the golden models keep their shape)
     let mut paragraph_spacing: Vec<[f64; 4]> = Vec::new();
+    let mut paragraph_break_size: Vec<f64> = Vec::new();
     if let Some(paragraphs) = rich.as_mut().and_then(|value| value.get_mut("paragraphs")).and_then(Value::as_array_mut) {
         for paragraph in paragraphs.iter_mut() {
             let mut take = |key: &str, default: f64| -> f64 {
                 paragraph.as_object_mut().and_then(|map| map.remove(key)).and_then(|value| value.as_f64()).unwrap_or(default)
             };
             paragraph_spacing.push([take("lineSpacing", 0.0), take("spaceBefore", 0.0), take("spaceAfter", 0.0), take("indentFirst", 0.0)]);
+            paragraph_break_size.push(take("breakSize", 0.0));
         }
         if paragraph_spacing.iter().all(|s| *s == [0.0, 0.0, 0.0, 0.0]) {
             paragraph_spacing.clear();
+        }
+        if paragraph_break_size.iter().all(|size| *size == 0.0) {
+            paragraph_break_size.clear();
         }
     }
 
@@ -3143,6 +3203,7 @@ fn convert_shape(
         text_in_body,
         layer_color: None,
         paragraph_spacing,
+        paragraph_break_size,
         front_parts,
         layer_nonprinting: false,
         data_color: None,
@@ -5052,5 +5113,20 @@ mod legacy_band_gradient_tests {
             assert!(legacy_pattern_gradient(band, "#ff0000", "#ffffff").get("smooth").is_none(), "pattern {band} is not eased");
         }
         assert_eq!(legacy_pattern_gradient(28, "#ff0000", "#ffffff").get("smooth"), Some(&serde_json::Value::Bool(true)));
+    }
+}
+
+#[cfg(test)]
+mod instance_length_tests {
+    use super::length_like;
+
+    #[test]
+    fn an_instance_length_is_written_like_the_masters_saved_text() {
+        let both = length_like(733.766, "9 ft 10,11 in").unwrap();
+        assert!(both.starts_with("61 ft ") && both.ends_with(" in") && both.contains(','), "{both}");
+        // inches that round up to a foot carry over
+        assert!(length_like(23.9999, "1 ft 2.50 in").unwrap().starts_with("2 ft 0.00"));
+        assert!(length_like(100.0, "3,00 m").unwrap().starts_with("2,5"));
+        assert_eq!(length_like(100.0, "Room 3"), None);
     }
 }

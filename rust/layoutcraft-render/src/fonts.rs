@@ -111,6 +111,8 @@ pub(crate) fn weighted_face<'a>(database: &Database, name: &'a str) -> Option<(&
 pub(crate) fn aliases(name: &str) -> &'static [&'static str] {
     match name.to_ascii_lowercase().as_str() {
         "calibri" => &["Carlito"],
+        // Not a font of Windows: Visio's export draws it in Calibri.
+        "segoe" => &["Calibri", "Carlito"],
         "cambria" => &["Caladea"],
         "arial" | "helvetica" | "segoe ui" | "tahoma" | "verdana" => &["Liberation Sans"],
         "times new roman" | "times" => &["Liberation Serif"],
