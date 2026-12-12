@@ -172,7 +172,7 @@ these are row counts, not a count of every Visio button.
 | Tools: Crop (Ctrl+Shift+2) | S1 | - | missing | missing | Picture crop | P3 |
 | Tools: Pan (hand) | none in S11 | handTool | present | present | LayoutCraft addition; Visio's pan is wheel, Ctrl+Shift drag, Pan & Zoom (S11) | P3 |
 | Tools: Edit points / Fit curve | unverified | editPointsBtn, fitCurveBtn | missing | present | | P2 |
-| Shape Styles: quick style gallery | S9 | p:fillColor (menu) | missing | partial | | P1 |
+| Shape Styles: quick style gallery | S9 | p:fillColor (menu); desktop: a quick styles gallery leads the Shape Styles menu | present | partial | The desktop's seven styles are LayoutCraft's own look, not Visio's gallery | P1 |
 | Shape Styles: Fill (colour, no fill, more colours) | S9 | p:fillColor | present | present | Desktop: swatches, none and More colours (a typed code or a picker) on the ribbon, and the inspector's Style panel | P0 |
 | Shape Styles: Line (colour, weight, dashes, arrows) | S9 | p:lineColor | present | present | Desktop: colour swatches and the Line ends menu (arrowheads and sizes) on the ribbon; weight and dash pattern in the inspector | P0 |
 | Connector line ends chosen before drawing (new connectors take them) | unverified | - | missing | missing | Today ends can only be changed on connectors already drawn; a new one gets the default | P1 |

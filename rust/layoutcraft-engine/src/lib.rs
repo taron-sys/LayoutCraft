@@ -72,6 +72,27 @@ impl Default for ConnectorEnds {
     }
 }
 
+/// A quick style: a name and the look it gives a shape, in the words of `Engine::edit` op 10. The colours and names are
+/// LayoutCraft's own (docs/52, "Shape Styles: quick style gallery").
+pub struct QuickStyle {
+    pub name: &'static str,
+    pub fill: &'static str,
+    pub line: &'static str,
+    pub text: &'static str,
+    pub shadow: bool,
+}
+
+/// The quick styles the Shape Styles gallery offers, in the order it shows them.
+pub const QUICK_STYLES: [QuickStyle; 7] = [
+    QuickStyle { name: "Plain", fill: "#ffffff", line: "#4a5a70", text: "#1f2933", shadow: false },
+    QuickStyle { name: "Soft fill", fill: "#e8eef7", line: "#7b8aa3", text: "#1f2933", shadow: false },
+    QuickStyle { name: "Blue accent", fill: "#dbeafe", line: "#1d4ed8", text: "#1e3a8a", shadow: false },
+    QuickStyle { name: "Green accent", fill: "#dcfce7", line: "#15803d", text: "#14532d", shadow: false },
+    QuickStyle { name: "Orange accent", fill: "#ffedd5", line: "#c2410c", text: "#7c2d12", shadow: false },
+    QuickStyle { name: "Shadow", fill: "#ffffff", line: "#111827", text: "#111827", shadow: true },
+    QuickStyle { name: "Dark", fill: "#1f2933", line: "#0b1220", text: "#ffffff", shadow: false },
+];
+
 /// What an SVG file can become (`Engine::svg_choice`).
 pub struct SvgChoice {
     /// The picture, drawn as PNG, for a preview.
@@ -1454,6 +1475,26 @@ impl Engine {
     /// Number of shapes on the clipboard.
     pub fn clipboard_count(&self) -> usize {
         self.clipboard.len()
+    }
+
+    /// The quick styles the Shape Styles gallery offers, as `[{name, fill, line, text, shadow}]`, for a host to draw.
+    pub fn quick_styles_json(&self) -> String {
+        let list: Vec<serde_json::Value> = QUICK_STYLES
+            .iter()
+            .map(|style| serde_json::json!({ "name": style.name, "fill": style.fill, "line": style.line, "text": style.text, "shadow": style.shadow }))
+            .collect();
+        serde_json::Value::Array(list).to_string()
+    }
+
+    /// Give the shapes `ids` of `page` quick style `index` (ONE undo step). The style is one `Engine::edit` op 10.
+    pub fn apply_quick_style(&mut self, page: usize, ids: &[String], index: usize) -> Result<(), String> {
+        let style = QUICK_STYLES.get(index).ok_or_else(|| format!("there is no quick style {index}"))?;
+        if ids.is_empty() {
+            return Err("select a shape first".to_string());
+        }
+        let change = serde_json::json!({ "fill": style.fill, "line": style.line, "textColor": style.text, "shadow": style.shadow });
+        let id = format!("{}\n{change}", ids.join("\n"));
+        self.edit(page, 10, &id, 0.0, 0.0, 0.0, 0.0, 0)
     }
 
     /// The line ends a connector made now gets. The choice is the session's, stays until it is changed, and is not an

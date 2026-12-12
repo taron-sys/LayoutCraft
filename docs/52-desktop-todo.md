@@ -31,17 +31,20 @@ rolling desktop-parity pull request; the first unchecked item is the next one to
   window from the container's right-click menu: the margin it leaves (used by Fit to contents and by growth), whether it
   grows as needed, and a Styles... button that applies one of the drawing's styles to it. There is still no tab and only
   LayoutCraft's one plain container look (below).
-- [ ] Callouts.
-- [ ] Lists and swimlanes.
 
 ## Waiting on a Visio measurement
 
 - Align, distribute and rotate containers: how Visio moves a container's members under Align, Distribute and Rotate has
   not been measured. Measure it before building; do not guess.
+- Callouts, lists and swimlanes: `docs/45-containers.md` records them under "Not established". Measure how Visio writes
+  and treats them before building.
 
 ## Missing in the desktop app
 
-- [ ] P1 Shape Styles: quick style gallery. The Styles window applies the drawing's named styles; there is no gallery.
+- [x] P1 Shape Styles: quick style gallery. Built 2026-12-12: the Shape Styles menu leads with tiles that show each
+  style's fill, line, text and shadow; a click gives the selection that look in one undo step. The seven styles are
+  LayoutCraft's own (`layoutcraft-engine`'s `QUICK_STYLES`, `Engine::apply_quick_style`). The Styles window still applies
+  the drawing's named styles; a gallery of Visio's own quick styles was not measured and is not claimed.
 - [ ] P2 Lock a shape from the ribbon. UI only: `Engine::edit` op 10 already takes `"lock"`, locked shapes are refused
   for edits, and the model reports them; no control sends the value and `lockShape` is filtered out of the ribbon.
 - [ ] P2 Backgrounds: an entry on the Design tab and a paper colour. The background-page mechanism is done (the page

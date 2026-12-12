@@ -1033,6 +1033,30 @@ fn name_control(ui: &egui::Ui, response: &egui::Response, name: &str) {
     ui.ctx().accesskit_node_builder(response.id, |node| node.set_label(name));
 }
 
+/// One quick-style tile: a swatch of its fill, line, text and shadow with its name under it. The whole tile is the
+/// clickable control, so clicking the name uses the style too.
+fn quick_style_tile(ui: &mut egui::Ui, style: &serde_json::Value) -> egui::Response {
+    let enabled = ui.is_enabled();
+    let sense = if enabled { egui::Sense::click() } else { egui::Sense::hover() };
+    let (rect, response) = ui.allocate_exact_size(egui::vec2(62.0, 46.0), sense);
+    let visuals = ui.visuals();
+    let colour = |key: &str| style[key].as_str().and_then(typed_colour).map(|rgb| egui::Color32::from_rgb(rgb[0], rgb[1], rgb[2]));
+    let (fill, line, text) = (colour("fill").unwrap_or(visuals.widgets.noninteractive.weak_bg_fill), colour("line").unwrap_or(visuals.weak_text_color()), colour("text").unwrap_or(visuals.text_color()));
+    let swatch = egui::Rect::from_min_size(rect.min + egui::vec2(2.0, 2.0), egui::vec2(rect.width() - 4.0, 26.0));
+    let painter = ui.painter();
+    if style["shadow"].as_bool() == Some(true) {
+        painter.rect_filled(swatch.translate(egui::vec2(2.0, 2.0)), 2.0, egui::Color32::from_black_alpha(50));
+    }
+    painter.rect(swatch, 2.0, fill, egui::Stroke::new(1.4, line), egui::StrokeKind::Inside);
+    painter.text(swatch.center(), egui::Align2::CENTER_CENTER, "Aa", egui::FontId::proportional(13.0), text);
+    let name_colour = if enabled { visuals.text_color() } else { visuals.weak_text_color() };
+    painter.text(egui::pos2(rect.center().x, rect.bottom() - 3.0), egui::Align2::CENTER_BOTTOM, style["name"].as_str().unwrap_or(""), egui::FontId::proportional(10.0), name_colour);
+    if response.hovered() || response.has_focus() {
+        painter.rect_stroke(rect, 3.0, egui::Stroke::new(2.0, visuals.selection.stroke.color), egui::StrokeKind::Inside);
+    }
+    response
+}
+
 /// A small button that draws four lines of text as the alignment `mode` (left, center, right, justify) sets them.
 fn align_button(ui: &mut egui::Ui, mode: &str, name: &str, enabled: bool, selected: bool) -> egui::Response {
     ui.add_enabled_ui(enabled, |ui| {
@@ -4316,6 +4340,23 @@ label"), 0.0, 0.0, 0.0, 0.0, 0).unwrap();
         driver.app.engine.undo().unwrap();
         driver.app.build_page(&driver.ctx.clone(), false);
         assert_eq!(frame(&driver), loose, "undo puts the loose frame back");
+    }
+
+    #[test]
+    fn the_shape_styles_gallery_applies_a_quick_style_in_one_step() {
+        let (mut driver, ids) = Driver::new();
+        driver.app.selected = Some(ids[0].clone());
+        driver.frames(3);
+        let styles = *driver.texts("Styles \u{25be}").first().expect("the Shape Styles menu");
+        driver.click(styles.center(), Modifiers::NONE);
+        driver.frames(3);
+        assert!(!driver.texts("Quick styles").is_empty(), "the gallery leads the menu");
+        let depth = driver.app.engine.undo_depth();
+        let tile = *driver.texts("Blue accent").first().expect("a quick style tile");
+        driver.click(tile.center(), Modifiers::NONE);
+        driver.frames(3);
+        assert_eq!(driver.app.doc_shape(&ids[0]).unwrap().fill.as_deref(), Some("#dbeafe"), "{}", driver.app.status);
+        assert_eq!(driver.app.engine.undo_depth(), depth + 1, "one undo step: {}", driver.app.status);
     }
 
     #[test]
@@ -9220,7 +9261,11 @@ impl LayoutCraftApp {
                                                 let title = egui::RichText::new(format!("{label} \u{25be}"));
                                                 if label == "Font" && self.selected_font().is_some_and(|(_, replaced)| replaced.is_some()) { title.color(appearance::chrome(ui.visuals().dark_mode).error) } else { title }
                                             }).config(egui::containers::menu::MenuConfig::new().close_behavior(behavior)).ui(ui, |ui| {
-                                                // the popup lists the commands with their names
+                                                // the popup lists the commands with their names; Shape Styles leads with its gallery
+                                                if label.as_str() == "Styles" {
+                                                    self.quick_style_gallery(ui, action);
+                                                    ui.separator();
+                                                }
                                                 let compact = std::mem::replace(&mut self.ribbon_compact, false);
                                                 for id in ids {
                                                     ui.horizontal(|ui| self.ribbon_button(ui, ctx, id, action));
@@ -9746,6 +9791,51 @@ impl LayoutCraftApp {
         let page = self.page_index;
         let result = self.engine.edit(page, 10, &format!("{}\n{json}", ids.join("\n")), 0.0, 0.0, 0.0, 0.0, 0);
         self.finish_edit(ctx, result, "Changed style", Some(primary));
+    }
+
+    /// The quick styles of the Shape Styles menu, as tiles that show their fill, line and text. A click is one
+    /// `Engine::apply_quick_style` for the selection.
+    fn quick_style_gallery(&mut self, ui: &mut egui::Ui, action: &mut Option<Action>) {
+        let styles: Vec<serde_json::Value> = serde_json::from_str(&self.engine.quick_styles_json()).unwrap_or_default();
+        let enabled = self.selected.is_some() && self.texture.is_some();
+        ui.label(egui::RichText::new("Quick styles").strong());
+        ui.add_enabled_ui(enabled, |ui| {
+            egui::Grid::new("quick-styles").spacing([5.0, 4.0]).show(ui, |ui| {
+                for (index, style) in styles.iter().enumerate() {
+                    if index > 0 && index % 3 == 0 {
+                        ui.end_row();
+                    }
+                    ui.vertical(|ui| {
+                        let response = quick_style_tile(ui, style);
+                        name_control(ui, &response, &format!("Quick style: {}", style["name"].as_str().unwrap_or("")));
+                        let entered = response.has_focus() && ui.input(|input| input.key_pressed(egui::Key::Enter) || input.key_pressed(egui::Key::Space));
+                        if response.clicked() || entered {
+                            *action = Some(Action::QuickStyle(index));
+                            ui.close();
+                        }
+                    });
+                }
+            });
+        });
+        if !enabled {
+            ui.label(egui::RichText::new("Select a shape to use a quick style.").small().weak());
+        }
+    }
+
+    /// Give the selection quick style `index` (one undo step) and say which one it was.
+    fn apply_quick_style(&mut self, ctx: &egui::Context, index: usize) {
+        let ids = self.all_selected();
+        if ids.is_empty() {
+            self.status = "Select a shape first.".to_string();
+            return;
+        }
+        let name = serde_json::from_str::<serde_json::Value>(&self.engine.quick_styles_json())
+            .ok()
+            .and_then(|list| list.get(index).and_then(|style| style["name"].as_str().map(str::to_string)))
+            .unwrap_or_else(|| "quick".to_string());
+        let result = self.engine.apply_quick_style(self.page_index, &ids, index);
+        let selected = self.selected.clone();
+        self.finish_edit(ctx, result, &format!("Applied the {name} quick style"), selected);
     }
 
     /// The Line ends menu with nothing selected, or with the Connector tool in hand: the ends every new connector gets.
@@ -13830,6 +13920,7 @@ impl LayoutCraftApp {
                 }
             }
             Some(Action::StyleSelected(ref json)) => self.style_selected(&ctx, json),
+            Some(Action::QuickStyle(index)) => self.apply_quick_style(&ctx, index),
             Some(Action::StyleShapes(ref ids, ref json)) => self.style_shapes(&ctx, ids, json),
             Some(Action::DefaultLineEnds(ref json)) => self.set_default_line_ends(json),
             Some(Action::ResetDefaultLineEnds) => self.reset_default_line_ends(),
@@ -14034,6 +14125,8 @@ enum Action {
     Duplicate,
     /// An `Engine::edit` op 10 style JSON for every selected shape.
     StyleSelected(String),
+    /// One of the engine's quick styles (`Engine::apply_quick_style`).
+    QuickStyle(usize),
     /// Style these shapes (op 10 JSON).
     StyleShapes(Vec<String>, String),
     /// The line ends new connectors get, as a `ConnectorEnds` JSON change (no undo step).
