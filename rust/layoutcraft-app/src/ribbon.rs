@@ -157,7 +157,7 @@ pub fn search(ribbon: &Ribbon, query: &str) -> Vec<(String, String, String)> {
 
 /// The commands that switch something on or off, drawn as check boxes.
 pub fn is_check(id: &str) -> bool {
-    matches!(id, "paneInspector" | "showRulers" | "showGrid" | "showGuides" | "snapGrid" | "snapShapes" | "snapGuides" | "autoConnectToggle" | "lockShape" | "textBlockTool")
+    matches!(id, "paneInspector" | "showRulers" | "showGrid" | "showGuides" | "snapGrid" | "snapShapes" | "snapGuides" | "autoConnectToggle" | "lockShape" | "textBlockTool" | "showBreaks")
 }
 
 /// The SVG text of an icon file (without the `.svg`), drawn in `color` instead of the files' black.
@@ -322,6 +322,8 @@ pub enum Native {
     EditPoints,
     /// Fit a smooth curve through the selected polyline's points.
     FitCurve,
+    /// Show where the printed page is cut into sheets.
+    PageBreaks,
 }
 
 impl Native {
@@ -392,6 +394,7 @@ pub fn native(id: &str) -> Option<Native> {
         "textBlockTool" => Native::TextBlock,
         "editPointsBtn" => Native::EditPoints,
         "fitCurveBtn" => Native::FitCurve,
+        "showBreaks" => Native::PageBreaks,
         "gridStep" => Native::GridStep,
         "fit" => Native::Fit,
         "zoomWidth" => Native::FitWidth,
@@ -480,6 +483,7 @@ pub fn label(id: &str) -> String {
         "connPointTool" => "Connection Point",
         "editPointsBtn" => "Edit Points",
         "fitCurveBtn" => "Fit Curve",
+        "showBreaks" => "Page Breaks",
         "handTool" => "Pan",
         "grp" => "Group",
         "ungrp" => "Ungroup",
@@ -623,7 +627,7 @@ mod tests {
         web_ids.extend(["save", "undo", "redo"].map(String::from));
         let expected = [
             "undo", "redo", "save", "copy", "cut", "paste", "dup", "del", "grp", "ungrp", "zFront", "zBack", "zFwd", "zBwd", "rotR", "rotL", "flipH", "flipV", "sameW", "sameH", "sameWH", "opUnion", "opCombine", "opFragment", "opIntersect", "opSubtract", "opJoin", "opTrim", "arrL", "arrCx", "arrRt", "arrT",
-            "arrM", "arrB", "arrDistH", "arrDistV", "pageAdd", "pageDup", "pageRename", "pageDel", "pageLeft", "pageRight", "connectTool", "handTool", "snapGrid", "snapShapes", "snapGuides", "showGrid", "showRulers", "showGuides", "autoConnectToggle", "reverseEnds", "lockShape", "paperColor", "editPointsBtn", "fitCurveBtn", "gridStep", "fit", "zoomWidth", "zoom100", "zin", "zout", "newBtn", "file", "docPropsBtn", "helpShortcuts", "helpAbout", "mcpInfo", "insertTextBox", "pageSetup", "showComments", "newComment", "checkDiagram", "compareBtn", "reportBtn", "exportBtn", "paneShapes", "copyImgBtn", "paneSheet", "paneSizePos", "connPointTool", "stylesBtn", "layersBtn", "fullScreen", "dataBtn", "findBtn", "insertPicture", "painter", "insertHyperlink", "changeShapeBtn", "borderStyle", "borderTitle", "borderApply", "borderRemove",
+            "arrM", "arrB", "arrDistH", "arrDistV", "pageAdd", "pageDup", "pageRename", "pageDel", "pageLeft", "pageRight", "connectTool", "handTool", "snapGrid", "snapShapes", "snapGuides", "showGrid", "showRulers", "showGuides", "autoConnectToggle", "reverseEnds", "lockShape", "paperColor", "editPointsBtn", "fitCurveBtn", "showBreaks", "gridStep", "fit", "zoomWidth", "zoom100", "zin", "zout", "newBtn", "file", "docPropsBtn", "helpShortcuts", "helpAbout", "mcpInfo", "insertTextBox", "pageSetup", "showComments", "newComment", "checkDiagram", "compareBtn", "reportBtn", "exportBtn", "paneShapes", "copyImgBtn", "paneSheet", "paneSizePos", "connPointTool", "stylesBtn", "layersBtn", "fullScreen", "dataBtn", "findBtn", "insertPicture", "painter", "insertHyperlink", "changeShapeBtn", "borderStyle", "borderTitle", "borderApply", "borderRemove",
         ];
         for id in expected {
             assert!(web_ids.contains(id), "{id} is a command id of the web ribbon");

@@ -2272,6 +2272,15 @@ impl Engine {
     }
 
     /// Width, height, scale and print setup of `page` as JSON. Read-only.
+    /// Where the printed page is cut into sheets (View > Page Breaks), in page inches: x positions from the page's left,
+    /// y from its bottom, and how many sheets across and down. `{x: [...], y: [...], sheets: [across, down]}`; both lists
+    /// are empty when the drawing fits one sheet. The rule is the one measured for the web shell (Visio, step 225).
+    pub fn page_breaks_json(&self, page: usize) -> Result<String, String> {
+        let size: serde_json::Value = serde_json::from_str(&self.page_size_json(page)?).map_err(|e| e.to_string())?;
+        let (x, y, across, down) = page_breaks_from_size(&size);
+        Ok(serde_json::json!({ "x": x, "y": y, "sheets": [across, down] }).to_string())
+    }
+
     pub fn page_size_json(&self, page: usize) -> Result<String, String> {
         let package = self.package.as_ref().ok_or("no document")?;
         let pages = package.pages().map_err(|e| e.to_string())?;
@@ -2294,6 +2303,36 @@ impl Engine {
             "print": print.as_ref().map(|p| serde_json::json!({"orientation": p.orientation, "margins": p.margins, "grid": p.grid, "scale": [p.scale.0, p.scale.1], "fit": p.fit, "pages": [p.pages.0, p.pages.1], "center": [p.center.0, p.center.1], "paper": paper.map(|s| [s.0, s.1])})),
         }).to_string())
     }
+}
+
+/// The sheet cuts of a page from its `page_size_json` value: x positions from the page's left and y from its bottom, page
+/// inches, and how many sheets across and down. The first sheet shows the drawing from its bottom-left corner; every
+/// further sheet moves on by the printable area (paper minus margins) over the print scale, and nothing is cut when the
+/// drawing fits one sheet (the rule measured for the web shell, Visio step 225).
+fn page_breaks_from_size(size: &serde_json::Value) -> (Vec<f64>, Vec<f64>, usize, usize) {
+    let number = |value: &serde_json::Value, index: usize, fallback: f64| value.get(index).and_then(serde_json::Value::as_f64).unwrap_or(fallback);
+    let width = size["w"].as_f64().unwrap_or(8.5);
+    let height = size["h"].as_f64().unwrap_or(11.0);
+    let print = &size["print"];
+    let margins = &print["margins"];
+    let (left, right, top, bottom) = (number(margins, 0, 0.0), number(margins, 1, 0.0), number(margins, 2, 0.0), number(margins, 3, 0.0));
+    let (paper_w, paper_h) = (number(&print["paper"], 0, width), number(&print["paper"], 1, height));
+    let (area_w, area_h) = ((paper_w - left - right).max(0.1), (paper_h - top - bottom).max(0.1));
+    let fit = print["fit"].as_bool().unwrap_or(false);
+    let factor = if fit {
+        (number(&print["pages"], 0, 1.0) * area_w / width).min(number(&print["pages"], 1, 1.0) * area_h / height)
+    } else {
+        number(&print["scale"], 0, 1.0)
+    };
+    if factor <= 0.0 || !(width * factor > paper_w + 1e-6 || height * factor > paper_h + 1e-6) {
+        return (Vec::new(), Vec::new(), 1, 1);
+    }
+    let count = |content: f64, paper: f64, stride: f64| (1.0 + ((content - paper) / stride - 1e-9).ceil()).max(1.0) as usize;
+    let across = count(width * factor, paper_w, area_w);
+    let down = count(height * factor, paper_h, area_h);
+    let x = (1..across).map(|sheet| sheet as f64 * area_w / factor).filter(|at| *at < width).collect();
+    let y = (1..down).map(|sheet| sheet as f64 * area_h / factor).filter(|at| *at < height).collect();
+    (x, y, across, down)
 }
 
 /// The package after theme operation `op` (see `Engine::page_op`): 30 the theme named `value` for the whole drawing, 31 the
@@ -2403,5 +2442,27 @@ mod conversion_tests {
         assert!(saved.starts_with(b"PK"));
         engine.open(saved).unwrap();
         assert!(engine.conversion.is_none());
+    }
+}
+
+#[cfg(test)]
+mod page_break_tests {
+    use super::page_breaks_from_size;
+
+    #[test]
+    fn sheets_are_cut_at_the_printable_area_and_a_fitting_page_has_none() {
+        let tiled = serde_json::json!({"w": 11.0, "h": 8.5, "print": {"margins": [0.25, 0.25, 0.25, 0.25], "scale": [1.0, 1.0], "fit": false, "pages": [1, 1], "paper": [8.5, 11.0]}});
+        let (x, y, across, down) = page_breaks_from_size(&tiled);
+        assert_eq!((across, down), (2, 1), "{x:?} {y:?}");
+        assert_eq!(x.len(), 1);
+        assert!((x[0] - 8.0).abs() < 1e-9, "{x:?}");
+        assert!(y.is_empty());
+        let fits = serde_json::json!({"w": 8.0, "h": 10.0, "print": {"margins": [0.25, 0.25, 0.25, 0.25], "scale": [1.0, 1.0], "fit": false, "pages": [1, 1], "paper": [8.5, 11.0]}});
+        assert_eq!(page_breaks_from_size(&fits), (Vec::new(), Vec::new(), 1, 1));
+        // two pages wide when fitted: the printable area is spread over the two sheets
+        let fitted = serde_json::json!({"w": 11.0, "h": 8.5, "print": {"margins": [0.25, 0.25, 0.25, 0.25], "scale": [1.0, 1.0], "fit": true, "pages": [2, 1], "paper": [8.5, 11.0]}});
+        let (x, y, across, down) = page_breaks_from_size(&fitted);
+        assert!(x.len() == 1 && y.is_empty(), "{x:?} {y:?}");
+        assert!((x[0] - 8.0 / (10.5 / 8.5)).abs() < 1e-9 && across == 2 && down == 1, "{x:?} {across} {down}");
     }
 }

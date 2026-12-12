@@ -4449,6 +4449,23 @@ label"), 0.0, 0.0, 0.0, 0.0, 0).unwrap();
     }
 
     #[test]
+    fn page_breaks_show_where_a_wide_page_is_cut() {
+        let (mut driver, _ids) = Driver::new();
+        driver.app.engine.page_op(6, 0, 0, "22,8.5").unwrap();
+        driver.app.build_page(&driver.ctx.clone(), false);
+        driver.frames(3);
+        assert!(!driver.app.page_breaks.0.is_empty(), "a page wider than its paper is cut across");
+        let view = *driver.texts("View").first().expect("the View tab");
+        driver.click(view.center(), Modifiers::NONE);
+        driver.frames(3);
+        let at = *driver.texts("Page Breaks").first().expect("the Page Breaks switch");
+        driver.click(at.center(), Modifiers::NONE);
+        driver.frames(3);
+        assert!(driver.app.show_breaks, "{}", driver.app.status);
+        assert!(driver.drawn.iter().any(|clipped| matches!(&clipped.shape, egui::Shape::LineSegment { stroke, .. } if stroke.color == super::appearance::mark::BREAK)), "the break lines are drawn");
+    }
+
+    #[test]
     fn the_design_tabs_backgrounds_open_and_the_paper_colour_changes_only_the_view() {
         let (mut driver, _ids) = Driver::new();
         let design = driver.texts("Design")[0];
@@ -6790,6 +6807,9 @@ struct LayoutCraftApp {
     edit_points_cache: Option<((usize, String, usize), Vec<(usize, egui::Pos2)>, bool)>,
     /// The point last pressed in Edit Points: its shape and index.
     selected_vertex: Option<(String, usize)>,
+    /// View > Page Breaks is on, and where the printer cuts the page (scene pixels: x from the left, y from the top).
+    show_breaks: bool,
+    page_breaks: (Vec<f32>, Vec<f32>),
     page_setup_open: bool,
     check_open: bool,
     shapes_open: bool,
@@ -7004,6 +7024,8 @@ impl LayoutCraftApp {
             edit_points: false,
             edit_points_cache: None,
             selected_vertex: None,
+            show_breaks: false,
+            page_breaks: (Vec::new(), Vec::new()),
             page_setup_open: false,
             check_open: false,
             shapes_open: true,
@@ -7322,6 +7344,18 @@ impl LayoutCraftApp {
             }
         }
         self.page_paper = document.pages.get(self.page_index).map_or(1.0, |page| page.scale).max(1e-6);
+        self.page_breaks = self
+            .engine
+            .page_breaks_json(self.page_index)
+            .ok()
+            .and_then(|text| serde_json::from_str::<serde_json::Value>(&text).ok())
+            .map(|value| {
+                let (ppi, height) = (self.ppi(), self.page_height_in);
+                let across = value["x"].as_array().map(|list| list.iter().filter_map(|at| at.as_f64().map(|at| (at * ppi) as f32)).collect()).unwrap_or_default();
+                let down = value["y"].as_array().map(|list| list.iter().filter_map(|at| at.as_f64().map(|at| ((height - at) * ppi) as f32)).collect()).unwrap_or_default();
+                (across, down)
+            })
+            .unwrap_or_default();
         let scene_timer = Timer::new("  scene_from_document", 0.0);
         let mut scene = match self.page_scene(document) {
             Ok(scene) => scene,
@@ -9801,6 +9835,7 @@ impl LayoutCraftApp {
             || (native == ribbon::Native::Lock && self.selection_locked())
             || (native == ribbon::Native::TextBlock && self.tool == Tool::TextBlock)
             || (native == ribbon::Native::EditPoints && self.edit_points)
+            || (native == ribbon::Native::PageBreaks && self.show_breaks)
     }
 
     /// Whether every selected shape is locked (position, size, rotation and delete).
@@ -9848,6 +9883,7 @@ impl LayoutCraftApp {
                 self.status = if self.edit_points { "Edit Points: drag a point; Delete removes the chosen one." } else { "Edit Points off" }.to_string();
             }
             ribbon::Native::FitCurve => *action = Some(Action::FitCurve),
+            ribbon::Native::PageBreaks => self.show_breaks = !self.show_breaks,
             other => *action = Some(Self::action_for(other)),
         }
     }
@@ -10350,7 +10386,7 @@ impl LayoutCraftApp {
             // the tool is taken where the button is drawn
             N::ConnectionPoint => Action::Fit,
             // the snap switches, the grid step and Lock are state, handled where the button is drawn
-            N::SnapGrid | N::SnapShapes | N::SnapGuides | N::GridStep | N::ShowGrid | N::ShowRulers | N::ShowGuides | N::ConnectArrows | N::Inspector | N::Lock | N::BackgroundPage | N::PaperColour | N::TextBlock | N::EditPoints | N::FitCurve => Action::Fit,
+            N::SnapGrid | N::SnapShapes | N::SnapGuides | N::GridStep | N::ShowGrid | N::ShowRulers | N::ShowGuides | N::ConnectArrows | N::Inspector | N::Lock | N::BackgroundPage | N::PaperColour | N::TextBlock | N::EditPoints | N::FitCurve | N::PageBreaks => Action::Fit,
             N::ReverseEnds => Action::ReverseEnds,
         }
     }
@@ -12975,6 +13011,18 @@ impl eframe::App for LayoutCraftApp {
                     }
                 }
                 self.draw_guides(&painter, viewport, image_rect);
+                if self.show_breaks {
+                    let stroke = egui::Stroke::new(1.0, appearance::mark::BREAK);
+                    let view = self.view_scale();
+                    for at in &self.page_breaks.0 {
+                        let x = image_rect.left() + at * view;
+                        painter.extend(egui::Shape::dashed_line(&[egui::pos2(x, image_rect.top()), egui::pos2(x, image_rect.bottom())], stroke, 6.0, 4.0));
+                    }
+                    for at in &self.page_breaks.1 {
+                        let y = image_rect.top() + at * view;
+                        painter.extend(egui::Shape::dashed_line(&[egui::pos2(image_rect.left(), y), egui::pos2(image_rect.right(), y)], stroke, 6.0, 4.0));
+                    }
+                }
 
                 // The magnifier: with Ctrl+Shift a click zooms in, a right click zooms out, a dragged box fills the view and a
                 // right drag moves the page. The pointer then does nothing else.

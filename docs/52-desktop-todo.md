@@ -64,7 +64,9 @@ rolling desktop-parity pull request; the first unchecked item is the next one to
 - [x] P2 Tools: edit points and fit curve. Built 2026-12-12: Home > Tools > Shapes > Edit Points shows a freeform's points
   (the engine's op 27 moves one, op 29 deletes the chosen one, each one undo step); Fit Curve (op 35) smooths an open
   polyline. Inserting a point (op 28) and the arc bow (op 34) are not wired to the app yet.
-- [ ] P2 View: page breaks. The file setting is written for a fresh drawing; the app has no way to show them.
+- [x] P2 View: page breaks. Built 2026-12-12: View > Show > Page Breaks draws dashed lines where the printer cuts the
+  page into sheets. The engine's `page_breaks_json` carries the rule measured for the web shell (Visio, step 225):
+  printable area over the print scale, from the page's bottom-left corner, and no cuts when the drawing fits one sheet.
 - [ ] P2 View: print preview. Printing itself is built (File > Print, `print.rs`); there is no preview of the pages.
 - [ ] P2 Options: customise the ribbon and the quick toolbar.
 
