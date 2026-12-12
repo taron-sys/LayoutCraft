@@ -88,7 +88,7 @@ struct Field {
     format: Option<u16>,
 }
 
-/// A point list reference that means "the master's": the row has no points of its own.
+/// A point list or field name reference that means "the master's": the shape has none of its own.
 const FROM_MASTER: u32 = 0xffff_fffe;
 
 /// A curve row whose points are in a shape data record that may come later.
@@ -1100,6 +1100,11 @@ fn field_format(body: &[u8]) -> Option<u16> {
     body.windows(7).find_map(|w| (w[0] == 2 && w[1] == 2 && w[2] == 0x62 && w[5] == 0x80 && w[6] == 0xc2).then(|| u16::from_le_bytes([w[3], w[4]])))
 }
 
+/// The text of a field the shape has a value of its own for; `None` when the string is the master's.
+fn own_field_text(field: &Field, raw_names: &BTreeMap<u32, String>) -> Option<String> {
+    (field.unit != UNIT_STRING || field.name != FROM_MASTER).then(|| field_text(field, raw_names))
+}
+
 /// The text a field showed, worked out from its value and unit.
 fn field_text(field: &Field, raw_names: &BTreeMap<u32, String>) -> String {
     if field.unit == UNIT_STRING {
@@ -1223,23 +1228,45 @@ fn complete_instances(shapes: &mut [Shape], inherited: Option<u32>, masters: &Ha
                 let gone = inherited.rows.iter().filter(|row| !own.contains(&row.index));
                 section.rows.extend(gone.map(|row| Row { index: row.index, deleted: true, ..Row::default() }).collect::<Vec<_>>());
             }
-            if shape.text.is_none() && !shape.field_values.is_empty() {
-                if let Some(text) = &source.text {
-                    let mut text = text.clone();
-                    for piece in &mut text {
-                        if let TextPiece::Field(index, value) = piece {
-                            if let Some(own) = shape.field_values.get(*index as usize) {
-                                value.clone_from(own);
-                            }
-                        }
-                    }
-                    shape.text = Some(text);
-                    drawing_notes.push(FIELD_NOTE);
-                }
+            if complete_fields(shape, source) {
+                drawing_notes.push(FIELD_NOTE);
             }
         }
         complete_instances(&mut shape.children, master, masters, drawing_notes);
     }
+}
+
+/// Fill in the text fields of an instance. Without text of its own it shows its master's text with its own values in the
+/// fields; a field that takes its string from the master shows the master's in either case. Says whether the text was taken.
+fn complete_fields(shape: &mut Shape, source: &Shape) -> bool {
+    let Some(inherited) = &source.text else { return false };
+    if shape.field_values.is_empty() {
+        return false;
+    }
+    let taken = shape.text.is_none();
+    // A shape that hides its text shows none of the master's strings either: Visio hides them with master formulas this
+    // format does not give us.
+    let hidden = shape.sheet.cells.iter().any(|cell| cell.name == "HideText" && cell.value.as_deref() == Some("1"));
+    let mut text = shape.text.take().unwrap_or_else(|| inherited.clone());
+    for piece in &mut text {
+        let TextPiece::Field(index, value) = piece else { continue };
+        match shape.field_values.get(*index as usize) {
+            Some(Some(own)) if taken => value.clone_from(own),
+            Some(None) if hidden => value.clear(),
+            Some(None) => {
+                let master = inherited.iter().find_map(|other| match other {
+                    TextPiece::Field(at, text) if at == index => Some(text),
+                    _ => None,
+                });
+                if let Some(master) = master {
+                    value.clone_from(master);
+                }
+            }
+            _ => {}
+        }
+    }
+    shape.text = Some(text);
+    taken
 }
 
 fn index_shapes<'a>(shapes: &'a [Shape], into: &mut HashMap<u32, &'a Shape>) {
@@ -1252,11 +1279,9 @@ fn index_shapes<'a>(shapes: &'a [Shape], into: &mut HashMap<u32, &'a Shape>) {
 fn text_pieces(raw: &mut Raw, version: u8, drawing: &mut Drawing) -> Option<Vec<TextPiece>> {
     let mut field_ids: Vec<u32> = raw.fields.keys().copied().collect();
     in_order(&mut field_ids, &raw.field_order, |id| *id);
-    let Some(bytes) = raw.text.take() else {
-        let values = field_ids.iter().filter_map(|id| raw.fields.get(id));
-        raw.shape.field_values = values.map(|field| field_text(field, &raw.names)).collect();
-        return None;
-    };
+    let values = field_ids.iter().filter_map(|id| raw.fields.get(id));
+    raw.shape.field_values = values.map(|field| own_field_text(field, &raw.names)).collect();
+    let bytes = raw.text.take()?;
     let units: Vec<u16> = if version >= 11 {
         bytes.chunks_exact(2).map(|b| u16::from_le_bytes([b[0], b[1]])).collect()
     } else {
@@ -1635,5 +1660,36 @@ mod row_number_tests {
         let mut plain = shape(&[1, 4, 9]);
         number_rows(&mut plain);
         assert_eq!(numbers(&plain), vec![1, 4, 9], "rising ids stay: instances address rows by them");
+    }
+}
+
+#[cfg(test)]
+mod inherited_field_tests {
+    use super::*;
+
+    fn shape(values: Vec<Option<String>>, fields: &[&str]) -> Shape {
+        let text = (!fields.is_empty()).then(|| (0..).zip(fields).map(|(index, value)| TextPiece::Field(index, value.to_string())).collect());
+        Shape { field_values: values, text, ..Shape::default() }
+    }
+
+    fn shown(shape: &Shape) -> Vec<&str> {
+        shape.text.iter().flatten().filter_map(|piece| match piece { TextPiece::Field(_, value) => Some(value.as_str()), _ => None }).collect()
+    }
+
+    #[test]
+    fn a_field_string_kept_in_the_master_is_the_masters() {
+        let master = shape(Vec::new(), &["New camera", "P3707"]);
+        let names = BTreeMap::new();
+        let from_master = own_field_text(&Field { unit: UNIT_STRING, value: 0.0, name: FROM_MASTER, format: None }, &names);
+        let mut without_text = shape(vec![Some("Office".to_string()), from_master.clone()], &[]);
+        complete_fields(&mut without_text, &master);
+        assert_eq!(shown(&without_text), ["Office", "P3707"]);
+        let mut with_text = shape(vec![Some("Office".to_string()), from_master], &["Office", ""]);
+        complete_fields(&mut with_text, &master);
+        assert_eq!(shown(&with_text), ["Office", "P3707"]);
+        let mut hidden = shape(vec![None, None], &[]);
+        hidden.sheet.cells.push(super::super::super::drawing::Cell { name: "HideText".to_string(), value: Some("1".to_string()), ..Default::default() });
+        complete_fields(&mut hidden, &master);
+        assert_eq!(shown(&hidden), ["", ""]);
     }
 }

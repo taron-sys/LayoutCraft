@@ -124,7 +124,7 @@ pub(super) struct Shape {
     pub sheet: Sheet,
     pub text: Option<Vec<TextPiece>>,
     /// The field values of a binary shape that has no text of its own: they fill the fields of its master's text.
-    pub field_values: Vec<String>,
+    pub field_values: Vec<Option<String>>,
     pub picture: Option<Picture>,
     /// Geometry rows of a binary shape that were numbered by their places instead of their ids: section, id, number.
     pub row_numbers: Vec<(u32, u32, u32)>,
