@@ -42,8 +42,10 @@ A shape that lost its last container, or a container that lost its last member, 
 A move (one shape or several) that takes a shape wholly into a container adds it, and one that takes a member from inside
 to not wholly inside removes it, as part of the same undo step; locked containers are left alone. Not done: growing a
 container to fit what is dropped, lists. The desktop app frames the container a drag would add to and says so in the
-status bar. A container's right-click menu offers Select contents and Disband container (the container
-goes, its contents stay and stop being members).
+status bar. A container's right-click menu offers Select contents, Fit to contents and Disband container (the container
+goes, its contents stay and stop being members). Fit to contents puts the frame round its members: the container's own
+margin on every side, and the heading member's height on the side its edge names; the members stay where they are, and
+the fit is one undo step.
 
 Insert > Container puts a new container, in LayoutCraft's own plain look, behind the selected shapes: a margin of 3 mm, a
 heading above (see Heading room below), `msvStructureType`, the margin, resize and lock cells, and membership on both ends. Reading it back in

@@ -1255,6 +1255,68 @@ impl Engine {
         self.commit(bytes)
     }
 
+    /// Fit the container `id` of `page` around what it holds (ONE undo step): its members' box plus the margin the
+    /// container states, and the room its heading keeps on the heading's side (`docs/45-containers.md`). The members do
+    /// not move. Fails when the shape holds nothing on the page.
+    pub fn fit_container(&mut self, page: usize, id: &str) -> Result<(), String> {
+        let members = self.container_members(page, id).ok_or_else(|| format!("shape {id} is not a container"))?;
+        let boxes = self.boxes(page);
+        let union = members
+            .iter()
+            .filter_map(|member| boxes.get(member))
+            .copied()
+            .reduce(|a, b| (a.0.min(b.0), a.1.min(b.1), a.2.max(b.2), a.3.max(b.3)))
+            .ok_or("the container holds nothing to fit")?;
+        let package = self.package.as_ref().ok_or("no document")?;
+        let (part, page_height) = {
+            let pages = package.pages().map_err(|e| e.to_string())?;
+            let page_info = pages.get(page).ok_or("no such page")?;
+            (page_info.part.clone(), page_info.height.unwrap_or(11.0))
+        };
+        // the container's own margin and heading room, as Visio leaves them after Fit to contents
+        let page_xml = package.text(&part).map_err(|e| e.to_string())?;
+        let margin = layoutcraft_vsdx::containers::container_margin(&page_xml, id).unwrap_or(layoutcraft_vsdx::containers::MARGIN);
+        let heading = layoutcraft_vsdx::containers::heading_room(&page_xml, id);
+        let (mut left, mut bottom) = (union.0 / 96.0 - margin, page_height - union.3 / 96.0 - margin);
+        let (mut right, mut top) = (union.2 / 96.0 + margin, page_height - union.1 / 96.0 + margin);
+        if let Some((room, side)) = heading {
+            use layoutcraft_vsdx::containers::HeadingSide;
+            match side {
+                HeadingSide::Top => top += room,
+                HeadingSide::Bottom => bottom -= room,
+                HeadingSide::Left => left -= room,
+                HeadingSide::Right => right += room,
+            }
+        }
+        let (width, box_height) = (right - left, top - bottom);
+        if !(width > 0.0 && box_height > 0.0) {
+            return Err("the container has no room to fit in".to_string());
+        }
+        let centre = (left + width / 2.0, bottom + box_height / 2.0);
+        let current = *boxes.get(id).ok_or("the container is not on the page")?;
+        let current_centre = ((current.0 + current.2) / 2.0 / 96.0, page_height - (current.1 + current.3) / 2.0 / 96.0);
+        let depth = self.undo_depth();
+        let result = (|| -> Result<(), String> {
+            // resize about the centre, then move the centre to where the fit puts it; the two commits are one undo step
+            let bytes = {
+                let package = self.package.as_ref().ok_or("no document")?;
+                let editor = GroupEditor::open(package, page).map_err(|e| e.to_string())?;
+                let patches = editor.resize_member(id, (width, box_height), (0.5, 0.5), false).map_err(|e| e.to_string())?;
+                patch_page(package, page, &patches, &[], &[]).map_err(|e| e.to_string())?
+            };
+            self.commit(bytes)?;
+            // move only the container itself: `Engine::edit` op 2 would take its members along, and fitting leaves them
+            let bytes = {
+                let package = self.package.as_ref().ok_or("no document")?;
+                let editor = GroupEditor::open(package, page).map_err(|e| e.to_string())?;
+                let patches = editor.move_member(id, (centre.0 - current_centre.0, centre.1 - current_centre.1), false).map_err(|e| e.to_string())?;
+                patch_page(package, page, &patches, &[], &[]).map_err(|e| e.to_string())?
+            };
+            self.commit(bytes)
+        })();
+        self.one_step_or_nothing(depth, result)
+    }
+
     /// For a drawn member of a group that has no shape of its own on the page (a group, or a container, with neither geometry
     /// nor text): the ID of that whole group, which a host acts on when the member is picked. `None` for every other shape.
     pub fn group_of_part(&self, page: usize, id: &str) -> Option<String> {

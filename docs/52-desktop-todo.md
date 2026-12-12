@@ -20,7 +20,9 @@ rolling desktop-parity pull request; the first unchecked item is the next one to
 
 ## Containers, callouts and lists ([45](45-containers.md))
 
-- [ ] Fit to contents in LayoutCraft.
+- [x] Fit to contents in LayoutCraft. Built 2026-12-12: a container's right-click menu fits its frame to its members
+  with the container's own margin and the heading member's room, as measured in `docs/45-containers.md`; the members
+  stay where they are and the fit is one undo step.
 - [ ] A container grows to hold what is dropped on it (measure in Visio first).
 - [ ] Align, distribute and rotate containers (measure first).
 - [ ] A container tools tab or menu: margins, resize setting, styles. The right-click menu today selects the contents,

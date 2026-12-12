@@ -4277,6 +4277,48 @@ label"), 0.0, 0.0, 0.0, 0.0, 0).unwrap();
     }
 
     #[test]
+    fn a_containers_menu_fits_it_to_its_contents() {
+        let (mut driver, ids) = Driver::new();
+        // a frame that states the two rectangles as its members, behind them
+        let frame_id = driver.app.engine.draw(0, 0, 0.5, 2.5, 8.5, 6.0).unwrap();
+        let formula = format!("SUM(DEPENDSON(1,Sheet.{}!SheetRef(),Sheet.{}!SheetRef()))", ids[0], ids[1]);
+        let patch = layoutcraft_vsdx::writer::ShapeCellPatch::new(&frame_id).set_with_formula("Relationships", "0", formula);
+        let bytes = layoutcraft_vsdx::writer::patch_page_cells(driver.app.engine.package.as_ref().unwrap(), 0, &[patch]).unwrap();
+        driver.app.engine.open(bytes).unwrap();
+        driver.app.engine.group_op(0, 3, &frame_id).unwrap();
+        driver.app.build_page(&driver.ctx.clone(), false);
+        driver.frames(3);
+        let frame = |driver: &Driver| {
+            let shape = driver.app.doc_shape(&frame_id).unwrap();
+            (shape.x, shape.y, shape.w, shape.h)
+        };
+        let loose = frame(&driver);
+        // a right click on an empty part of the frame opens its menu, as a person does
+        let image = driver.app.image_rect(driver.app.last_viewport);
+        let inside = driver.app.doc_shape(&frame_id).map(|shape| driver.app.scene_to_screen(pos2((shape.x + shape.w / 2.0) as f32, (shape.y + 10.0) as f32), image)).unwrap();
+        driver.run(vec![Event::PointerMoved(inside)]);
+        for pressed in [true, false] {
+            driver.run(vec![Event::PointerButton { pos: inside, button: PointerButton::Secondary, pressed, modifiers: Modifiers::NONE }]);
+        }
+        driver.frames(3);
+        let depth = driver.app.engine.undo_depth();
+        let entry = *driver.texts("Fit to contents").first().expect("the container menu");
+        driver.click(entry.center(), Modifiers::NONE);
+        driver.frames(3);
+        let fitted = frame(&driver);
+        assert!(fitted.2 < loose.2 && fitted.3 < loose.3, "the frame shrinks: {fitted:?} against {loose:?}");
+        assert_eq!(driver.app.engine.undo_depth(), depth + 1, "one undo step");
+        for id in &ids {
+            let member = driver.app.doc_shape(id).unwrap();
+            assert!(member.x >= fitted.0 && member.y >= fitted.1 && member.x + member.w <= fitted.0 + fitted.2 && member.y + member.h <= fitted.1 + fitted.3, "member {id} stays inside");
+        }
+        assert!(driver.app.engine.fit_container(0, &ids[0]).is_err(), "not a container");
+        driver.app.engine.undo().unwrap();
+        driver.app.build_page(&driver.ctx.clone(), false);
+        assert_eq!(frame(&driver), loose, "undo puts the loose frame back");
+    }
+
+    #[test]
     fn the_insert_tab_puts_the_selection_in_a_new_container() {
         let (mut driver, ids) = Driver::new();
         let tab = driver.texts("Insert")[0];
@@ -7414,6 +7456,16 @@ impl LayoutCraftApp {
         let result = self.engine.set_container_lock(self.page_index, &id, locked);
         let selected = self.selected.clone();
         self.finish_edit(ctx, result, if locked { "Locked the container: its members stay as they are" } else { "Unlocked the container" }, selected);
+    }
+
+    /// Resize the selected container around what it holds, margins and heading room included (one undo step).
+    fn fit_container(&mut self, ctx: &egui::Context) {
+        let Some((id, _)) = self.selected_container() else {
+            self.status = "Select a container first.".to_string();
+            return;
+        };
+        let result = self.engine.fit_container(self.page_index, &id);
+        self.finish_edit(ctx, result, "Fitted the container to its contents", Some(id));
     }
 
     fn disband_container(&mut self, ctx: &egui::Context) {
@@ -12424,6 +12476,7 @@ impl eframe::App for LayoutCraftApp {
                             if is_container {
                                 ui.separator();
                                 pick(ui, "Select contents", true, Action::SelectContents);
+                                pick(ui, "Fit to contents", true, Action::FitContainer);
                                 pick(ui, "Disband container", true, Action::DisbandContainer);
                                 // a container with settings of its own can be locked; the entry says what it will do
                                 if let Some(locked) = lock {
@@ -13714,6 +13767,7 @@ impl LayoutCraftApp {
             Some(Action::PageToBackground) => self.run_page_op(&ctx, 13, self.page_index, 0, "", "Made a background page (Page setup makes it ordinary again)"),
             Some(Action::StyleSettings) => self.go_to_style_settings(),
             Some(Action::SelectContents) => self.select_contents(),
+            Some(Action::FitContainer) => self.fit_container(&ctx),
             Some(Action::DisbandContainer) => self.disband_container(&ctx),
             Some(Action::InsertContainer) => self.insert_container(&ctx),
             Some(Action::SelectKind(kind)) => self.select_kind(kind),
@@ -13779,6 +13833,8 @@ enum Action {
     StyleSettings,
     /// Select what the selected container holds.
     SelectContents,
+    /// Resize the selected container around what it holds.
+    FitContainer,
     /// Remove the selected container and keep its contents.
     DisbandContainer,
     /// Put a new container round the selected shapes.

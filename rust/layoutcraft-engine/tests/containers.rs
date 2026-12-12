@@ -262,6 +262,43 @@ fn a_new_container_holds_the_shapes_lies_behind_them_and_moves_them() {
 }
 
 #[test]
+fn fitting_a_container_puts_its_edges_a_margin_and_a_heading_room_from_its_members() {
+    let mut engine = Engine::new();
+    engine.new_blank(11.0, 8.5, false, "Page-1").unwrap();
+    let a = engine.draw(0, 0, 1.0, 1.0, 3.0, 2.0).unwrap();
+    let b = engine.draw(0, 0, 5.0, 1.0, 7.0, 3.0).unwrap();
+    let made = engine.insert_container(0, &[a.clone(), b.clone()]).unwrap();
+    let frame = |engine: &Engine, id: &str| {
+        let shape = of(page(engine), id);
+        (shape.x, shape.y, shape.w, shape.h)
+    };
+    // a container much larger than what it holds, so fitting has something to do
+    let (_, _, width, height) = frame(&engine, &made);
+    engine.edit(0, 1, &made, width * 2.0, height * 2.0, 0.5, 0.5, 0).unwrap();
+    let enlarged = frame(&engine, &made);
+    let depth = engine.undo_depth();
+    engine.fit_container(0, &made).unwrap();
+    assert_eq!(engine.undo_depth(), depth + 1, "one undo step");
+    let (x, y, w, h) = frame(&engine, &made);
+    let (first, second) = (frame(&engine, &a), frame(&engine, &b));
+    let union = (first.0.min(second.0), first.1.min(second.1), (first.0 + first.2).max(second.0 + second.2), (first.1 + first.3).max(second.1 + second.3));
+    let margin = layoutcraft_vsdx::containers::MARGIN * 96.0;
+    let heading = layoutcraft_vsdx::containers::HEADING * 96.0;
+    let near = |got: f64, want: f64| (got - want).abs() < 1.0;
+    assert!(near(x, union.0 - margin), "left: {x} against {union:?}");
+    assert!(near(x + w, union.2 + margin), "right: {}", x + w);
+    assert!(near(y, union.1 - margin - heading), "top keeps the heading room: {y} against {union:?}");
+    assert!(near(y + h, union.3 + margin), "bottom: {}", y + h);
+    // the members stay where they were
+    assert_eq!((frame(&engine, &a), frame(&engine, &b)), (first, second));
+    // undo puts the loose frame back
+    engine.undo().unwrap();
+    assert_eq!(frame(&engine, &made), enlarged);
+    // and what is not a container is refused
+    assert!(engine.fit_container(0, &a).is_err());
+}
+
+#[test]
 fn a_new_containers_heading_room_stays_at_its_top_when_it_is_resized() {
     let mut engine = Engine::new();
     engine.new_blank(11.0, 8.5, false, "Page-1").unwrap();
