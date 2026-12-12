@@ -4,8 +4,9 @@
 
 # LayoutCraft
 
-**A free, open-source diagram editor that opens and saves Visio `.vsdx` files.**<br>
-For Windows, macOS and Linux.
+**A free, open-source diagram editor built for Visio compatibility — with a way out to open formats.**<br>
+Opens current and older Visio drawings and stencils, saves Visio-compatible `.vsdx`, and works with draw.io,
+Excalidraw and SVG. For Windows, macOS and Linux.
 
 [**Download**](https://github.com/taron-sys/LayoutCraft/releases) ·
 [Features](docs/48-features.md) ·
@@ -21,6 +22,17 @@ For Windows, macOS and Linux.
 
 > **Early preview.** LayoutCraft is young. Some drawings will not look or behave exactly as they did in the program that made
 > them, so keep a copy of important files. See [known gaps](docs/07-known-gaps.md).
+
+## Why LayoutCraft
+
+- **Visio compatibility, as close as the formats allow.** Open current Visio drawings and templates, and older `.vsd` and
+  `.vdx` files (converted, with a note on what changed); save a Visio-compatible `.vsdx`. Open the stencils you already
+  have — `.vssx`, and older `.vss` and `.vsx` files — so the stencil library you have built up comes with you.
+- **Not only Visio.** SVG, draw.io and Excalidraw open and save beside Visio, so a drawing can move between tools instead
+  of being tied to one format. That is the point of the cross-format work.
+- **The aim.** To be the Visio alternative that has been missing: Visio-compatible editing and stencil use, with open
+  formats at its side, on Windows, macOS and Linux. LayoutCraft is not there yet; the progress below and the
+  [known gaps](docs/07-known-gaps.md) say what is still missing.
 
 ## How far along is it?
 
@@ -42,9 +54,12 @@ estimates. What is still missing is listed under [known gaps](docs/07-known-gaps
 
 ## What you can do with it
 
-- **Open your diagrams:** current and older Visio formats, draw.io and Excalidraw files.
+- **Open your Visio work:** current and older Visio drawings, templates and stencils, with their look as close as the
+  formats allow.
 - **Edit them:** draw shapes, connect them with lines that stay attached, add text, arrange pages and layers.
-- **Use stencils:** place shapes from the built-in set or from stencil files of your own.
+- **Bring your stencils:** place shapes from the built-in set, from `.vssx` stencils, from older `.vss` and `.vsx` stencil
+  files, and from My Shapes — the wider your stencil library, the more of it you can use.
+- **Work beyond Visio:** open and save draw.io and Excalidraw files, and bring SVG in as a picture or as editable shapes.
 - **Check your work:** find loose connectors and overlapping shapes, compare two files, list the data on your shapes.
 - **Share the result:** save as `.vsdx`, or export to PDF, SVG, DXF, draw.io, Excalidraw or a web page.
 - **Ask an AI assistant:** let an assistant that supports [MCP](https://modelcontextprotocol.io) create and change drawings for you.
@@ -82,10 +97,11 @@ The downloads are not code-signed yet, so your system will warn you:
 | Format | Open | Save or export |
 | --- | :---: | :---: |
 | Visio drawings and templates (`.vsdx`, `.vstx`, `.vsdm`, `.vstm`) | Yes | `.vsdx` |
-| Older Visio files, 2000 and later (`.vsd`, `.vdx` and their stencil and template forms) | Yes, converted | as `.vsdx` |
-| Stencils (`.vssx`) | In the Shapes pane | |
+| Older Visio files, 2000 and later (`.vsd`, `.vdx` and their template forms) | Yes, converted | as `.vsdx` |
+| Stencils: `.vssx`, and older `.vss` / `.vsx` (converted) | In the Shapes pane | `.vssx` |
 | draw.io (`.drawio`), Excalidraw (`.excalidraw`) | Yes | Yes |
-| PDF, SVG, DXF, web page (`.html`) | | Yes |
+| SVG (`.svg`) | As a picture or as editable shapes | Yes |
+| PDF, DXF, web page (`.html`) | | Yes |
 
 Converting an older file leaves some things behind, and the app tells you what to check. Visio 5 and earlier files cannot be
 opened. [Details](docs/47-legacy-formats.md).
