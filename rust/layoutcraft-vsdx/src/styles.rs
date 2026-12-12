@@ -641,6 +641,7 @@ impl Theme {
             theme.minor_font = font_of("minorFont");
             theme.major_font = font_of("majorFont");
             theme.line_weights_pt.clear();
+            theme.line_styles.clear();
             theme.connector_line_styles.clear();
             theme.effect_styles.clear();
             theme.variation_style_schemes.clear();
