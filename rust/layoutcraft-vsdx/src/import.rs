@@ -2489,19 +2489,60 @@ fn character_color_expression(
 /// The result the instance itself stores for field `ix` (its own Field section). The
 /// master's text only caches the master's placeholder ("New Camera"), so an instance
 /// value always wins.
-fn instance_field_value(node: &ResolvedShape, ix: &str) -> Option<String> {
+/// The result an instance keeps for a field of its master's text. A length is kept in inches, so it is written the way the
+/// master's saved text shows its own.
+fn instance_field_value(node: &ResolvedShape, ix: &str, cached: &str) -> Option<String> {
     let section = node.own_sections.iter().find(|section| section.name == "Field")?;
     let row = section
         .rows
         .iter()
         .find(|row| row.index.as_deref().unwrap_or("0") == ix)?;
-    row.cells.get("Value")?.value.clone()
+    let cell = row.cells.get("Value")?;
+    let value = cell.value.clone()?;
+    let length = matches!(cell.unit.as_deref(), Some("DL" | "MM" | "CM" | "M" | "KM" | "IN" | "FT"));
+    let shown = value.parse::<f64>().ok().filter(|_| length).and_then(|inches| length_like(inches, cached));
+    Some(shown.unwrap_or(value))
+}
+
+/// `inches` written like `cached`: the same unit (feet and inches, or one unit), decimals and decimal separator. `None` when
+/// `cached` is not a length.
+fn length_like(inches: f64, cached: &str) -> Option<String> {
+    // the decimals and separator of a number; `None` when it is not one
+    let shape = |number: &str| -> Option<(usize, char)> {
+        number.replace(',', ".").parse::<f64>().ok()?;
+        let separator = if number.contains(',') { ',' } else { '.' };
+        Some((number.split_once(separator).map_or(0, |(_, decimals)| decimals.len()), separator))
+    };
+    let write = |value: f64, (decimals, separator): (usize, char)| format!("{value:.decimals$}").replace('.', &separator.to_string());
+    let cached = cached.trim();
+    if let Some((feet, rest)) = cached.split_once(" ft ") {
+        feet.parse::<i64>().ok()?;
+        let form = shape(rest.strip_suffix(" in")?)?;
+        // rounded as a whole, so 11.999 in carries into the feet
+        let scale = 10f64.powi(form.0.min(6) as i32);
+        let total = (inches.abs() * scale).round() / scale;
+        let whole = (total / 12.0).floor();
+        let sign = if inches < 0.0 && total > 0.0 { "-" } else { "" };
+        return Some(format!("{sign}{whole:.0} ft {} in", write(total - whole * 12.0, form)));
+    }
+    let end = cached.rfind(|c: char| c.is_ascii_digit())? + 1;
+    let (number, suffix) = cached.split_at(end);
+    let per_inch = match suffix.trim_start().trim_end_matches('.') {
+        "mm" => 25.4,
+        "cm" => 2.54,
+        "m" => 0.0254,
+        "km" => 0.000_025_4,
+        "in" => 1.0,
+        "ft" => 1.0 / 12.0,
+        _ => return None,
+    };
+    Some(format!("{}{suffix}", write(inches * per_inch, shape(number)?)))
 }
 
 /// The shape's text with instance field results substituted, when it has any.
 pub(crate) fn effective_text(node: &ResolvedShape) -> Option<String> {
     let overridden = node.text_tokens.iter().any(|token| {
-        matches!(token, TextToken::Field { ix, .. } if instance_field_value(node, ix).is_some())
+        matches!(token, TextToken::Field { ix, text } if instance_field_value(node, ix, text).is_some())
     });
     if !overridden {
         return None;
@@ -2510,7 +2551,7 @@ pub(crate) fn effective_text(node: &ResolvedShape) -> Option<String> {
     for token in &node.text_tokens {
         match token {
             TextToken::Text(raw) => out.push_str(raw),
-            TextToken::Field { ix, text } => match instance_field_value(node, ix) {
+            TextToken::Field { ix, text } => match instance_field_value(node, ix, text) {
                 Some(own) => out.push_str(&own),
                 None => out.push_str(text),
             },
@@ -2621,7 +2662,7 @@ fn rich_text(
                     .and_then(Value::as_str)
                     .unwrap_or("")
                     .to_string();
-                let text = match instance_field_value(node, ix) {
+                let text = match instance_field_value(node, ix, &text) {
                     Some(own) => own,
                     None if text.is_empty() => value,
                     None => text.clone(),
@@ -5068,5 +5109,20 @@ mod legacy_band_gradient_tests {
             assert!(legacy_pattern_gradient(band, "#ff0000", "#ffffff").get("smooth").is_none(), "pattern {band} is not eased");
         }
         assert_eq!(legacy_pattern_gradient(28, "#ff0000", "#ffffff").get("smooth"), Some(&serde_json::Value::Bool(true)));
+    }
+}
+
+#[cfg(test)]
+mod instance_length_tests {
+    use super::length_like;
+
+    #[test]
+    fn an_instance_length_is_written_like_the_masters_saved_text() {
+        let both = length_like(733.766, "9 ft 10,11 in").unwrap();
+        assert!(both.starts_with("61 ft ") && both.ends_with(" in") && both.contains(','), "{both}");
+        // inches that round up to a foot carry over
+        assert!(length_like(23.9999, "1 ft 2.50 in").unwrap().starts_with("2 ft 0.00"));
+        assert!(length_like(100.0, "3,00 m").unwrap().starts_with("2,5"));
+        assert_eq!(length_like(100.0, "Room 3"), None);
     }
 }
