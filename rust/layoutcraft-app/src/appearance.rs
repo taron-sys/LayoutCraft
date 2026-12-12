@@ -106,6 +106,8 @@ pub(super) mod mark {
     pub const HOT_ARROW: Color32 = Color32::from_rgb(200, 80, 0);
     /// Guides of the page.
     pub const GUIDE: Color32 = Color32::from_rgb(20, 110, 220);
+    /// Page breaks: where the printer cuts the page into sheets.
+    pub const BREAK: Color32 = Color32::from_rgb(190, 40, 50);
     pub fn grid() -> Color32 {
         Color32::from_rgba_unmultiplied(120, 150, 190, 90)
     }

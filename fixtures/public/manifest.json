@@ -51,8 +51,8 @@
       "modelFileSha256": "ebe08bd2bd8d76600bf3d80f5897e34b6773d1e56fcbe542bb58702ce89f2d89",
       "modelSha256": "95d28041190c3c66f179748d260b26df16b6361c7e70489b7db34fce8ad1978e",
       "source": "fixtures/public/sources/public-connectors.vsdx",
-      "sourceBytes": 9286,
-      "sourceSha256": "71f591421f2028b57be4d3690be1e6365e671e711d0597d5c856cbfa700139ed",
+      "sourceBytes": 9297,
+      "sourceSha256": "fd2ab7afdc3458a24700390f08072090e256e36d6df4fdd9c7172df13f27bea2",
       "untouched": {
         "entries": {
           "[Content_Types].xml": "f138515cfc5f750cf5263497f70af9b90dc9572fd3a1d5021297d509859c1ffa",
@@ -65,7 +65,7 @@
           "visio/masters/masters.xml": "cc10dcb819d19a5fc4fdb8fb7d487c006552fc8a20573c1f64b3ef69cbcf2bbb",
           "visio/pages/_rels/page1.xml.rels": "2e779e20640f6474deb75e8d1f9a5343c128c91464e41f2851fabeee00f1786b",
           "visio/pages/_rels/pages.xml.rels": "400d5ee108402f8ab6eab48e217d67f85c0679957a0853f955294665ccaad0b2",
-          "visio/pages/page1.xml": "6fa63edc922e8cb93eb0ec4b2067618f0ff5d88318320e466bad414dadb1651a",
+          "visio/pages/page1.xml": "c02f026f64d35676b84fb0a9de60bc117c1d4080a3d7d6c0c6210205299271ad",
           "visio/pages/pages.xml": "6995f6aefccddbc69accc7ed3b7d23ef3de1124d98b5ab9cc479639eef682c04",
           "visio/windows.xml": "4300af8c7d157ca4f6e6c908bbe7941f5befbd404a755ed95764ac77857c45c3"
         },

@@ -818,6 +818,48 @@ pub struct GroupEditor {
     shift: std::cell::RefCell<Option<(Vec<String>, (f64, f64))>>,
 }
 
+/// The cells that move shape `id`'s text block by `world_delta` page inches (y up), keeping its size. The block is
+/// written as fixed `TextXForm` cells, as Visio's Text Block tool writes it; the delta is turned into the shape's own
+/// axes, so a turned or mirrored shape moves it the way the pointer does. The margins are the shape's own or its text
+/// style's, as the import reads them.
+pub fn text_block_patches(package: &Package, page_index: usize, id: &str, world_delta: (f64, f64)) -> Result<Vec<ShapeCellPatch>> {
+let editor = GroupEditor::open(package, page_index)?;
+let chain = editor.chain(id).ok_or_else(|| Error(format!("no shape {id}")))?;
+let node = chain[chain.len() - 1];
+let width = num(node, "Width").ok_or_else(|| Error(format!("shape {id} has no Width")))?;
+let height = num(node, "Height").ok_or_else(|| Error(format!("shape {id} has no Height")))?;
+let styles = crate::styles::DocumentStyles::load(package)?;
+let margin = |name: &str| num(node, name).or_else(|| styles.text_style_number(node.text_style.as_deref(), name)).unwrap_or(0.0);
+let (left_margin, right_margin, top_margin, bottom_margin) = (margin("LeftMargin"), margin("RightMargin"), margin("TopMargin"), margin("BottomMargin"));
+let (left, bottom, block_width, block_height) = match (num(node, "TxtWidth"), num(node, "TxtHeight")) {
+    (Some(block), Some(tall)) => {
+        let pin_x = num(node, "TxtPinX").unwrap_or(block / 2.0);
+        let pin_y = num(node, "TxtPinY").unwrap_or(tall / 2.0);
+        let loc_x = num(node, "TxtLocPinX").unwrap_or(block / 2.0);
+        let loc_y = num(node, "TxtLocPinY").unwrap_or(tall / 2.0);
+        (pin_x - loc_x + left_margin, pin_y - loc_y + bottom_margin, (block - left_margin - right_margin).max(0.01), (tall - top_margin - bottom_margin).max(0.01))
+    }
+    _ => (
+        left_margin,
+        bottom_margin,
+        (width - left_margin - right_margin).max(0.01),
+        (height - top_margin - bottom_margin).max(0.01),
+    ),
+};
+let inverse = linear_inverse(frame_of(node)?.linear());
+let local = (inverse[0][0] * world_delta.0 + inverse[0][1] * world_delta.1, inverse[1][0] * world_delta.0 + inverse[1][1] * world_delta.1);
+let (new_left, new_bottom) = (left + local.0, bottom + local.1);
+let patch = ShapeCellPatch::new(id)
+    .set("TxtWidth", fmt(block_width + left_margin + right_margin))
+    .set("TxtHeight", fmt(block_height + top_margin + bottom_margin))
+    .set("TxtLocPinX", "0")
+    .set("TxtLocPinY", "0")
+    .set("TxtPinX", fmt(new_left - left_margin))
+    .set("TxtPinY", fmt(new_bottom - bottom_margin));
+Ok(vec![patch])
+}
+
+
 /// Whether connection point `row` of `node` leaves the shape in no set direction: the row has no DirX / DirY, and the point is
 /// not on a side of the frame (within 0.01 in) but inside it or off it. `site_of_row` then takes the nearest side, which for a
 /// point off a thin frame is always the same one.
@@ -1548,7 +1590,7 @@ impl GroupEditor {
         Ok(patches)
     }
 
-    /// Cell patches that apply `edit` to each shape of `ids` and to everything inside it, the way
+/// Cell patches that apply `edit` to each shape of `ids` and to everything inside it, the way
     /// Visio's Format commands treat a group: the cells are written on the page-level shapes
     /// (dropping any inherited formula, so the value is a local override). Choosing a colour for a
     /// shape whose fill or line is switched off (pattern 0) switches it on again; text size goes to

@@ -124,8 +124,10 @@ impl LayoutCraftApp {
                 (open, "Save as...", Action::SaveAs),
                 (open, "Export...", Action::Export),
                 (open, "Print...", Action::Print),
+                (open, "Print Preview...", Action::PrintPreview),
                 (open, "Copy as Picture", Action::CopyPicture),
                 (open, "Document Properties", Action::DocProps),
+                (true, "Options...", Action::Options),
             ] {
                 if command(ui, enabled, label) {
                     action = Some(chosen);

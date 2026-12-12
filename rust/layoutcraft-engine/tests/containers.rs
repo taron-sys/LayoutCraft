@@ -262,6 +262,111 @@ fn a_new_container_holds_the_shapes_lies_behind_them_and_moves_them() {
 }
 
 #[test]
+fn a_container_grows_to_hold_a_shape_dropped_near_its_edge() {
+    let mut engine = Engine::new();
+    engine.new_blank(11.0, 8.5, false, "Page-1").unwrap();
+    let a = engine.draw(0, 0, 2.0, 2.0, 3.0, 3.0).unwrap();
+    let b = engine.draw(0, 0, 5.0, 2.0, 6.0, 3.0).unwrap();
+    let made = engine.insert_container(0, &[a.clone(), b.clone()]).unwrap();
+    let outside = engine.draw(0, 0, 9.0, 7.0, 10.0, 8.0).unwrap();
+    let frame = |engine: &Engine, id: &str| {
+        let shape = of(page(engine), id);
+        (shape.x, shape.y, shape.w, shape.h)
+    };
+    let before = frame(&engine, &made);
+    let loose = frame(&engine, &outside);
+    // put the outside shape wholly inside the frame, just clear of the left edge and below the heading
+    let target = (before.0 + 2.0, before.1 + 40.0);
+    let depth = engine.undo_depth();
+    engine.edit(0, 2, &outside, (target.0 - loose.0) / 96.0, -(target.1 - loose.1) / 96.0, 0.0, 0.0, 0).unwrap();
+    assert_eq!(engine.undo_depth(), depth + 1, "the move and the growth are one undo step");
+    assert!(engine.container_members(0, &made).unwrap().contains(&outside));
+    let after = frame(&engine, &made);
+    assert!(after.0 < before.0 - 5.0, "the container grew left: {before:?} -> {after:?}");
+    // its margin is kept between the new member and the container's edge
+    let margin = layoutcraft_vsdx::containers::MARGIN * 96.0;
+    assert!((frame(&engine, &outside).0 - after.0 - margin).abs() < 1.0, "{:?} in {after:?}", frame(&engine, &outside));
+    // undo takes the membership and the growth with it
+    engine.undo().unwrap();
+    assert_eq!(frame(&engine, &made), before);
+    assert!(!engine.container_members(0, &made).unwrap().contains(&outside));
+}
+
+#[test]
+fn a_containers_margin_and_resize_setting_are_read_and_changed_in_one_step() {
+    let mut engine = Engine::new();
+    engine.new_blank(11.0, 8.5, false, "Page-1").unwrap();
+    let a = engine.draw(0, 0, 2.0, 2.0, 3.0, 3.0).unwrap();
+    let outside = engine.draw(0, 0, 9.0, 7.0, 10.0, 8.0).unwrap();
+    let made = engine.insert_container(0, std::slice::from_ref(&a)).unwrap();
+    let settings = engine.container_settings(0, &made).expect("a container");
+    assert!((settings.0 - layoutcraft_vsdx::containers::MARGIN).abs() < 1e-9 && settings.1);
+    let depth = engine.undo_depth();
+    engine.set_container_margin(0, &made, 0.25).unwrap();
+    assert_eq!(engine.undo_depth(), depth + 1);
+    assert!((engine.container_settings(0, &made).unwrap().0 - 0.25).abs() < 1e-9);
+    engine.set_container_resize(0, &made, false).unwrap();
+    assert_eq!(engine.undo_depth(), depth + 2);
+    assert!(!engine.container_settings(0, &made).unwrap().1);
+    // with growing off a joining shape leaves the frame as it was
+    let frame = |engine: &Engine| {
+        let shape = of(page(engine), &made);
+        (shape.x, shape.y, shape.w, shape.h)
+    };
+    let loose = frame(&engine);
+    let target = (loose.0 + 2.0, loose.1 + 40.0);
+    let dropped = of(page(&engine), &outside);
+    engine.edit(0, 2, &outside, (target.0 - dropped.x) / 96.0, -(target.1 - dropped.y) / 96.0, 0.0, 0.0, 0).unwrap();
+    assert!(engine.container_members(0, &made).unwrap().contains(&outside));
+    assert_eq!(frame(&engine), loose, "the frame does not grow when that setting is off");
+    // undo the move, then the setting
+    engine.undo().unwrap();
+    engine.undo().unwrap();
+    assert!(engine.container_settings(0, &made).unwrap().1);
+    // what is not a container has no settings and cannot be changed
+    assert!(engine.container_settings(0, &a).is_none());
+    assert!(engine.set_container_margin(0, &a, 0.2).is_err() && engine.set_container_resize(0, &a, true).is_err());
+    assert!(engine.set_container_margin(0, &made, -1.0).is_err());
+}
+
+#[test]
+fn fitting_a_container_puts_its_edges_a_margin_and_a_heading_room_from_its_members() {
+    let mut engine = Engine::new();
+    engine.new_blank(11.0, 8.5, false, "Page-1").unwrap();
+    let a = engine.draw(0, 0, 1.0, 1.0, 3.0, 2.0).unwrap();
+    let b = engine.draw(0, 0, 5.0, 1.0, 7.0, 3.0).unwrap();
+    let made = engine.insert_container(0, &[a.clone(), b.clone()]).unwrap();
+    let frame = |engine: &Engine, id: &str| {
+        let shape = of(page(engine), id);
+        (shape.x, shape.y, shape.w, shape.h)
+    };
+    // a container much larger than what it holds, so fitting has something to do
+    let (_, _, width, height) = frame(&engine, &made);
+    engine.edit(0, 1, &made, width * 2.0, height * 2.0, 0.5, 0.5, 0).unwrap();
+    let enlarged = frame(&engine, &made);
+    let depth = engine.undo_depth();
+    engine.fit_container(0, &made).unwrap();
+    assert_eq!(engine.undo_depth(), depth + 1, "one undo step");
+    let (x, y, w, h) = frame(&engine, &made);
+    let (first, second) = (frame(&engine, &a), frame(&engine, &b));
+    let union = (first.0.min(second.0), first.1.min(second.1), (first.0 + first.2).max(second.0 + second.2), (first.1 + first.3).max(second.1 + second.3));
+    let margin = layoutcraft_vsdx::containers::MARGIN * 96.0;
+    let heading = layoutcraft_vsdx::containers::HEADING * 96.0;
+    let near = |got: f64, want: f64| (got - want).abs() < 1.0;
+    assert!(near(x, union.0 - margin), "left: {x} against {union:?}");
+    assert!(near(x + w, union.2 + margin), "right: {}", x + w);
+    assert!(near(y, union.1 - margin - heading), "top keeps the heading room: {y} against {union:?}");
+    assert!(near(y + h, union.3 + margin), "bottom: {}", y + h);
+    // the members stay where they were
+    assert_eq!((frame(&engine, &a), frame(&engine, &b)), (first, second));
+    // undo puts the loose frame back
+    engine.undo().unwrap();
+    assert_eq!(frame(&engine, &made), enlarged);
+    // and what is not a container is refused
+    assert!(engine.fit_container(0, &a).is_err());
+}
+
+#[test]
 fn a_new_containers_heading_room_stays_at_its_top_when_it_is_resized() {
     let mut engine = Engine::new();
     engine.new_blank(11.0, 8.5, false, "Page-1").unwrap();

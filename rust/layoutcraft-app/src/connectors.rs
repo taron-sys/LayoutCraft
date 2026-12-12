@@ -2,7 +2,7 @@
 //! the line end (arrowhead) menu and reversing a connector's ends. The rules are the engine's; this file asks and draws.
 use super::{Action, DragMode, DragState, LayoutCraftApp, Tool, MIN_SHAPE_PX};
 use eframe::egui;
-use layoutcraft_engine::{Direction, EndTarget};
+use layoutcraft_engine::{ConnectorEnds, Direction, EndTarget};
 use layoutcraft_render::SceneItem;
 
 /// The line end styles offered, with the numbers the file stores (`BeginArrow` / `EndArrow`), as the browser shell lists them.
@@ -18,6 +18,11 @@ const LINE_ENDS: [(u32, &str); 9] = [
     (27, "Crow's foot"),
 ];
 const LINE_END_SIZES: [&str; 7] = ["Very small", "Small", "Medium", "Large", "Extra large", "Jumbo", "Colossal"];
+
+/// The name of a `BeginArrow` / `EndArrow` number, for the status line.
+pub(super) fn line_end_name(number: u32) -> &'static str {
+    LINE_ENDS.iter().find(|(value, _)| *value == number).map_or("that arrowhead", |(_, name)| name)
+}
 
 /// How far outside a shape's edge its connect arrows sit (screen px).
 const ARROW_GAP: f32 = 16.0;
@@ -308,17 +313,33 @@ impl LayoutCraftApp {
         }))
     }
 
-    /// The "Line ends" menu: arrowheads and their sizes for the begin and the end of the selected lines.
+    /// Whether the Line ends menu is about new connectors: the Connector tool is in hand, or nothing is selected.
+    fn line_ends_are_defaults(&self) -> bool {
+        self.tool == Tool::Connector || self.selected.is_none()
+    }
+
+    /// The line ends new connectors get, in the shape of `Engine::style_info_json` so the menu reads it like a selection's.
+    fn default_line_ends(&self) -> serde_json::Value {
+        Self::ends_json(self.engine.connector_ends())
+    }
+
+    /// The "Line ends" menu: arrowheads and their sizes for the begin and the end of the selected lines, or, with the
+    /// Connector tool in hand or nothing selected, the ends that every new connector gets.
     pub(super) fn line_ends_menu(&mut self, ui: &mut egui::Ui, action: &mut Option<Action>) {
-        let enabled = self.can_set_line_ends();
+        let defaults = self.line_ends_are_defaults();
+        let enabled = self.texture.is_some() && (defaults || self.can_set_line_ends());
         ui.add_enabled_ui(enabled, |ui| {
             ui.menu_button("Line ends \u{25be}", |ui| {
-                let current = self.current_line_ends();
+                if defaults {
+                    ui.label("Arrowheads that new connectors get");
+                    ui.separator();
+                }
+                let current = if defaults { self.default_line_ends() } else { self.current_line_ends() };
                 for (title, style_key, size_key) in [("Start", "beginArrow", "beginArrowSize"), ("End", "endArrow", "endArrowSize")] {
                     ui.menu_button(format!("{title} arrowhead"), |ui| {
                         for (number, name) in LINE_ENDS {
                             if ui.radio(current[style_key].as_f64() == Some(f64::from(number)), name).clicked() {
-                                *action = Some(Action::StyleSelected(serde_json::json!({ style_key: number }).to_string()));
+                                *action = Some(Self::line_ends_action(defaults, serde_json::json!({ style_key: number })));
                                 ui.close();
                             }
                         }
@@ -326,16 +347,45 @@ impl LayoutCraftApp {
                     ui.menu_button(format!("{title} size"), |ui| {
                         for (number, name) in LINE_END_SIZES.iter().enumerate() {
                             if ui.radio(current[size_key].as_f64() == Some(number as f64), *name).clicked() {
-                                *action = Some(Action::StyleSelected(serde_json::json!({ size_key: number }).to_string()));
+                                *action = Some(Self::line_ends_action(defaults, serde_json::json!({ size_key: number })));
                                 ui.close();
                             }
                         }
                     });
                 }
+                if defaults {
+                    let standard = Self::ends_json(ConnectorEnds::default());
+                    if current != standard {
+                        ui.separator();
+                        if ui.button("Back to the default ends").clicked() {
+                            *action = Some(Action::ResetDefaultLineEnds);
+                            ui.close();
+                        }
+                    }
+                }
             })
             .response
-            .on_hover_text("Arrowheads at the start and end of the selected lines");
+            .on_hover_text(if defaults { "Arrowheads that new connectors get" } else { "Arrowheads at the start and end of the selected lines" });
         });
+    }
+
+    /// The menu's change: the default for new connectors, or the selected lines.
+    fn line_ends_action(defaults: bool, change: serde_json::Value) -> Action {
+        if defaults {
+            Action::DefaultLineEnds(change.to_string())
+        } else {
+            Action::StyleSelected(change.to_string())
+        }
+    }
+
+    /// A `ConnectorEnds` in the shape `default_line_ends` gives the menu.
+    fn ends_json(ends: ConnectorEnds) -> serde_json::Value {
+        serde_json::json!({
+            "beginArrow": ends.begin,
+            "endArrow": ends.end,
+            "beginArrowSize": ends.begin_size,
+            "endArrowSize": ends.end_size,
+        })
     }
 
     /// The line end values of the primary selection, read again only after an edit or a selection change.
