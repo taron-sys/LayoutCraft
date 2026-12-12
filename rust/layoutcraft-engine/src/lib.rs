@@ -864,7 +864,11 @@ impl Engine {
         let part = package.pages().map_err(|e| e.to_string())?.get(page).ok_or("no such page")?.part.clone();
         let (mut formulas, declared) = page_membership(&package.text(&part).map_err(|e| e.to_string())?);
         let mut changed = std::collections::BTreeSet::new();
+        let mut joined = std::collections::BTreeSet::new();
         for (container, shape, present) in self.membership_changes(page, moved, &declared, before, &after) {
+            if present {
+                joined.insert(container.clone());
+            }
             for (on, kind, other) in [(&container, 1, &shape), (&shape, 4, &container)] {
                 let new = with_membership(formulas.get(on).map(String::as_str), kind, other, present);
                 formulas.insert(on.clone(), new);
@@ -876,7 +880,21 @@ impl Engine {
         }
         let patches: Vec<layoutcraft_vsdx::writer::ShapeCellPatch> = changed.iter().map(|id| layoutcraft_vsdx::writer::ShapeCellPatch::new(id.clone()).set_with_formula("Relationships", "0", formulas[id].clone())).collect();
         let bytes = patch_page_cells(package, page, &patches).map_err(|e| e.to_string())?;
-        self.adopt(bytes)
+        self.adopt(bytes)?;
+        // a container set to grow as needed takes the room its margin and heading need, and never gives any back
+        for container in joined {
+            if !self.container_grows_as_needed(page, &container) {
+                continue;
+            }
+            let Some(members) = self.container_members(page, &container) else { continue };
+            let required = self.container_required_box(page, &container, &members)?;
+            let current = self.container_box(page, &container)?;
+            let target = (current.0.min(required.0), current.1.min(required.1), current.2.max(required.2), current.3.max(required.3));
+            if target != current {
+                self.place_container(page, &container, target, false)?;
+            }
+        }
+        Ok(())
     }
 }
 
@@ -1260,6 +1278,15 @@ impl Engine {
     /// not move. Fails when the shape holds nothing on the page.
     pub fn fit_container(&mut self, page: usize, id: &str) -> Result<(), String> {
         let members = self.container_members(page, id).ok_or_else(|| format!("shape {id} is not a container"))?;
+        let target = self.container_required_box(page, id, &members)?;
+        let depth = self.undo_depth();
+        let result = self.place_container(page, id, target, true);
+        self.one_step_or_nothing(depth, result)
+    }
+
+    /// The page-inch box (left, bottom, right, top) that holds `members` with the container's margin on every side and
+    /// its heading room on the heading's side.
+    fn container_required_box(&self, page: usize, id: &str, members: &[String]) -> Result<(f64, f64, f64, f64), String> {
         let boxes = self.boxes(page);
         let union = members
             .iter()
@@ -1267,16 +1294,12 @@ impl Engine {
             .copied()
             .reduce(|a, b| (a.0.min(b.0), a.1.min(b.1), a.2.max(b.2), a.3.max(b.3)))
             .ok_or("the container holds nothing to fit")?;
+        let page_height = self.page_height_in(page)?;
         let package = self.package.as_ref().ok_or("no document")?;
-        let (part, page_height) = {
-            let pages = package.pages().map_err(|e| e.to_string())?;
-            let page_info = pages.get(page).ok_or("no such page")?;
-            (page_info.part.clone(), page_info.height.unwrap_or(11.0))
-        };
-        // the container's own margin and heading room, as Visio leaves them after Fit to contents
+        let part = package.pages().map_err(|e| e.to_string())?.get(page).ok_or("no such page")?.part.clone();
         let page_xml = package.text(&part).map_err(|e| e.to_string())?;
-        let margin = layoutcraft_vsdx::containers::container_margin(&page_xml, id).unwrap_or(layoutcraft_vsdx::containers::MARGIN);
-        let heading = layoutcraft_vsdx::containers::heading_room(&page_xml, id);
+        let margin = layoutcraft_vsdx::containers::container_margin(page_xml, id).unwrap_or(layoutcraft_vsdx::containers::MARGIN);
+        let heading = layoutcraft_vsdx::containers::heading_room(page_xml, id);
         let (mut left, mut bottom) = (union.0 / 96.0 - margin, page_height - union.3 / 96.0 - margin);
         let (mut right, mut top) = (union.2 / 96.0 + margin, page_height - union.1 / 96.0 + margin);
         if let Some((room, side)) = heading {
@@ -1288,33 +1311,64 @@ impl Engine {
                 HeadingSide::Right => right += room,
             }
         }
-        let (width, box_height) = (right - left, top - bottom);
-        if !(width > 0.0 && box_height > 0.0) {
+        Ok((left, bottom, right, top))
+    }
+
+    /// The page-inch box (left, bottom, right, top) of the container `id`.
+    fn container_box(&self, page: usize, id: &str) -> Result<(f64, f64, f64, f64), String> {
+        let bounds = *self.boxes(page).get(id).ok_or_else(|| format!("shape {id} is not on the page"))?;
+        let page_height = self.page_height_in(page)?;
+        Ok((bounds.0 / 96.0, page_height - bounds.3 / 96.0, bounds.2 / 96.0, page_height - bounds.1 / 96.0))
+    }
+
+    fn page_height_in(&self, page: usize) -> Result<f64, String> {
+        let package = self.package.as_ref().ok_or("no document")?;
+        Ok(package.pages().map_err(|e| e.to_string())?.get(page).ok_or("no such page")?.height.unwrap_or(11.0))
+    }
+
+    /// Whether the container `id` is set to grow as needed, read from the page's file.
+    fn container_grows_as_needed(&self, page: usize, id: &str) -> bool {
+        let Some(package) = self.package.as_ref() else { return false };
+        let Ok(pages) = package.pages() else { return false };
+        let Some(page_info) = pages.get(page) else { return false };
+        package.text(&page_info.part).is_ok_and(|xml| layoutcraft_vsdx::containers::grows_as_needed(xml, id))
+    }
+
+    /// Resize and place the container at `target` (left, bottom, right, top in page inches). `history` says whether the
+    /// two writes are undo steps of their own; `false` keeps them inside the caller's step.
+    fn place_container(&mut self, page: usize, id: &str, target: (f64, f64, f64, f64), history: bool) -> Result<(), String> {
+        let (left, bottom, right, top) = target;
+        let (width, height) = (right - left, top - bottom);
+        if !(width > 0.0 && height > 0.0) {
             return Err("the container has no room to fit in".to_string());
         }
-        let centre = (left + width / 2.0, bottom + box_height / 2.0);
-        let current = *boxes.get(id).ok_or("the container is not on the page")?;
-        let current_centre = ((current.0 + current.2) / 2.0 / 96.0, page_height - (current.1 + current.3) / 2.0 / 96.0);
-        let depth = self.undo_depth();
-        let result = (|| -> Result<(), String> {
-            // resize about the centre, then move the centre to where the fit puts it; the two commits are one undo step
-            let bytes = {
-                let package = self.package.as_ref().ok_or("no document")?;
-                let editor = GroupEditor::open(package, page).map_err(|e| e.to_string())?;
-                let patches = editor.resize_member(id, (width, box_height), (0.5, 0.5), false).map_err(|e| e.to_string())?;
-                patch_page(package, page, &patches, &[], &[]).map_err(|e| e.to_string())?
-            };
+        let centre = (left + width / 2.0, bottom + height / 2.0);
+        let current = self.container_box(page, id)?;
+        let current_centre = ((current.0 + current.2) / 2.0, (current.1 + current.3) / 2.0);
+        // resize about the centre, then move the centre to where the target puts it
+        let bytes = {
+            let package = self.package.as_ref().ok_or("no document")?;
+            let editor = GroupEditor::open(package, page).map_err(|e| e.to_string())?;
+            let patches = editor.resize_member(id, (width, height), (0.5, 0.5), false).map_err(|e| e.to_string())?;
+            patch_page(package, page, &patches, &[], &[]).map_err(|e| e.to_string())?
+        };
+        if history {
             self.commit(bytes)?;
-            // move only the container itself: `Engine::edit` op 2 would take its members along, and fitting leaves them
-            let bytes = {
-                let package = self.package.as_ref().ok_or("no document")?;
-                let editor = GroupEditor::open(package, page).map_err(|e| e.to_string())?;
-                let patches = editor.move_member(id, (centre.0 - current_centre.0, centre.1 - current_centre.1), false).map_err(|e| e.to_string())?;
-                patch_page(package, page, &patches, &[], &[]).map_err(|e| e.to_string())?
-            };
+        } else {
+            self.adopt(bytes)?;
+        }
+        // move only the container itself: `Engine::edit` op 2 would take its members along
+        let bytes = {
+            let package = self.package.as_ref().ok_or("no document")?;
+            let editor = GroupEditor::open(package, page).map_err(|e| e.to_string())?;
+            let patches = editor.move_member(id, (centre.0 - current_centre.0, centre.1 - current_centre.1), false).map_err(|e| e.to_string())?;
+            patch_page(package, page, &patches, &[], &[]).map_err(|e| e.to_string())?
+        };
+        if history {
             self.commit(bytes)
-        })();
-        self.one_step_or_nothing(depth, result)
+        } else {
+            self.adopt(bytes)
+        }
     }
 
     /// For a drawn member of a group that has no shape of its own on the page (a group, or a container, with neither geometry

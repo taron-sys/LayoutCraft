@@ -262,6 +262,37 @@ fn a_new_container_holds_the_shapes_lies_behind_them_and_moves_them() {
 }
 
 #[test]
+fn a_container_grows_to_hold_a_shape_dropped_near_its_edge() {
+    let mut engine = Engine::new();
+    engine.new_blank(11.0, 8.5, false, "Page-1").unwrap();
+    let a = engine.draw(0, 0, 2.0, 2.0, 3.0, 3.0).unwrap();
+    let b = engine.draw(0, 0, 5.0, 2.0, 6.0, 3.0).unwrap();
+    let made = engine.insert_container(0, &[a.clone(), b.clone()]).unwrap();
+    let outside = engine.draw(0, 0, 9.0, 7.0, 10.0, 8.0).unwrap();
+    let frame = |engine: &Engine, id: &str| {
+        let shape = of(page(engine), id);
+        (shape.x, shape.y, shape.w, shape.h)
+    };
+    let before = frame(&engine, &made);
+    let loose = frame(&engine, &outside);
+    // put the outside shape wholly inside the frame, just clear of the left edge and below the heading
+    let target = (before.0 + 2.0, before.1 + 40.0);
+    let depth = engine.undo_depth();
+    engine.edit(0, 2, &outside, (target.0 - loose.0) / 96.0, -(target.1 - loose.1) / 96.0, 0.0, 0.0, 0).unwrap();
+    assert_eq!(engine.undo_depth(), depth + 1, "the move and the growth are one undo step");
+    assert!(engine.container_members(0, &made).unwrap().contains(&outside));
+    let after = frame(&engine, &made);
+    assert!(after.0 < before.0 - 5.0, "the container grew left: {before:?} -> {after:?}");
+    // its margin is kept between the new member and the container's edge
+    let margin = layoutcraft_vsdx::containers::MARGIN * 96.0;
+    assert!((frame(&engine, &outside).0 - after.0 - margin).abs() < 1.0, "{:?} in {after:?}", frame(&engine, &outside));
+    // undo takes the membership and the growth with it
+    engine.undo().unwrap();
+    assert_eq!(frame(&engine, &made), before);
+    assert!(!engine.container_members(0, &made).unwrap().contains(&outside));
+}
+
+#[test]
 fn fitting_a_container_puts_its_edges_a_margin_and_a_heading_room_from_its_members() {
     let mut engine = Engine::new();
     engine.new_blank(11.0, 8.5, false, "Page-1").unwrap();

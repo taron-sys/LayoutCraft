@@ -191,6 +191,13 @@ pub fn container_margin(page_xml: &str, id: &str) -> Option<f64> {
     user_value(shape, "msvSDContainerMargin")?.parse::<f64>().ok().filter(|margin| margin.is_finite() && *margin >= 0.0)
 }
 
+/// Whether the container `id` is set to grow as needed (`msvSDContainerResize`), as the containers Visio drops are.
+pub fn grows_as_needed(page_xml: &str, id: &str) -> bool {
+    let Ok(tree) = roxmltree::Document::parse(page_xml) else { return false };
+    let Some(shape) = tree.descendants().find(|node| node.tag_name().name() == "Shape" && node.attribute("ID") == Some(id)) else { return false };
+    user_value(shape, "msvSDContainerResize").is_some_and(|value| !matches!(value.trim_matches('"'), "0" | "FALSE" | "false"))
+}
+
 /// The room the container `id` keeps for its heading: the height of the member marked as its heading, and the side of the
 /// container that room is on. `None` when there is no such member, it states no edge, or its height is not usable.
 pub fn heading_room(page_xml: &str, id: &str) -> Option<(f64, HeadingSide)> {
