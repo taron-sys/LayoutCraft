@@ -1504,6 +1504,10 @@ fn themed_text_of(node: &ResolvedShape, theme: &Theme, has_fill: bool) -> Option
             .and_then(|index| theme.themed_text_of_part(index as u32, has_fill))
             .or_else(|| Some("#000000".to_string()));
     }
+    // A page that names no theme has no accent colour for an unfilled label: Visio draws it black.
+    if theme.page_without_theme && !has_fill {
+        return Some("#000000".to_string());
+    }
     theme.themed_text(has_fill)
 }
 
