@@ -803,6 +803,8 @@ pub fn body_parts(
                     page_child
                         .and_then(|page| number_option(&page.cells, name))
                         .or_else(|| number_option(&child.cells, name))
+                        // a child that states no margin has its text style's (Normal: 4 pt)
+                        .or_else(|| styles.text_style_number(child.text_style.as_deref(), name))
                         .unwrap_or(0.0)
                         .max(0.0)
                 };
