@@ -2571,9 +2571,21 @@ mod equal_gap_tests {
 /// The picture "Copy as Picture" puts on the clipboard: the page drawn at twice its size (less for a very large page).
 fn page_picture(scene: &Scene) -> Result<egui::ColorImage, String> {
     let (width, height) = scene.raster_size();
-    let scale = LayoutCraftApp::raster_scale_for(width as f64, height as f64, 2.0);
+    let scale = LayoutCraftApp::raster_scale_for(width as f64, height as f64, 2.0, 8192);
     let (width, height, rgba) = render_rgba(scene, scale).map_err(|error| error.to_string())?;
     Ok(egui::ColorImage::from_rgba_unmultiplied([width as usize, height as usize], &rgba))
+}
+
+#[cfg(test)]
+mod raster_scale_tests {
+    use super::LayoutCraftApp;
+
+    #[test]
+    fn the_page_picture_never_asks_for_a_side_the_device_cannot_hold() {
+        let scale = LayoutCraftApp::raster_scale_for(2112.0, 816.0, 2.0, 2048);
+        assert!(2112.0 * scale <= 2048.0, "the picture is {scale} times the page");
+        assert!(LayoutCraftApp::raster_scale_for(500.0, 400.0, 2.0, 2048) > 1.0, "a small page is drawn sharper");
+    }
 }
 
 #[cfg(test)]
@@ -7461,10 +7473,12 @@ impl LayoutCraftApp {
 
     /// The raster scale for a page of `w` x `h` scene px that wants `wanted` device pixels per scene pixel: never below what the page always had
     /// (1.0, less for huge pages: 8192 px on the long side) and capped by 8192 px on the long side and about 24 million pixels.
-    fn raster_scale_for(w: f64, h: f64, wanted: f64) -> f64 {
+    fn raster_scale_for(w: f64, h: f64, wanted: f64, max_side: usize) -> f64 {
         let longest = w.max(h).max(1.0);
-        let base = (8192.0 / longest).min(1.0);
-        let cap = (8192.0 / longest).min((24.0e6 / (w.max(1.0) * h.max(1.0))).sqrt()).max(base);
+        // never ask for a texture side the graphics device cannot hold (2048 on some Windows devices)
+        let limit = (max_side as f64 - 0.5).max(1.0);
+        let base = (limit / longest).min(1.0);
+        let cap = (limit / longest).min((24.0e6 / (w.max(1.0) * h.max(1.0))).sqrt()).max(base);
         wanted.clamp(base, cap)
     }
 
@@ -7478,7 +7492,7 @@ impl LayoutCraftApp {
         self.raster_inflight = false;
         self.clear_detail();
         let (width, height) = scene.raster_size();
-        let raster_scale = Self::raster_scale_for(width as f64, height as f64, self.wanted_raster);
+        let raster_scale = Self::raster_scale_for(width as f64, height as f64, self.wanted_raster, ctx.input(|input| input.max_texture_side));
         let render_timer = Timer::new("  render_rgba", 0.0);
         let rendered = render_rgba(&scene, raster_scale);
         drop(render_timer);
@@ -7510,7 +7524,7 @@ impl LayoutCraftApp {
             return;
         };
         let (width, height) = scene.raster_size();
-        let scale = Self::raster_scale_for(width as f64, height as f64, self.wanted_raster);
+        let scale = Self::raster_scale_for(width as f64, height as f64, self.wanted_raster, ctx.input(|input| input.max_texture_side));
         self.raster_ticket += 1;
         self.raster_inflight = true;
         let _ = self.raster_tx.send(RasterJob { ticket: self.raster_ticket, scene, scale, keep_view: true, region: None, ctx: ctx.clone() });
