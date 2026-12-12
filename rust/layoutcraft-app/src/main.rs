@@ -25,6 +25,7 @@ mod masteredit;
 mod mcpinfo;
 mod myshapes;
 mod print;
+mod options;
 mod ribbon;
 mod settings;
 mod staging;
@@ -1031,6 +1032,30 @@ fn theme_swatches(ui: &mut egui::Ui, colours: &serde_json::Value) {
 /// Give a control that shows a letter or a drawing the name assistive technology reads.
 fn name_control(ui: &egui::Ui, response: &egui::Response, name: &str) {
     ui.ctx().accesskit_node_builder(response.id, |node| node.set_label(name));
+}
+
+/// One quick-style tile: a swatch of its fill, line, text and shadow with its name under it. The whole tile is the
+/// clickable control, so clicking the name uses the style too.
+fn quick_style_tile(ui: &mut egui::Ui, style: &serde_json::Value) -> egui::Response {
+    let enabled = ui.is_enabled();
+    let sense = if enabled { egui::Sense::click() } else { egui::Sense::hover() };
+    let (rect, response) = ui.allocate_exact_size(egui::vec2(62.0, 46.0), sense);
+    let visuals = ui.visuals();
+    let colour = |key: &str| style[key].as_str().and_then(typed_colour).map(|rgb| egui::Color32::from_rgb(rgb[0], rgb[1], rgb[2]));
+    let (fill, line, text) = (colour("fill").unwrap_or(visuals.widgets.noninteractive.weak_bg_fill), colour("line").unwrap_or(visuals.weak_text_color()), colour("text").unwrap_or(visuals.text_color()));
+    let swatch = egui::Rect::from_min_size(rect.min + egui::vec2(2.0, 2.0), egui::vec2(rect.width() - 4.0, 26.0));
+    let painter = ui.painter();
+    if style["shadow"].as_bool() == Some(true) {
+        painter.rect_filled(swatch.translate(egui::vec2(2.0, 2.0)), 2.0, egui::Color32::from_black_alpha(50));
+    }
+    painter.rect(swatch, 2.0, fill, egui::Stroke::new(1.4, line), egui::StrokeKind::Inside);
+    painter.text(swatch.center(), egui::Align2::CENTER_CENTER, "Aa", egui::FontId::proportional(13.0), text);
+    let name_colour = if enabled { visuals.text_color() } else { visuals.weak_text_color() };
+    painter.text(egui::pos2(rect.center().x, rect.bottom() - 3.0), egui::Align2::CENTER_BOTTOM, style["name"].as_str().unwrap_or(""), egui::FontId::proportional(10.0), name_colour);
+    if response.hovered() || response.has_focus() {
+        painter.rect_stroke(rect, 3.0, egui::Stroke::new(2.0, visuals.selection.stroke.color), egui::StrokeKind::Inside);
+    }
+    response
 }
 
 /// A small button that draws four lines of text as the alignment `mode` (left, center, right, justify) sets them.
@@ -2546,9 +2571,21 @@ mod equal_gap_tests {
 /// The picture "Copy as Picture" puts on the clipboard: the page drawn at twice its size (less for a very large page).
 fn page_picture(scene: &Scene) -> Result<egui::ColorImage, String> {
     let (width, height) = scene.raster_size();
-    let scale = LayoutCraftApp::raster_scale_for(width as f64, height as f64, 2.0);
+    let scale = LayoutCraftApp::raster_scale_for(width as f64, height as f64, 2.0, 8192);
     let (width, height, rgba) = render_rgba(scene, scale).map_err(|error| error.to_string())?;
     Ok(egui::ColorImage::from_rgba_unmultiplied([width as usize, height as usize], &rgba))
+}
+
+#[cfg(test)]
+mod raster_scale_tests {
+    use super::LayoutCraftApp;
+
+    #[test]
+    fn the_page_picture_never_asks_for_a_side_the_device_cannot_hold() {
+        let scale = LayoutCraftApp::raster_scale_for(2112.0, 816.0, 2.0, 2048);
+        assert!(2112.0 * scale <= 2048.0, "the picture is {scale} times the page");
+        assert!(LayoutCraftApp::raster_scale_for(500.0, 400.0, 2.0, 2048) > 1.0, "a small page is drawn sharper");
+    }
 }
 
 #[cfg(test)]
@@ -3331,6 +3368,35 @@ label"), 0.0, 0.0, 0.0, 0.0, 0).unwrap();
         assert_ne!(arrow(&driver), Some(14.0));
         choose(&mut driver, &["Styles \u{25be}", "Line ends \u{25be}", "End arrowhead", "Hollow triangle"]);
         assert_eq!(arrow(&driver), Some(14.0), "{}", driver.app.status);
+    }
+
+    #[test]
+    fn line_ends_can_be_chosen_for_connectors_not_drawn_yet() {
+        let (mut driver, ids) = Driver::new();
+        assert!(driver.app.selected.is_none(), "nothing is selected");
+        // the drop-downs are opened on the way to a command, as a person clicks them
+        let choose = |driver: &mut Driver, path: &[&str]| {
+            for label in path {
+                let found = driver.texts(label).into_iter().filter(|text| text.left() >= 0.0).min_by(|a, b| a.top().total_cmp(&b.top()));
+                let at = found.unwrap_or_else(|| panic!("nothing says {label:?}; {}", driver.app.status));
+                driver.click(at.center(), Modifiers::NONE);
+                driver.frames(3);
+            }
+        };
+        choose(&mut driver, &["Styles \u{25be}", "Line ends \u{25be}", "End arrowhead", "Crow's foot"]);
+        assert_eq!(driver.app.engine.connector_ends().end, 27, "{}", driver.app.status);
+        choose(&mut driver, &["Styles \u{25be}", "Line ends \u{25be}", "Start arrowhead", "Hollow triangle"]);
+        assert_eq!(driver.app.engine.connector_ends().begin, 14, "{}", driver.app.status);
+        // a connector made now comes with them, and making it (ends included) is one undo step
+        let depth = driver.app.engine.undo_depth();
+        let connector = driver.app.engine.add_connector(0, &ids[0], None, &ids[1], None).unwrap();
+        assert_eq!(driver.app.engine.undo_depth(), depth + 1);
+        let look: serde_json::Value = serde_json::from_str(&driver.app.engine.style_info_json(0, &connector).unwrap()).unwrap();
+        assert_eq!((look["beginArrow"].as_f64(), look["endArrow"].as_f64()), (Some(14.0), Some(27.0)), "{}", driver.app.status);
+        // and the menu has a way back to the default
+        assert_eq!(driver.app.engine.connector_ends(), layoutcraft_engine::ConnectorEnds { begin: 14, end: 27, begin_size: 2, end_size: 2 });
+        choose(&mut driver, &["Styles \u{25be}", "Line ends \u{25be}", "Back to the default ends"]);
+        assert_eq!(driver.app.engine.connector_ends(), layoutcraft_engine::ConnectorEnds::default(), "{}", driver.app.status);
     }
 
     #[test]
@@ -4245,6 +4311,309 @@ label"), 0.0, 0.0, 0.0, 0.0, 0).unwrap();
         assert!(ids.iter().all(|id| driver.app.doc_shape(id).is_some_and(|shape| shape.containers.is_empty())));
         assert_eq!(driver.app.engine.undo_depth(), depth + 1);
         assert!(driver.app.engine.disband_container(0, &ids[0]).is_err(), "not a container");
+    }
+
+    #[test]
+    fn a_containers_menu_fits_it_to_its_contents() {
+        let (mut driver, ids) = Driver::new();
+        // a frame that states the two rectangles as its members, behind them
+        let frame_id = driver.app.engine.draw(0, 0, 0.5, 2.5, 8.5, 6.0).unwrap();
+        let formula = format!("SUM(DEPENDSON(1,Sheet.{}!SheetRef(),Sheet.{}!SheetRef()))", ids[0], ids[1]);
+        let patch = layoutcraft_vsdx::writer::ShapeCellPatch::new(&frame_id).set_with_formula("Relationships", "0", formula);
+        let bytes = layoutcraft_vsdx::writer::patch_page_cells(driver.app.engine.package.as_ref().unwrap(), 0, &[patch]).unwrap();
+        driver.app.engine.open(bytes).unwrap();
+        driver.app.engine.group_op(0, 3, &frame_id).unwrap();
+        driver.app.build_page(&driver.ctx.clone(), false);
+        driver.frames(3);
+        let frame = |driver: &Driver| {
+            let shape = driver.app.doc_shape(&frame_id).unwrap();
+            (shape.x, shape.y, shape.w, shape.h)
+        };
+        let loose = frame(&driver);
+        // a right click on an empty part of the frame opens its menu, as a person does
+        let image = driver.app.image_rect(driver.app.last_viewport);
+        let inside = driver.app.doc_shape(&frame_id).map(|shape| driver.app.scene_to_screen(pos2((shape.x + shape.w / 2.0) as f32, (shape.y + 10.0) as f32), image)).unwrap();
+        driver.run(vec![Event::PointerMoved(inside)]);
+        for pressed in [true, false] {
+            driver.run(vec![Event::PointerButton { pos: inside, button: PointerButton::Secondary, pressed, modifiers: Modifiers::NONE }]);
+        }
+        driver.frames(3);
+        let depth = driver.app.engine.undo_depth();
+        let entry = *driver.texts("Fit to contents").first().expect("the container menu");
+        driver.click(entry.center(), Modifiers::NONE);
+        driver.frames(3);
+        let fitted = frame(&driver);
+        assert!(fitted.2 < loose.2 && fitted.3 < loose.3, "the frame shrinks: {fitted:?} against {loose:?}");
+        assert_eq!(driver.app.engine.undo_depth(), depth + 1, "one undo step");
+        for id in &ids {
+            let member = driver.app.doc_shape(id).unwrap();
+            assert!(member.x >= fitted.0 && member.y >= fitted.1 && member.x + member.w <= fitted.0 + fitted.2 && member.y + member.h <= fitted.1 + fitted.3, "member {id} stays inside");
+        }
+        assert!(driver.app.engine.fit_container(0, &ids[0]).is_err(), "not a container");
+        driver.app.engine.undo().unwrap();
+        driver.app.build_page(&driver.ctx.clone(), false);
+        assert_eq!(frame(&driver), loose, "undo puts the loose frame back");
+    }
+
+    #[test]
+    fn the_text_block_tool_moves_the_text_inside_a_shape() {
+        let (mut driver, ids) = Driver::new();
+        driver.frames(3);
+        let at = *driver.texts("Text Block").first().expect("the Text Block command in Tools");
+        driver.click(at.center(), Modifiers::NONE);
+        driver.frames(3);
+        assert!(driver.app.tool == super::Tool::TextBlock, "{}", driver.app.status);
+        let block = |driver: &Driver| {
+            let shape = driver.app.doc_shape(&ids[0]).expect("the shape");
+            let block = shape.text_box.as_ref().expect("a text block");
+            let value = |key: &str| block.get(key).and_then(serde_json::Value::as_f64).unwrap();
+            (value("x"), value("y"))
+        };
+        let before = block(&driver);
+        let image = driver.app.image_rect(driver.app.last_viewport);
+        let from = {
+            let shape = driver.app.doc_shape(&ids[0]).unwrap();
+            driver.app.scene_to_screen(pos2((shape.x + shape.w / 2.0) as f32, (shape.y + shape.h / 2.0) as f32), image)
+        };
+        let to = from + vec2(30.0, -12.0);
+        let (from_scene, to_scene) = (driver.app.screen_to_scene(from, image), driver.app.screen_to_scene(to, image));
+        let wanted = (to_scene.x - from_scene.x, to_scene.y - from_scene.y);
+        let depth = driver.app.engine.undo_depth();
+        driver.run(vec![Event::PointerMoved(from)]);
+        driver.run(vec![Event::PointerButton { pos: from, button: PointerButton::Primary, pressed: true, modifiers: Modifiers::NONE }]);
+        for step in 1..=6 {
+            driver.run(vec![Event::PointerMoved(from + (to - from) * (step as f32 / 6.0))]);
+        }
+        driver.run(vec![Event::PointerButton { pos: to, button: PointerButton::Primary, pressed: false, modifiers: Modifiers::NONE }]);
+        driver.frames(3);
+        let after = block(&driver);
+        assert!((after.0 - before.0 - f64::from(wanted.0)).abs() < 1.0 && (after.1 - before.1 - f64::from(wanted.1)).abs() < 1.0, "{before:?} -> {after:?}, wanted {wanted:?}: {}", driver.app.status);
+        assert_eq!(driver.app.engine.undo_depth(), depth + 1, "one undo step: {}", driver.app.status);
+    }
+
+    #[test]
+    fn edit_points_move_and_delete_a_freeform_point_in_one_step_each() {
+        let (mut driver, _ids) = Driver::new();
+        let polyline = driver.app.engine.draw_polyline(0, &[(1.0, 1.0), (3.0, 2.0), (5.0, 1.0), (7.0, 2.0)], false).unwrap();
+        driver.app.build_page(&driver.ctx.clone(), false);
+        driver.app.selected = Some(polyline.clone());
+        driver.frames(3);
+        let choose = |driver: &mut Driver, label: &str| {
+            if driver.texts(label).is_empty() {
+                let menu = *driver.texts("Shapes \u{25be}").first().expect("the Shapes menu");
+                driver.click(menu.center(), Modifiers::NONE);
+                driver.frames(3);
+            }
+            let at = *driver.texts(label).first().unwrap_or_else(|| panic!("nothing says {label:?}"));
+            driver.click(at.center(), Modifiers::NONE);
+            driver.frames(3);
+        };
+        choose(&mut driver, "Edit Points");
+        assert!(driver.app.edit_points, "{}", driver.app.status);
+        let points = |driver: &Driver| -> Vec<(f64, f64)> {
+            let value: serde_json::Value = serde_json::from_str(&driver.app.engine.freeform_points_json(0, &polyline).unwrap()).unwrap();
+            value["points"].as_array().unwrap().iter().map(|point| (point[0].as_f64().unwrap(), point[1].as_f64().unwrap())).collect()
+        };
+        let before = points(&driver);
+        assert_eq!(before.len(), 4);
+        let cached = driver.app.edit_points_cache.as_ref().expect("the handles").1.clone();
+        let image = driver.app.image_rect(driver.app.last_viewport);
+        let from = driver.app.scene_rect_to_screen(egui::Rect::from_min_size(cached[1].1, egui::Vec2::ZERO), image).center();
+        let to = from + vec2(24.0, 0.0);
+        let depth = driver.app.engine.undo_depth();
+        driver.run(vec![Event::PointerMoved(from)]);
+        driver.run(vec![Event::PointerButton { pos: from, button: PointerButton::Primary, pressed: true, modifiers: Modifiers::NONE }]);
+        for step in 1..=6 {
+            driver.run(vec![Event::PointerMoved(from + (to - from) * (step as f32 / 6.0))]);
+        }
+        driver.run(vec![Event::PointerButton { pos: to, button: PointerButton::Primary, pressed: false, modifiers: Modifiers::NONE }]);
+        driver.frames(3);
+        let moved = points(&driver);
+        assert!(moved[1].0 > before[1].0 + 0.1, "{before:?} -> {moved:?}: {}", driver.app.status);
+        assert_eq!(driver.app.engine.undo_depth(), depth + 1, "moving one point is one step");
+        // a click chooses a point, and Delete removes it
+        let cached = driver.app.edit_points_cache.as_ref().expect("the handles").1.clone();
+        let at = driver.app.scene_rect_to_screen(egui::Rect::from_min_size(cached[1].1, egui::Vec2::ZERO), image).center();
+        driver.click(at, Modifiers::NONE);
+        driver.frames(3);
+        let depth = driver.app.engine.undo_depth();
+        driver.key(Key::Delete, Modifiers::NONE);
+        driver.frames(3);
+        assert_eq!(points(&driver).len(), 3, "{}", driver.app.status);
+        assert_eq!(driver.app.engine.undo_depth(), depth + 1, "deleting one point is one step");
+    }
+
+    #[test]
+    fn fit_curve_smooths_the_selected_polyline_in_one_step() {
+        let (mut driver, _ids) = Driver::new();
+        let polyline = driver.app.engine.draw_polyline(0, &[(1.0, 1.0), (3.0, 2.0), (5.0, 1.0), (7.0, 2.0), (9.0, 1.0)], false).unwrap();
+        driver.app.build_page(&driver.ctx.clone(), false);
+        driver.app.selected = Some(polyline);
+        driver.frames(3);
+        let menu = *driver.texts("Shapes \u{25be}").first().expect("the Shapes menu");
+        driver.click(menu.center(), Modifiers::NONE);
+        driver.frames(3);
+        let depth = driver.app.engine.undo_depth();
+        let at = *driver.texts("Fit Curve").first().expect("the Fit Curve command");
+        driver.click(at.center(), Modifiers::NONE);
+        driver.frames(3);
+        assert!(driver.app.status.contains("Fitted"), "{}", driver.app.status);
+        assert_eq!(driver.app.engine.undo_depth(), depth + 1, "{}", driver.app.status);
+    }
+
+    #[test]
+    fn options_customise_the_quick_toolbar_and_the_ribbon() {
+        let (mut driver, _ids) = Driver::new();
+        driver.app.options_open = true;
+        driver.frames(3);
+        assert!(!driver.texts("Quick access toolbar").is_empty() && !driver.texts("Restore the defaults").is_empty());
+        assert_eq!(driver.app.qat_commands, ["save", "undo", "redo"]);
+        let remove = *driver.texts("Remove").first().expect("the first Remove button");
+        driver.click(remove.center(), Modifiers::NONE);
+        driver.frames(3);
+        assert_eq!(driver.app.qat_commands, ["undo", "redo"], "{}", driver.app.status);
+        // the ribbon leaves out a hidden command
+        let shown = |driver: &Driver| {
+            driver.app.ribbon.tabs.iter().flat_map(|tab| &tab.groups).flat_map(|group| &group.items).flat_map(|item| match item {
+                super::ribbon::Item::Command { id } => std::slice::from_ref(id),
+                super::ribbon::Item::Menu { ids, .. } => ids.as_slice(),
+            }).any(|id| id == "paste")
+        };
+        assert!(shown(&driver));
+        driver.app.hidden_commands.insert("paste".to_string());
+        driver.app.rebuild_ribbon();
+        assert!(!shown(&driver), "Paste is hidden");
+        // and the defaults bring everything back
+        let at = *driver.texts("Restore the defaults").first().expect("the Restore button");
+        driver.click(at.center(), Modifiers::NONE);
+        driver.frames(3);
+        assert_eq!(driver.app.qat_commands, ["save", "undo", "redo"]);
+        assert!(driver.app.hidden_commands.is_empty() && shown(&driver));
+    }
+
+    #[test]
+    fn print_preview_draws_the_page_and_steps_through_the_pages() {
+        let (mut driver, _ids) = Driver::new();
+        driver.app.open_print_preview();
+        driver.frames(3);
+        assert!(driver.app.print_preview_open, "{}", driver.app.status);
+        assert!(driver.app.print_preview.as_ref().and_then(|preview| preview.texture.as_ref()).is_some(), "the page is drawn");
+        assert!(!driver.texts("Page 1 of 1").is_empty(), "the page count");
+        // a second page can be stepped to
+        driver.app.engine.page_op(1, 0, 0, "Page-2").unwrap();
+        driver.app.build_page(&driver.ctx.clone(), false);
+        driver.frames(3);
+        assert!(!driver.texts("Page 1 of 2").is_empty(), "{}", driver.app.status);
+        let at = *driver.texts("Next page").first().expect("the Next page button");
+        driver.click(at.center(), Modifiers::NONE);
+        driver.frames(4);
+        assert_eq!(driver.app.print_preview.as_ref().map(|preview| preview.page), Some(1));
+        assert!(!driver.texts("Page 2 of 2").is_empty(), "{}", driver.app.status);
+    }
+
+    #[test]
+    fn page_breaks_show_where_a_wide_page_is_cut() {
+        let (mut driver, _ids) = Driver::new();
+        driver.app.engine.page_op(6, 0, 0, "22,8.5").unwrap();
+        driver.app.build_page(&driver.ctx.clone(), false);
+        driver.frames(3);
+        assert!(!driver.app.page_breaks.0.is_empty(), "a page wider than its paper is cut across");
+        let view = *driver.texts("View").first().expect("the View tab");
+        driver.click(view.center(), Modifiers::NONE);
+        driver.frames(3);
+        let at = *driver.texts("Page Breaks").first().expect("the Page Breaks switch");
+        driver.click(at.center(), Modifiers::NONE);
+        driver.frames(3);
+        assert!(driver.app.show_breaks, "{}", driver.app.status);
+        assert!(driver.drawn.iter().any(|clipped| matches!(&clipped.shape, egui::Shape::LineSegment { stroke, .. } if stroke.color == super::appearance::mark::BREAK)), "the break lines are drawn");
+    }
+
+    #[test]
+    fn the_design_tabs_backgrounds_open_and_the_paper_colour_changes_only_the_view() {
+        let (mut driver, _ids) = Driver::new();
+        let design = driver.texts("Design")[0];
+        driver.click(design.center(), Modifiers::NONE);
+        driver.frames(3);
+        assert!(!driver.texts("Background page").is_empty() && !driver.texts("Paper colour").is_empty(), "the Backgrounds group has both");
+        // the paper colour is the view's, not the drawing's
+        let at = driver.texts("Paper colour")[0];
+        driver.click(at.center(), Modifiers::NONE);
+        driver.frames(3);
+        assert!(driver.app.paper_open);
+        let before = driver.app.engine.export().unwrap().to_vec();
+        driver.app.paper_draft = [240, 230, 200];
+        let apply = driver.texts("Apply")[0];
+        driver.click(apply.center(), Modifiers::NONE);
+        driver.frames(3);
+        assert_eq!((driver.app.paper_colour, driver.app.scene.as_ref().unwrap().background.as_str()), ([240, 230, 200], "#f0e6c8"));
+        assert_eq!(driver.app.engine.export().unwrap().to_vec(), before, "the file is not changed");
+        assert!(driver.app.status.contains("not changed"), "{}", driver.app.status);
+        // the background page window is the other entry of the group
+        let at = driver.texts("Background page")[0];
+        driver.click(at.center(), Modifiers::NONE);
+        driver.frames(3);
+        assert!(driver.app.background_open && !driver.texts("Make this page a background page").is_empty());
+    }
+
+    #[test]
+    fn the_ribbon_locks_and_unlocks_the_selection_in_one_step_each() {
+        let (mut driver, ids) = Driver::new();
+        driver.app.selected = Some(ids[0].clone());
+        driver.frames(3);
+        let locked = |driver: &Driver| -> bool {
+            let frames: serde_json::Value = serde_json::from_str(&driver.app.engine.group_info_json(0).unwrap()).unwrap();
+            frames.as_array().unwrap().iter().find(|frame| frame["id"].as_str() == Some(ids[0].as_str())).unwrap()["locked"].as_bool() == Some(true)
+        };
+        assert!(!locked(&driver) && !driver.app.selection_locked());
+        let depth = driver.app.engine.undo_depth();
+        let at = *driver.texts("Lock").first().expect("the Lock command in Arrange");
+        driver.click(at.center(), Modifiers::NONE);
+        driver.frames(3);
+        assert!(locked(&driver) && driver.app.selection_locked(), "{}", driver.app.status);
+        assert_eq!(driver.app.engine.undo_depth(), depth + 1, "{}", driver.app.status);
+        let at = *driver.texts("Lock").first().expect("the Lock command in Arrange");
+        driver.click(at.center(), Modifiers::NONE);
+        driver.frames(3);
+        assert!(!locked(&driver) && !driver.app.selection_locked(), "{}", driver.app.status);
+        assert_eq!(driver.app.engine.undo_depth(), depth + 2, "{}", driver.app.status);
+    }
+
+    #[test]
+    fn the_shape_styles_gallery_applies_a_quick_style_in_one_step() {
+        let (mut driver, ids) = Driver::new();
+        driver.app.selected = Some(ids[0].clone());
+        driver.frames(3);
+        let styles = *driver.texts("Styles \u{25be}").first().expect("the Shape Styles menu");
+        driver.click(styles.center(), Modifiers::NONE);
+        driver.frames(3);
+        assert!(!driver.texts("Quick styles").is_empty(), "the gallery leads the menu");
+        let depth = driver.app.engine.undo_depth();
+        let tile = *driver.texts("Blue accent").first().expect("a quick style tile");
+        driver.click(tile.center(), Modifiers::NONE);
+        driver.frames(3);
+        assert_eq!(driver.app.doc_shape(&ids[0]).unwrap().fill.as_deref(), Some("#dbeafe"), "{}", driver.app.status);
+        assert_eq!(driver.app.engine.undo_depth(), depth + 1, "one undo step: {}", driver.app.status);
+    }
+
+    #[test]
+    fn the_container_settings_window_shows_the_margin_and_the_growth_setting() {
+        let (mut driver, ids) = Driver::new();
+        let made = driver.app.engine.insert_container(0, &ids).unwrap();
+        driver.app.build_page(&driver.ctx.clone(), false);
+        driver.app.selected = Some(made.clone());
+        driver.frames(2);
+        driver.app.open_container_settings();
+        driver.frames(3);
+        assert!(driver.app.container_open, "{}", driver.app.status);
+        assert!(!driver.texts("Margin").is_empty() && !driver.texts("Grow as needed when a shape joins").is_empty() && !driver.texts("Styles...").is_empty());
+        assert!(driver.app.container_draft.as_ref().is_some_and(|draft| draft.id == made && draft.grows));
+        // a shape that is no container has no window to show
+        driver.app.container_open = false;
+        driver.app.container_draft = None;
+        let loose = driver.app.engine.draw(0, 0, 8.0, 1.0, 9.0, 2.0).unwrap();
+        driver.app.selected = Some(loose);
+        driver.app.open_container_settings();
+        assert!(!driver.app.container_open && driver.app.status.contains("not a container"), "{}", driver.app.status);
     }
 
     #[test]
@@ -6056,6 +6425,10 @@ enum DragMode {
     Lasso,
     /// Drag one end of the selected connector (`App::conn_end` says which): glue it to a shape / connection point, or leave it loose.
     ConnEnd,
+    /// Drag a shape's text block inside it (`App::preview` is the block's box).
+    TextBlock,
+    /// Drag point `index` of the selected freeform.
+    Vertex(usize),
 }
 
 /// A connector end being dragged: which end, and where the other end stays (scene px).
@@ -6114,6 +6487,8 @@ enum Tool {
     ConnectionPoint,
     /// A drag draws a free loop and selects what lies inside it.
     Lasso,
+    /// Moves the text block inside a shape.
+    TextBlock,
 }
 
 /// One open stencil of the Shapes pane: the engine's slot number, its title and its masters (id, name).
@@ -6220,6 +6595,14 @@ struct ColourDraft {
     text: String,
     refused: bool,
     focus: bool,
+}
+
+/// The Container settings window: which container, the margin it leaves and whether it grows as needed.
+#[derive(Clone)]
+struct ContainerDraft {
+    id: String,
+    margin: f64,
+    grows: bool,
 }
 
 #[cfg(test)]
@@ -6395,6 +6778,15 @@ struct LayoutCraftApp {
     zoom_draft: Option<ZoomDraft>,
     /// The window for another fill or line colour, while it is open.
     colour_draft: Option<ColourDraft>,
+    /// The Container settings window is open, and what it shows.
+    container_open: bool,
+    container_draft: Option<ContainerDraft>,
+    /// The Background page window is open.
+    background_open: bool,
+    /// The Paper colour window is open; the colour the view uses, and the one being picked.
+    paper_open: bool,
+    paper_colour: [u8; 3],
+    paper_draft: [u8; 3],
     /// Where a box being dragged with the magnifier (Ctrl+Shift) began.
     magnify_from: Option<egui::Pos2>,
     /// The Shapes panel is narrowed to a column.
@@ -6470,6 +6862,17 @@ struct LayoutCraftApp {
     find: Option<Find>,
     /// (selected ids, whether all their text is struck through) for the Strike button.
     struck_cache: Option<(String, [bool; 5])>,
+    /// The shapes of the shown page that are locked (position, size, rotation, delete), as the page was built.
+    locked_shapes: std::collections::BTreeSet<String>,
+    /// The Edit Points mode is on: the selected freeform shows its points, and a point can be dragged or deleted.
+    edit_points: bool,
+    /// The shown shape's points for Edit Points: (page, shape, undo depth), the points in scene pixels, and closed.
+    edit_points_cache: Option<((usize, String, usize), Vec<(usize, egui::Pos2)>, bool)>,
+    /// The point last pressed in Edit Points: its shape and index.
+    selected_vertex: Option<(String, usize)>,
+    /// View > Page Breaks is on, and where the printer cuts the page (scene pixels: x from the left, y from the top).
+    show_breaks: bool,
+    page_breaks: (Vec<f32>, Vec<f32>),
     page_setup_open: bool,
     check_open: bool,
     shapes_open: bool,
@@ -6512,6 +6915,13 @@ struct LayoutCraftApp {
     export_open: bool,
     /// File > Print: the dialog, and what it was set to (print.rs).
     print_open: bool,
+    /// The Print Preview window is open, and what it shows.
+    print_preview_open: bool,
+    print_preview: Option<print::Preview>,
+    /// The Options window is open; the quick access toolbar's commands and the ribbon commands left out.
+    options_open: bool,
+    hidden_commands: std::collections::BTreeSet<String>,
+    qat_commands: Vec<String>,
     #[cfg(not(windows))]
     print_printers: print::Printers,
     /// The chosen printer; `None` is the default one.
@@ -6626,6 +7036,12 @@ impl LayoutCraftApp {
             wheel_zooms: false,
             zoom_draft: None,
             colour_draft: None,
+            container_open: false,
+            container_draft: None,
+            background_open: false,
+            paper_open: false,
+            paper_colour: [255, 255, 255],
+            paper_draft: [255, 255, 255],
             magnify_from: None,
             shapes_minimised: false,
             open_stencil_shown: None,
@@ -6674,6 +7090,12 @@ impl LayoutCraftApp {
             change_shape: false,
             find: None,
             struck_cache: None,
+            locked_shapes: Default::default(),
+            edit_points: false,
+            edit_points_cache: None,
+            selected_vertex: None,
+            show_breaks: false,
+            page_breaks: (Vec::new(), Vec::new()),
             page_setup_open: false,
             check_open: false,
             shapes_open: true,
@@ -6704,6 +7126,11 @@ impl LayoutCraftApp {
             armed_master: None,
             export_open: false,
             print_open: false,
+            print_preview_open: false,
+            print_preview: None,
+            options_open: false,
+            hidden_commands: Default::default(),
+            qat_commands: options::default_qat(),
             #[cfg(not(windows))]
             print_printers: print::Printers::default(),
             #[cfg(not(windows))]
@@ -6744,6 +7171,7 @@ impl LayoutCraftApp {
             app.load(&cc.egui_ctx, Path::new(&path));
         }
         // portable mode asked for but its folder cannot be written: the settings go elsewhere, and the user has to know
+        app.restore_ribbon_options();
         if let Some(notice) = &settings::place().notice {
             app.status = format!("{notice} {}", app.status);
         }
@@ -6967,6 +7395,7 @@ impl LayoutCraftApp {
         let _timer = Timer::new("build_page (whole)", 0.0);
         self.sites_cache.clear();
         self.struck_cache = None;
+        self.locked_shapes.clear();
         if let Some(pane) = self.sheet_pane.as_mut() {
             pane.key = None;
         }
@@ -6991,18 +7420,40 @@ impl LayoutCraftApp {
             }
         }
         self.page_paper = document.pages.get(self.page_index).map_or(1.0, |page| page.scale).max(1e-6);
+        self.page_breaks = self
+            .engine
+            .page_breaks_json(self.page_index)
+            .ok()
+            .and_then(|text| serde_json::from_str::<serde_json::Value>(&text).ok())
+            .map(|value| {
+                let (ppi, height) = (self.ppi(), self.page_height_in);
+                let across = value["x"].as_array().map(|list| list.iter().filter_map(|at| at.as_f64().map(|at| (at * ppi) as f32)).collect()).unwrap_or_default();
+                let down = value["y"].as_array().map(|list| list.iter().filter_map(|at| at.as_f64().map(|at| ((height - at) * ppi) as f32)).collect()).unwrap_or_default();
+                (across, down)
+            })
+            .unwrap_or_default();
         let scene_timer = Timer::new("  scene_from_document", 0.0);
-        let scene = match self.page_scene(document) {
+        let mut scene = match self.page_scene(document) {
             Ok(scene) => scene,
             Err(error) => {
                 self.status = format!("Could not build page scene: {error}");
                 return;
             }
         };
+        // the view's paper colour (Design > Paper colour); the drawing, its export and its print stay white
+        scene.background = hex(self.paper_colour);
         drop(scene_timer);
         let keep_view = !reset_view;
         self.font_warnings = scene_font_substitutions(&scene);
         self.scene = Some(scene);
+        self.locked_shapes = self
+            .engine
+            .group_info_json(self.page_index)
+            .ok()
+            .and_then(|text| serde_json::from_str::<serde_json::Value>(&text).ok())
+            .and_then(|frames| frames.as_array().cloned())
+            .map(|frames| frames.iter().filter(|frame| frame["locked"].as_bool() == Some(true)).filter_map(|frame| frame["id"].as_str().map(str::to_string)).collect())
+            .unwrap_or_default();
         if keep_view && self.texture.is_some() {
             // an edit: the old picture stays on screen until the new one is drawn on the raster thread
             self.clear_detail();
@@ -7022,10 +7473,12 @@ impl LayoutCraftApp {
 
     /// The raster scale for a page of `w` x `h` scene px that wants `wanted` device pixels per scene pixel: never below what the page always had
     /// (1.0, less for huge pages: 8192 px on the long side) and capped by 8192 px on the long side and about 24 million pixels.
-    fn raster_scale_for(w: f64, h: f64, wanted: f64) -> f64 {
+    fn raster_scale_for(w: f64, h: f64, wanted: f64, max_side: usize) -> f64 {
         let longest = w.max(h).max(1.0);
-        let base = (8192.0 / longest).min(1.0);
-        let cap = (8192.0 / longest).min((24.0e6 / (w.max(1.0) * h.max(1.0))).sqrt()).max(base);
+        // never ask for a texture side the graphics device cannot hold (2048 on some Windows devices)
+        let limit = (max_side as f64 - 0.5).max(1.0);
+        let base = (limit / longest).min(1.0);
+        let cap = (limit / longest).min((24.0e6 / (w.max(1.0) * h.max(1.0))).sqrt()).max(base);
         wanted.clamp(base, cap)
     }
 
@@ -7039,7 +7492,7 @@ impl LayoutCraftApp {
         self.raster_inflight = false;
         self.clear_detail();
         let (width, height) = scene.raster_size();
-        let raster_scale = Self::raster_scale_for(width as f64, height as f64, self.wanted_raster);
+        let raster_scale = Self::raster_scale_for(width as f64, height as f64, self.wanted_raster, ctx.input(|input| input.max_texture_side));
         let render_timer = Timer::new("  render_rgba", 0.0);
         let rendered = render_rgba(&scene, raster_scale);
         drop(render_timer);
@@ -7071,7 +7524,7 @@ impl LayoutCraftApp {
             return;
         };
         let (width, height) = scene.raster_size();
-        let scale = Self::raster_scale_for(width as f64, height as f64, self.wanted_raster);
+        let scale = Self::raster_scale_for(width as f64, height as f64, self.wanted_raster, ctx.input(|input| input.max_texture_side));
         self.raster_ticket += 1;
         self.raster_inflight = true;
         let _ = self.raster_tx.send(RasterJob { ticket: self.raster_ticket, scene, scale, keep_view: true, region: None, ctx: ctx.clone() });
@@ -7385,6 +7838,174 @@ impl LayoutCraftApp {
         let result = self.engine.set_container_lock(self.page_index, &id, locked);
         let selected = self.selected.clone();
         self.finish_edit(ctx, result, if locked { "Locked the container: its members stay as they are" } else { "Unlocked the container" }, selected);
+    }
+
+    /// Resize the selected container around what it holds, margins and heading room included (one undo step).
+    fn fit_container(&mut self, ctx: &egui::Context) {
+        let Some((id, _)) = self.selected_container() else {
+            self.status = "Select a container first.".to_string();
+            return;
+        };
+        let result = self.engine.fit_container(self.page_index, &id);
+        self.finish_edit(ctx, result, "Fitted the container to its contents", Some(id));
+    }
+
+    /// Show the selected container's margin and resize setting.
+    fn open_container_settings(&mut self) {
+        let Some(id) = self.selected.clone().and_then(|id| self.whole(std::slice::from_ref(&id)).pop()) else {
+            self.status = "Select a container first.".to_string();
+            return;
+        };
+        match self.engine.container_settings(self.page_index, &id) {
+            Some((margin, grows)) => {
+                self.container_draft = Some(ContainerDraft { id, margin, grows });
+                self.container_open = true;
+            }
+            None => self.status = "This shape is not a container.".to_string(),
+        }
+    }
+
+    /// The Container settings window: the margin a container leaves round its members, and whether it grows when a
+    /// shape joins it. Each change is one undo step; the frame itself is left where it is (Fit to contents uses the new
+    /// margin).
+    fn draw_container_window(&mut self, ctx: &egui::Context) {
+        if !self.container_open {
+            return;
+        }
+        let Some(mut draft) = self.container_draft.clone() else {
+            self.container_open = false;
+            return;
+        };
+        // a container that went away (undo, another page) closes the window
+        if self.engine.container_settings(self.page_index, &draft.id).is_none() {
+            self.container_open = false;
+            self.container_draft = None;
+            return;
+        }
+        let (mut open, mut margin_changed, mut grows_changed) = (true, false, false);
+        egui::Window::new("Container").open(&mut open).collapsible(false).resizable(false).show(ctx, |ui| {
+            ui.label("This container only; what it holds is not changed.");
+            ui.horizontal(|ui| {
+                let label = ui.label("Margin");
+                let field = ui
+                    .add(egui::DragValue::new(&mut draft.margin).range(0.0..=5.0).speed(0.01).suffix(" in").update_while_editing(false))
+                    .labelled_by(label.id);
+                ui.ctx().accesskit_node_builder(field.id, |node| node.set_label("Container margin in inches"));
+                if field.changed() {
+                    margin_changed = true;
+                }
+            });
+            ui.label(egui::RichText::new("Fit to contents uses this margin.").small().weak());
+            if ui.checkbox(&mut draft.grows, "Grow as needed when a shape joins").on_hover_text("Take the room the margin and heading need, and never shrink").changed() {
+                grows_changed = true;
+            }
+            ui.separator();
+            ui.horizontal(|ui| {
+                if ui.button("Styles...").on_hover_text("Apply one of the drawing's styles to this container").clicked() {
+                    self.selected = Some(draft.id.clone());
+                    self.extra_selected.clear();
+                    self.style_pick = Some(styles::StylePick::default());
+                }
+            });
+            ui.label(egui::RichText::new("LayoutCraft has one container look; line, fill and text come from the drawing's styles.").small().weak());
+        });
+        if margin_changed {
+            let result = self.engine.set_container_margin(self.page_index, &draft.id, draft.margin);
+            self.finish_edit(ctx, result, "Changed the container's margin", Some(draft.id.clone()));
+        }
+        if grows_changed {
+            let result = self.engine.set_container_resize(self.page_index, &draft.id, draft.grows);
+            self.finish_edit(ctx, result, if draft.grows { "The container grows as needed now" } else { "The container keeps its size when a shape joins" }, Some(draft.id.clone()));
+        }
+        self.container_draft = Some(draft);
+        self.container_open = open;
+    }
+
+    /// The Background page window: what lies beneath the shown page, and the way to make the shown page a background
+    /// page (the page tab and Page Setup offered this before; the Design tab's Backgrounds group now has an entry).
+    fn draw_background_window(&mut self, ctx: &egui::Context) {
+        if !self.background_open {
+            return;
+        }
+        let info: serde_json::Value = self.engine.background_info_json().ok().and_then(|text| serde_json::from_str(&text).ok()).unwrap_or_default();
+        let assigned = info["assigned"][self.page_index].as_str().unwrap_or("").to_string();
+        let pages: Vec<(String, String)> = info["backgrounds"].as_array().map_or_else(Vec::new, |list| {
+            list.iter().filter_map(|page| Some((page["id"].as_str()?.to_string(), page["name"].as_str()?.to_string()))).collect()
+        });
+        let (mut open, mut chosen) = (true, assigned.clone());
+        let mut make_background = false;
+        egui::Window::new("Background page").open(&mut open).collapsible(false).resizable(false).show(ctx, |ui| {
+            ui.label("A background page has no tab of its own; Page Setup shows which page it lies beneath.");
+            ui.horizontal(|ui| {
+                let label = ui.label("Shown beneath this page");
+                let shown = pages.iter().find(|(id, _)| *id == chosen).map_or("None", |(_, name)| name.as_str());
+                egui::ComboBox::from_id_salt("background-page").selected_text(shown).show_ui(ui, |ui| {
+                    ui.selectable_value(&mut chosen, String::new(), "None");
+                    for (id, name) in &pages {
+                        ui.selectable_value(&mut chosen, id.clone(), name);
+                    }
+                })
+                .response
+                .labelled_by(label.id);
+            });
+            if pages.is_empty() {
+                ui.label(egui::RichText::new("No background pages yet.").small().weak());
+            }
+            if ui.button("Make this page a background page").on_hover_text("It leaves the tabs; Page Setup makes it an ordinary page again").clicked() {
+                make_background = true;
+            }
+            if ui.button("Paper colour...").clicked() {
+                self.paper_draft = self.paper_colour;
+                self.paper_open = true;
+            }
+        });
+        if chosen != assigned {
+            let result = self.engine.page_op(12, self.page_index, 0, &chosen).map(|_| ());
+            self.finish_edit(ctx, result, if chosen.is_empty() { "The page has no background page now" } else { "Background page set" }, self.selected.clone());
+        }
+        if make_background {
+            let result = self.engine.page_op(13, self.page_index, 0, "").map(|_| ());
+            self.finish_edit(ctx, result, "Made a background page (Page Setup makes it ordinary again)", None);
+            open = false;
+        }
+        self.background_open = open && !ctx.input(|input| input.key_pressed(egui::Key::Escape));
+    }
+
+    /// The Paper colour window: the colour the view draws the page on. The drawing, its export and its print keep their
+    /// own paper colour, as the web shell's paper colour did.
+    fn draw_paper_window(&mut self, ctx: &egui::Context) {
+        if !self.paper_open {
+            return;
+        }
+        let (mut open, mut apply, mut white, mut cancel) = (true, false, false, false);
+        egui::Window::new("Paper colour").open(&mut open).collapsible(false).resizable(false).show(ctx, |ui| {
+            ui.label("Only the view: the drawing, its export and its print are not changed.");
+            let [r, g, b] = self.paper_draft;
+            let mut colour = egui::Color32::from_rgb(r, g, b);
+            if egui::widgets::color_picker::color_picker_color32(ui, &mut colour, egui::widgets::color_picker::Alpha::Opaque) {
+                self.paper_draft = [colour.r(), colour.g(), colour.b()];
+            }
+            ui.horizontal(|ui| {
+                white = ui.button("White").clicked();
+                apply = ui.button("Apply").clicked();
+                cancel = ui.button("Cancel").clicked();
+            });
+        });
+        if white {
+            self.paper_draft = [255, 255, 255];
+        }
+        if cancel {
+            open = false;
+        }
+        if apply {
+            self.paper_colour = self.paper_draft;
+            open = false;
+            if self.texture.is_some() {
+                self.build_page(ctx, false);
+            }
+            self.status = "Paper colour changed for the view; the drawing is not changed".to_string();
+        }
+        self.paper_open = open && !ctx.input(|input| input.key_pressed(egui::Key::Escape));
     }
 
     fn disband_container(&mut self, ctx: &egui::Context) {
@@ -7918,6 +8539,35 @@ impl LayoutCraftApp {
             }
             return;
         }
+        if self.tool == Tool::TextBlock {
+            let Some(id) = self.pick_shape(scene_pointer) else {
+                self.status = "Click a shape's text to move its text block.".to_string();
+                return;
+            };
+            let Some(shape) = self.doc_shape(&id) else { return };
+            let block = shape.text_box.as_ref();
+            let value = |key: &str, fallback: f64| block.and_then(|block| block.get(key)).and_then(serde_json::Value::as_f64).unwrap_or(fallback);
+            let rect = egui::Rect::from_min_size(
+                egui::pos2((shape.x + value("x", 0.0)) as f32, (shape.y + value("y", 0.0)) as f32),
+                egui::vec2(value("w", shape.w) as f32, value("h", shape.h) as f32),
+            );
+            self.selected = Some(id.clone());
+            self.extra_selected.clear();
+            self.drag = Some(DragState { visio_id: id, mode: DragMode::TextBlock, start_pointer: scene_pointer, end_pointer: scene_pointer, start_rect: rect });
+            self.preview = Some(rect);
+            self.status = "Drag the text block; release to place it.".to_string();
+            return;
+        }
+        if self.edit_points {
+            if let Some((id, index)) = self.edit_point_at(scene_pointer) {
+                self.selected_vertex = Some((id.clone(), index));
+                let start = egui::Rect::from_min_size(scene_pointer, egui::Vec2::ZERO);
+                self.drag = Some(DragState { visio_id: id, mode: DragMode::Vertex(index), start_pointer: scene_pointer, end_pointer: scene_pointer, start_rect: start });
+                self.status = "Drag the point; Delete removes it.".to_string();
+                return;
+            }
+            self.selected_vertex = None;
+        }
         if self.press_connect_arrow(pointer, image_rect) {
             return;
         }
@@ -8053,6 +8703,8 @@ impl LayoutCraftApp {
                 }
                 start_rect
             }
+            DragMode::TextBlock => egui::Rect::from_min_size(drag.start_rect.min + (pointer - drag.start_pointer), drag.start_rect.size()),
+            DragMode::Vertex(_) => egui::Rect::from_min_size(pointer, egui::Vec2::ZERO),
             DragMode::Move => {
                 let raw = pointer - drag.start_pointer;
                 let (mut delta, mut found) = self.snapped_move(drag.start_rect, raw);
@@ -8075,7 +8727,7 @@ impl LayoutCraftApp {
                 }
             }
         };
-        self.preview = Some(rect);
+        self.preview = if matches!(drag.mode, DragMode::Vertex(_)) { None } else { Some(rect) };
         self.snap_guide = guides;
         // the connectors glued to the shapes being moved follow live (Engine::preview_move keeps its editor between calls)
         let move_start = match &self.drag {
@@ -8118,6 +8770,17 @@ impl LayoutCraftApp {
             self.preview = None;
             return;
         };
+        if let DragMode::Vertex(index) = drag.mode {
+            self.preview = None;
+            if drag.end_pointer.distance(drag.start_pointer) < 0.5 {
+                return;
+            }
+            let ppi = self.ppi();
+            let text = format!("{}|{}|{}|{}", drag.visio_id, index, f64::from(drag.end_pointer.x) / ppi, self.page_height_in - f64::from(drag.end_pointer.y) / ppi);
+            let result = self.engine.page_op(27, self.page_index, 0, &text).map(|_| ());
+            self.finish_edit(ctx, result, "Moved the point", Some(drag.visio_id));
+            return;
+        }
         let Some(rect) = self.preview.take() else {
             return;
         };
@@ -8165,6 +8828,17 @@ impl LayoutCraftApp {
             self.begin_master();
             return;
         }
+        if drag.mode == DragMode::TextBlock {
+            let delta = drag.end_pointer - drag.start_pointer;
+            if delta.length() < 0.5 {
+                return;
+            }
+            let ppi = self.ppi();
+            let text = format!("{}|{}|{}", drag.visio_id, f64::from(delta.x) / ppi, -f64::from(delta.y) / ppi);
+            let result = self.engine.page_op(41, self.page_index, 0, &text).map(|_| ());
+            self.finish_edit(ctx, result, "Moved the text block", Some(drag.visio_id));
+            return;
+        }
         let changed = (rect.min - drag.start_rect.min).length() > 0.4
             || (rect.size() - drag.start_rect.size()).length() > 0.4;
         if !changed {
@@ -8177,7 +8851,7 @@ impl LayoutCraftApp {
         let verb = match drag.mode {
             DragMode::Move => "Moved",
             DragMode::Resize(_) => "Resized",
-            DragMode::Draw(_) | DragMode::Connect | DragMode::Rotate | DragMode::Marquee | DragMode::Lasso | DragMode::ConnEnd => "Drew",
+            DragMode::Draw(_) | DragMode::Connect | DragMode::Rotate | DragMode::Marquee | DragMode::Lasso | DragMode::ConnEnd | DragMode::TextBlock | DragMode::Vertex(_) => "Drew",
         };
         let resized = matches!(drag.mode, DragMode::Resize(_));
         self.commit_rect(ctx, &drag.visio_id, rect, verb, resized);
@@ -8820,8 +9494,8 @@ impl LayoutCraftApp {
                 titlebar::app_icon(ui, ui.spacing().interact_size.y + 4.0);
             }
             let compact = std::mem::replace(&mut self.ribbon_compact, true);
-            for id in ["save", "undo", "redo"] {
-                self.ribbon_button(ui, &ctx, id, action);
+            for id in self.qat_commands.clone() {
+                self.ribbon_button(ui, &ctx, &id, action);
             }
             self.ribbon_compact = compact;
             if own {
@@ -9034,7 +9708,11 @@ impl LayoutCraftApp {
                                                 let title = egui::RichText::new(format!("{label} \u{25be}"));
                                                 if label == "Font" && self.selected_font().is_some_and(|(_, replaced)| replaced.is_some()) { title.color(appearance::chrome(ui.visuals().dark_mode).error) } else { title }
                                             }).config(egui::containers::menu::MenuConfig::new().close_behavior(behavior)).ui(ui, |ui| {
-                                                // the popup lists the commands with their names
+                                                // the popup lists the commands with their names; Shape Styles leads with its gallery
+                                                if label.as_str() == "Styles" {
+                                                    self.quick_style_gallery(ui, action);
+                                                    ui.separator();
+                                                }
                                                 let compact = std::mem::replace(&mut self.ribbon_compact, false);
                                                 for id in ids {
                                                     ui.horizontal(|ui| self.ribbon_button(ui, ctx, id, action));
@@ -9210,6 +9888,9 @@ impl LayoutCraftApp {
             && match command {
                 ribbon::Native::Undo => self.engine.undo_depth() > 0,
                 ribbon::Native::ReverseEnds => !self.selected_connectors().is_empty(),
+                ribbon::Native::Lock => self.selected.is_some(),
+                ribbon::Native::EditPoints => self.selected.is_some() || self.edit_points,
+                ribbon::Native::FitCurve => self.selected.is_some(),
                 ribbon::Native::Redo => self.engine.can_redo(),
                 _ => true,
             }
@@ -9229,6 +9910,16 @@ impl LayoutCraftApp {
             || (native == ribbon::Native::ConnectArrows && self.connect_arrows)
             || (native == ribbon::Native::Inspector && self.inspector_open)
             || (native == ribbon::Native::Painter && self.painter.is_some())
+            || (native == ribbon::Native::Lock && self.selection_locked())
+            || (native == ribbon::Native::TextBlock && self.tool == Tool::TextBlock)
+            || (native == ribbon::Native::EditPoints && self.edit_points)
+            || (native == ribbon::Native::PageBreaks && self.show_breaks)
+    }
+
+    /// Whether every selected shape is locked (position, size, rotation and delete).
+    fn selection_locked(&self) -> bool {
+        let ids = self.all_selected();
+        !ids.is_empty() && ids.iter().all(|id| self.locked_shapes.contains(id))
     }
 
     /// What one press of a command does (`on`: it is switched on now).
@@ -9260,6 +9951,17 @@ impl LayoutCraftApp {
                 self.show_guides = !self.show_guides;
                 self.selected_guide = None;
             }
+            ribbon::Native::Lock => *action = Some(Action::LockShape(!on)),
+            ribbon::Native::BackgroundPage => *action = Some(Action::BackgroundPage),
+            ribbon::Native::PaperColour => *action = Some(Action::PaperColour),
+            ribbon::Native::TextBlock => self.tool = if on { Tool::Select } else { Tool::TextBlock },
+            ribbon::Native::EditPoints => {
+                self.edit_points = !on;
+                self.selected_vertex = None;
+                self.status = if self.edit_points { "Edit Points: drag a point; Delete removes the chosen one." } else { "Edit Points off" }.to_string();
+            }
+            ribbon::Native::FitCurve => *action = Some(Action::FitCurve),
+            ribbon::Native::PageBreaks => self.show_breaks = !self.show_breaks,
             other => *action = Some(Self::action_for(other)),
         }
     }
@@ -9562,6 +10264,137 @@ impl LayoutCraftApp {
         self.finish_edit(ctx, result, "Changed style", Some(primary));
     }
 
+    /// The quick styles of the Shape Styles menu, as tiles that show their fill, line and text. A click is one
+    /// `Engine::apply_quick_style` for the selection.
+    fn quick_style_gallery(&mut self, ui: &mut egui::Ui, action: &mut Option<Action>) {
+        let styles: Vec<serde_json::Value> = serde_json::from_str(&self.engine.quick_styles_json()).unwrap_or_default();
+        let enabled = self.selected.is_some() && self.texture.is_some();
+        ui.label(egui::RichText::new("Quick styles").strong());
+        ui.add_enabled_ui(enabled, |ui| {
+            egui::Grid::new("quick-styles").spacing([5.0, 4.0]).show(ui, |ui| {
+                for (index, style) in styles.iter().enumerate() {
+                    if index > 0 && index % 3 == 0 {
+                        ui.end_row();
+                    }
+                    ui.vertical(|ui| {
+                        let response = quick_style_tile(ui, style);
+                        name_control(ui, &response, &format!("Quick style: {}", style["name"].as_str().unwrap_or("")));
+                        let entered = response.has_focus() && ui.input(|input| input.key_pressed(egui::Key::Enter) || input.key_pressed(egui::Key::Space));
+                        if response.clicked() || entered {
+                            *action = Some(Action::QuickStyle(index));
+                            ui.close();
+                        }
+                    });
+                }
+            });
+        });
+        if !enabled {
+            ui.label(egui::RichText::new("Select a shape to use a quick style.").small().weak());
+        }
+    }
+
+    /// Lock or unlock every selected shape: position, size, rotation and delete, through the file's Protection cells
+    /// (one undo step). Text and format stay editable, as in Visio.
+    fn lock_selection(&mut self, ctx: &egui::Context, locked: bool) {
+        let ids = self.all_selected();
+        if ids.is_empty() {
+            self.status = "Select a shape first.".to_string();
+            return;
+        }
+        let change = serde_json::json!({ "lock": locked }).to_string();
+        let result = self.engine.edit(self.page_index, 10, &format!("{}\n{change}", ids.join("\n")), 0.0, 0.0, 0.0, 0.0, 0);
+        self.finish_edit(ctx, result, if locked { "Locked the selection" } else { "Unlocked the selection" }, self.selected.clone());
+    }
+
+    /// The selected freeform's points, in scene pixels, for the Edit Points handles; read again after an edit or a
+    /// selection change. A shape with no editable points leaves no handles.
+    fn refresh_edit_points(&mut self) {
+        let Some(id) = self.selected.clone() else {
+            self.edit_points_cache = None;
+            return;
+        };
+        let key = (self.page_index, id.clone(), self.engine.undo_depth());
+        if self.edit_points_cache.as_ref().is_some_and(|(known, ..)| *known == key) {
+            return;
+        }
+        let (ppi, height) = (self.ppi(), self.page_height_in);
+        let value: Option<serde_json::Value> = self.engine.freeform_points_json(self.page_index, &id).ok().and_then(|text| serde_json::from_str(&text).ok());
+        let points = value
+            .as_ref()
+            .and_then(|value| value["points"].as_array())
+            .map(|list| {
+                list.iter()
+                    .enumerate()
+                    .filter_map(|(index, point)| Some((index, egui::pos2((point.get(0)?.as_f64()? * ppi) as f32, ((height - point.get(1)?.as_f64()?) * ppi) as f32))))
+                    .collect()
+            })
+            .unwrap_or_default();
+        let closed = value.as_ref().and_then(|value| value["closed"].as_bool()).unwrap_or(false);
+        self.edit_points_cache = Some((key, points, closed));
+    }
+
+    /// The Edit Points handle under `at` (scene px), when Edit Points is on.
+    fn edit_point_at(&self, at: egui::Pos2) -> Option<(String, usize)> {
+        let ((_, id, _), points, _) = self.edit_points_cache.as_ref()?;
+        points.iter().find(|(_, point)| point.distance(at) <= 8.0).map(|(index, _)| (id.clone(), *index))
+    }
+
+    /// Delete the chosen point of the selected freeform (one undo step).
+    fn delete_selected_vertex(&mut self, ctx: &egui::Context) {
+        let Some((id, index)) = self.selected_vertex.take() else { return };
+        let result = self.engine.page_op(29, self.page_index, 0, &format!("{id}|{index}")).map(|_| ());
+        self.finish_edit(ctx, result, "Deleted the point", Some(id));
+    }
+
+    /// Fit a smooth curve through the selected open polyline's points (one undo step).
+    fn fit_curve(&mut self, ctx: &egui::Context) {
+        let Some(id) = self.selected.clone() else {
+            self.status = "Select an open polyline first.".to_string();
+            return;
+        };
+        let result = self.engine.page_op(35, self.page_index, 0, &id).map(|_| ());
+        self.finish_edit(ctx, result, "Fitted a curve through the points", Some(id));
+    }
+
+    /// Give the selection quick style `index` (one undo step) and say which one it was.
+    fn apply_quick_style(&mut self, ctx: &egui::Context, index: usize) {
+        let ids = self.all_selected();
+        if ids.is_empty() {
+            self.status = "Select a shape first.".to_string();
+            return;
+        }
+        let name = serde_json::from_str::<serde_json::Value>(&self.engine.quick_styles_json())
+            .ok()
+            .and_then(|list| list.get(index).and_then(|style| style["name"].as_str().map(str::to_string)))
+            .unwrap_or_else(|| "quick".to_string());
+        let result = self.engine.apply_quick_style(self.page_index, &ids, index);
+        let selected = self.selected.clone();
+        self.finish_edit(ctx, result, &format!("Applied the {name} quick style"), selected);
+    }
+
+    /// The Line ends menu with nothing selected, or with the Connector tool in hand: the ends every new connector gets.
+    /// The choice is the session's and is not an edit, so it adds no undo step.
+    fn set_default_line_ends(&mut self, json: &str) {
+        let Ok(change) = serde_json::from_str::<serde_json::Value>(json) else {
+            self.status = "Could not read the line ends.".to_string();
+            return;
+        };
+        let mut ends = self.engine.connector_ends();
+        for (key, value) in [("beginArrow", &mut ends.begin), ("endArrow", &mut ends.end), ("beginArrowSize", &mut ends.begin_size), ("endArrowSize", &mut ends.end_size)] {
+            if let Some(number) = change[key].as_u64() {
+                *value = number as u32;
+            }
+        }
+        self.engine.set_connector_ends(ends);
+        self.status = format!("New connectors: {} at the start, {} at the end.", connectors::line_end_name(ends.begin), connectors::line_end_name(ends.end));
+    }
+
+    /// Give new connectors the built-in default line ends again.
+    fn reset_default_line_ends(&mut self) {
+        self.engine.set_connector_ends(layoutcraft_engine::ConnectorEnds::default());
+        self.status = "New connectors get the default line ends again.".to_string();
+    }
+
     fn action_for(native: ribbon::Native) -> Action {
         use ribbon::Native as N;
         match native {
@@ -9630,8 +10463,8 @@ impl LayoutCraftApp {
             N::Hand => Action::Fit,
             // the tool is taken where the button is drawn
             N::ConnectionPoint => Action::Fit,
-            // the snap switches and the grid step are state, handled where the button is drawn
-            N::SnapGrid | N::SnapShapes | N::SnapGuides | N::GridStep | N::ShowGrid | N::ShowRulers | N::ShowGuides | N::ConnectArrows | N::Inspector => Action::Fit,
+            // the snap switches, the grid step and Lock are state, handled where the button is drawn
+            N::SnapGrid | N::SnapShapes | N::SnapGuides | N::GridStep | N::ShowGrid | N::ShowRulers | N::ShowGuides | N::ConnectArrows | N::Inspector | N::Lock | N::BackgroundPage | N::PaperColour | N::TextBlock | N::EditPoints | N::FitCurve | N::PageBreaks => Action::Fit,
             N::ReverseEnds => Action::ReverseEnds,
         }
     }
@@ -11432,6 +12265,9 @@ impl eframe::App for LayoutCraftApp {
         self.settle_raster(&ctx);
         self.shift_down = ctx.input(|input| input.modifiers.shift);
         self.add_down = ctx.input(|input| adds_to_selection(input.modifiers));
+        if self.edit_points {
+            self.refresh_edit_points();
+        }
         let mut action: Option<Action> = None;
         // what an inspector field that was just left asks for: kept apart, so that it does not take the place of the click that
         // left the field (a page tab)
@@ -11521,7 +12357,9 @@ impl eframe::App for LayoutCraftApp {
             {
                 action = Some(Action::EditText);
             }
-            if self.tool == Tool::ConnectionPoint {
+            if self.edit_points && self.selected_vertex.is_some() && (ctx.input(|input| input.key_pressed(egui::Key::Delete) || input.key_pressed(egui::Key::Backspace))) {
+                self.delete_selected_vertex(&ctx);
+            } else if self.tool == Tool::ConnectionPoint {
                 // Delete is the tool's: it never removes shapes while it is held
                 if ctx.input(|input| input.key_pressed(egui::Key::Delete) || input.key_pressed(egui::Key::Backspace)) {
                     self.delete_connection_point(&ctx);
@@ -12251,6 +13089,18 @@ impl eframe::App for LayoutCraftApp {
                     }
                 }
                 self.draw_guides(&painter, viewport, image_rect);
+                if self.show_breaks {
+                    let stroke = egui::Stroke::new(1.0, appearance::mark::BREAK);
+                    let view = self.view_scale();
+                    for at in &self.page_breaks.0 {
+                        let x = image_rect.left() + at * view;
+                        painter.extend(egui::Shape::dashed_line(&[egui::pos2(x, image_rect.top()), egui::pos2(x, image_rect.bottom())], stroke, 6.0, 4.0));
+                    }
+                    for at in &self.page_breaks.1 {
+                        let y = image_rect.top() + at * view;
+                        painter.extend(egui::Shape::dashed_line(&[egui::pos2(image_rect.left(), y), egui::pos2(image_rect.right(), y)], stroke, 6.0, 4.0));
+                    }
+                }
 
                 // The magnifier: with Ctrl+Shift a click zooms in, a right click zooms out, a dragged box fills the view and a
                 // right drag moves the page. The pointer then does nothing else.
@@ -12372,6 +13222,8 @@ impl eframe::App for LayoutCraftApp {
                             if is_container {
                                 ui.separator();
                                 pick(ui, "Select contents", true, Action::SelectContents);
+                                pick(ui, "Fit to contents", true, Action::FitContainer);
+                                pick(ui, "Container settings...", true, Action::ContainerSettings);
                                 pick(ui, "Disband container", true, Action::DisbandContainer);
                                 // a container with settings of its own can be locked; the entry says what it will do
                                 if let Some(locked) = lock {
@@ -12610,6 +13462,28 @@ impl eframe::App for LayoutCraftApp {
                     let band = self.scene_rect_to_screen(band, image_rect);
                     painter.rect_filled(band, 0.0, appearance::mark::band_fill());
                     painter.rect_stroke(band, 0.0, egui::Stroke::new(1.5, appearance::mark::BAND), egui::StrokeKind::Inside);
+                }
+                // the text block being dragged
+                if let (Some(DragState { mode: DragMode::TextBlock, .. }), Some(block)) = (&self.drag, self.preview) {
+                    let block = self.scene_rect_to_screen(block, image_rect);
+                    painter.rect_stroke(block, 0.0, egui::Stroke::new(1.5, appearance::mark::GUIDE), egui::StrokeKind::Inside);
+                }
+                // the Edit Points handles
+                if self.edit_points {
+                    if let Some((_, points, _)) = &self.edit_points_cache {
+                        for (index, at) in points {
+                            let moving = match &self.drag {
+                                Some(DragState { mode: DragMode::Vertex(moving), end_pointer, .. }) if moving == index => Some(*end_pointer),
+                                _ => None,
+                            };
+                            let at = moving.unwrap_or(*at);
+                            let screen = self.scene_rect_to_screen(egui::Rect::from_min_size(at, egui::Vec2::ZERO), image_rect).center();
+                            let chosen = self.selected_vertex.as_ref().is_some_and(|(_, chosen)| chosen == index);
+                            let box_ = egui::Rect::from_center_size(screen, egui::Vec2::splat(7.0));
+                            painter.rect_filled(box_, 1.0, if chosen { appearance::mark::SELECTED } else { egui::Color32::WHITE });
+                            painter.rect_stroke(box_, 1.0, egui::Stroke::new(1.0, appearance::mark::SELECTED), egui::StrokeKind::Inside);
+                        }
+                    }
                 }
                 // while several shapes are dragged the others follow the primary one
                 let move_delta = match (&self.drag, self.preview) {
@@ -12901,6 +13775,8 @@ impl eframe::App for LayoutCraftApp {
             self.export_open = open;
         }
         self.print_window(&ctx);
+        self.print_preview_window(&ctx);
+        self.options_window(&ctx);
         self.draw_svg_question(&ctx);
         if self.borders_open {
             let mut open = true;
@@ -13295,6 +14171,9 @@ impl eframe::App for LayoutCraftApp {
         self.draw_links(&ctx);
         self.draw_stencil_dialogs(&ctx);
         self.draw_snap_window(&ctx);
+        self.draw_container_window(&ctx);
+        self.draw_background_window(&ctx);
+        self.draw_paper_window(&ctx);
         self.draw_styles_window(&ctx);
         self.draw_zoom_window(&ctx);
         self.draw_colour_window(&ctx, &mut action);
@@ -13593,6 +14472,8 @@ impl LayoutCraftApp {
             }
             Some(Action::Export) => self.export_open = true,
             Some(Action::Print) => self.open_print(),
+            Some(Action::PrintPreview) => self.open_print_preview(),
+            Some(Action::Options) => self.options_open = true,
             Some(Action::Borders) => self.borders_open = true,
             Some(Action::Reports) => {
                 self.report_open = true;
@@ -13618,7 +14499,12 @@ impl LayoutCraftApp {
                 }
             }
             Some(Action::StyleSelected(ref json)) => self.style_selected(&ctx, json),
+            Some(Action::QuickStyle(index)) => self.apply_quick_style(&ctx, index),
+            Some(Action::LockShape(locked)) => self.lock_selection(&ctx, locked),
+            Some(Action::FitCurve) => self.fit_curve(&ctx),
             Some(Action::StyleShapes(ref ids, ref json)) => self.style_shapes(&ctx, ids, json),
+            Some(Action::DefaultLineEnds(ref json)) => self.set_default_line_ends(json),
+            Some(Action::ResetDefaultLineEnds) => self.reset_default_line_ends(),
             Some(Action::ReverseEnds) => self.reverse_selected_ends(&ctx),
             Some(Action::FormatText(ref spec)) => self.format_selected_text(&ctx, spec),
             Some(Action::Paste) => self.paste_clipboard(&ctx),
@@ -13660,6 +14546,13 @@ impl LayoutCraftApp {
             Some(Action::PageToBackground) => self.run_page_op(&ctx, 13, self.page_index, 0, "", "Made a background page (Page setup makes it ordinary again)"),
             Some(Action::StyleSettings) => self.go_to_style_settings(),
             Some(Action::SelectContents) => self.select_contents(),
+            Some(Action::FitContainer) => self.fit_container(&ctx),
+            Some(Action::ContainerSettings) => self.open_container_settings(),
+            Some(Action::BackgroundPage) => self.background_open = true,
+            Some(Action::PaperColour) => {
+                self.paper_draft = self.paper_colour;
+                self.paper_open = true;
+            }
             Some(Action::DisbandContainer) => self.disband_container(&ctx),
             Some(Action::InsertContainer) => self.insert_container(&ctx),
             Some(Action::SelectKind(kind)) => self.select_kind(kind),
@@ -13725,6 +14618,14 @@ enum Action {
     StyleSettings,
     /// Select what the selected container holds.
     SelectContents,
+    /// Resize the selected container around what it holds.
+    FitContainer,
+    /// Show the selected container's margin and resize setting.
+    ContainerSettings,
+    /// Show the background page window.
+    BackgroundPage,
+    /// Show the view-only paper colour window.
+    PaperColour,
     /// Remove the selected container and keep its contents.
     DisbandContainer,
     /// Put a new container round the selected shapes.
@@ -13805,6 +14706,10 @@ enum Action {
     Export,
     /// File > Print (Ctrl+P).
     Print,
+    /// File > Print Preview.
+    PrintPreview,
+    /// File > Options.
+    Options,
     ShapesPane,
     ZoomIn,
     ZoomOut,
@@ -13814,8 +14719,18 @@ enum Action {
     Duplicate,
     /// An `Engine::edit` op 10 style JSON for every selected shape.
     StyleSelected(String),
+    /// One of the engine's quick styles (`Engine::apply_quick_style`).
+    QuickStyle(usize),
+    /// Lock or unlock the selection's position, size, rotation and delete.
+    LockShape(bool),
+    /// Fit a smooth curve through the selected polyline's points.
+    FitCurve,
     /// Style these shapes (op 10 JSON).
     StyleShapes(Vec<String>, String),
+    /// The line ends new connectors get, as a `ConnectorEnds` JSON change (no undo step).
+    DefaultLineEnds(String),
+    /// Give new connectors the built-in default line ends again (no undo step).
+    ResetDefaultLineEnds,
     Arrange(ArrangeCmd),
     Page(usize),
     Fit,

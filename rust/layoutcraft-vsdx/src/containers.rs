@@ -162,6 +162,77 @@ pub fn page_membership(page_xml: &str) -> (BTreeMap<String, String>, BTreeMap<St
 pub const MARGIN: f64 = 0.118_110_236_220_472;
 pub const HEADING: f64 = 0.3;
 
+/// The side of a container that its heading takes room from: the heading's own edge faces the contents, so a heading
+/// whose `msvSDContainerHeadingEdge` is `Bottom` sits at the top (`docs/45-containers.md`).
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum HeadingSide {
+    Top,
+    Bottom,
+    Left,
+    Right,
+}
+
+/// The `Value` of a shape's `User` row called `name`.
+fn user_value(shape: roxmltree::Node<'_, '_>, name: &str) -> Option<String> {
+    shape
+        .children()
+        .filter(|child| child.tag_name().name() == "Section" && child.attribute("N") == Some("User"))
+        .flat_map(|section| section.children())
+        .find(|row| row.attribute("N") == Some(name))
+        .and_then(|row| row.children().find(|cell| cell.tag_name().name() == "Cell" && cell.attribute("N") == Some("Value")))
+        .and_then(|cell| cell.attribute("V").map(str::to_string))
+}
+
+/// The margin the container `id` leaves round its members, in inches, from its `msvSDContainerMargin` cell; `None` when
+/// the shape states none (a container of an older file) or the number is not usable.
+pub fn container_margin(page_xml: &str, id: &str) -> Option<f64> {
+    let tree = roxmltree::Document::parse(page_xml).ok()?;
+    let shape = tree.descendants().find(|node| node.tag_name().name() == "Shape" && node.attribute("ID") == Some(id))?;
+    user_value(shape, "msvSDContainerMargin")?.parse::<f64>().ok().filter(|margin| margin.is_finite() && *margin >= 0.0)
+}
+
+/// Whether the container `id` is set to resize as needed (`msvSDContainerResize`), from its own cell; `None` when the
+/// shape states no such cell.
+pub fn container_resize(page_xml: &str, id: &str) -> Option<bool> {
+    let tree = roxmltree::Document::parse(page_xml).ok()?;
+    let shape = tree.descendants().find(|node| node.tag_name().name() == "Shape" && node.attribute("ID") == Some(id))?;
+    let value = user_value(shape, "msvSDContainerResize")?;
+    Some(!matches!(value.trim_matches('"'), "0" | "FALSE" | "false"))
+}
+
+/// Whether the container `id` is set to grow as needed, as the containers Visio drops are; `false` when it states nothing.
+pub fn grows_as_needed(page_xml: &str, id: &str) -> bool {
+    container_resize(page_xml, id).unwrap_or(false)
+}
+
+/// The room the container `id` keeps for its heading: the height of the member marked as its heading, and the side of the
+/// container that room is on. `None` when there is no such member, it states no edge, or its height is not usable.
+pub fn heading_room(page_xml: &str, id: &str) -> Option<(f64, HeadingSide)> {
+    let tree = roxmltree::Document::parse(page_xml).ok()?;
+    let shape = tree.descendants().find(|node| node.tag_name().name() == "Shape" && node.attribute("ID") == Some(id))?;
+    let heading = shape
+        .children()
+        .filter(|child| child.tag_name().name() == "Shapes")
+        .flat_map(|shapes| shapes.children())
+        .filter(|child| child.tag_name().name() == "Shape")
+        .find(|child| user_value(*child, "msvStructureType").is_some_and(|kind| kind.trim_matches('"') == "Heading"))?;
+
+    let height = heading
+        .children()
+        .find(|cell| cell.tag_name().name() == "Cell" && cell.attribute("N") == Some("Height"))
+        .and_then(|cell| cell.attribute("V"))
+        .and_then(|value| value.parse::<f64>().ok())
+        .filter(|height| height.is_finite() && *height > 0.0)?;
+    let side = match user_value(heading, "msvSDContainerHeadingEdge")?.trim_matches('"') {
+        "Bottom" => HeadingSide::Top,
+        "Top" => HeadingSide::Bottom,
+        "Left" => HeadingSide::Right,
+        "Right" => HeadingSide::Left,
+        _ => return None,
+    };
+    Some((height, side))
+}
+
 /// The heading member `id` of the container `owner`: [`HEADING`] high along its top, with neither geometry nor text.
 fn heading_member(owner: u64, id: u64, width: f64, height: f64) -> String {
     let cell = |name: &str, value: f64, formula: String| format!("<Cell N='{name}' V='{}' F='{formula}'/>", crate::writer::num_text(value));

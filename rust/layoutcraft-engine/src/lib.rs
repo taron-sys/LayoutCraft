@@ -54,6 +54,45 @@ impl Direction {
     }
 }
 
+/// The line ends a new connector gets, as the file stores them (`BeginArrow`, `EndArrow`, `BeginArrowSize`,
+/// `EndArrowSize`): the arrowhead numbers of `docs/43-ui-parity.md` (0 none, 1 open V, 4 filled triangle, ...) and the
+/// sizes 0 (very small) to 6 (colossal). The session keeps the choice; it is not part of the drawing.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub struct ConnectorEnds {
+    pub begin: u32,
+    pub end: u32,
+    pub begin_size: u32,
+    pub end_size: u32,
+}
+
+impl Default for ConnectorEnds {
+    /// What a connector gets without a choice: no arrowhead at the start, a filled triangle at the end, both medium.
+    fn default() -> Self {
+        Self { begin: 0, end: 4, begin_size: 2, end_size: 2 }
+    }
+}
+
+/// A quick style: a name and the look it gives a shape, in the words of `Engine::edit` op 10. The colours and names are
+/// LayoutCraft's own (docs/52, "Shape Styles: quick style gallery").
+pub struct QuickStyle {
+    pub name: &'static str,
+    pub fill: &'static str,
+    pub line: &'static str,
+    pub text: &'static str,
+    pub shadow: bool,
+}
+
+/// The quick styles the Shape Styles gallery offers, in the order it shows them.
+pub const QUICK_STYLES: [QuickStyle; 7] = [
+    QuickStyle { name: "Plain", fill: "#ffffff", line: "#4a5a70", text: "#1f2933", shadow: false },
+    QuickStyle { name: "Soft fill", fill: "#e8eef7", line: "#7b8aa3", text: "#1f2933", shadow: false },
+    QuickStyle { name: "Blue accent", fill: "#dbeafe", line: "#1d4ed8", text: "#1e3a8a", shadow: false },
+    QuickStyle { name: "Green accent", fill: "#dcfce7", line: "#15803d", text: "#14532d", shadow: false },
+    QuickStyle { name: "Orange accent", fill: "#ffedd5", line: "#c2410c", text: "#7c2d12", shadow: false },
+    QuickStyle { name: "Shadow", fill: "#ffffff", line: "#111827", text: "#111827", shadow: true },
+    QuickStyle { name: "Dark", fill: "#1f2933", line: "#0b1220", text: "#ffffff", shadow: false },
+];
+
 /// What an SVG file can become (`Engine::svg_choice`).
 pub struct SvgChoice {
     /// The picture, drawn as PNG, for a preview.
@@ -95,6 +134,8 @@ pub struct Engine {
     pub clipboard_connects: Vec<String>,
     /// The move preview: the page, the fingerprint of the bytes, the editor of that page and its `Connect` rows.
     pub preview: Option<(usize, u64, GroupEditor, Vec<layoutcraft_vsdx::Connect>)>,
+    /// The line ends new connectors get (see `set_connector_ends`); the session keeps it, the drawing does not.
+    connector_ends: ConnectorEnds,
     /// Set when the open drawing was converted from an old Visio format (`.vsd`, `.vdx`, ...): what the user has to know.
     /// The drawing is a new `.vsdx` package from then on; the old file is never written.
     pub conversion: Option<Conversion>,
@@ -715,7 +756,7 @@ impl Engine {
             let connects = moved.connects(&part).map_err(|e| e.to_string())?;
             // Only an operation that can change a shape's frame reroutes the glued connectors; text, format, layer and shape data edits and
             // deletes (4, 6: glued ends stay where they are) leave every route alone.
-            let reroute = !matches!(op, 4 | 6 | 8 | 10 | 13 | 16 | 17 | 18);
+            let reroute = !matches!(op, 4 | 6 | 8 | 10 | 13 | 16 | 17 | 18 | 39);
             // nothing is glued to a shape this edit wrote (or to one inside it) and no connector is one of them: no route can change, so the page
             // is not opened again for it
             let glue_touched = || {
@@ -844,7 +885,11 @@ impl Engine {
         let part = package.pages().map_err(|e| e.to_string())?.get(page).ok_or("no such page")?.part.clone();
         let (mut formulas, declared) = page_membership(&package.text(&part).map_err(|e| e.to_string())?);
         let mut changed = std::collections::BTreeSet::new();
+        let mut joined = std::collections::BTreeSet::new();
         for (container, shape, present) in self.membership_changes(page, moved, &declared, before, &after) {
+            if present {
+                joined.insert(container.clone());
+            }
             for (on, kind, other) in [(&container, 1, &shape), (&shape, 4, &container)] {
                 let new = with_membership(formulas.get(on).map(String::as_str), kind, other, present);
                 formulas.insert(on.clone(), new);
@@ -856,7 +901,21 @@ impl Engine {
         }
         let patches: Vec<layoutcraft_vsdx::writer::ShapeCellPatch> = changed.iter().map(|id| layoutcraft_vsdx::writer::ShapeCellPatch::new(id.clone()).set_with_formula("Relationships", "0", formulas[id].clone())).collect();
         let bytes = patch_page_cells(package, page, &patches).map_err(|e| e.to_string())?;
-        self.adopt(bytes)
+        self.adopt(bytes)?;
+        // a container set to grow as needed takes the room its margin and heading need, and never gives any back
+        for container in joined {
+            if !self.container_grows_as_needed(page, &container) {
+                continue;
+            }
+            let Some(members) = self.container_members(page, &container) else { continue };
+            let required = self.container_required_box(page, &container, &members)?;
+            let current = self.container_box(page, &container)?;
+            let target = (current.0.min(required.0), current.1.min(required.1), current.2.max(required.2), current.3.max(required.3));
+            if target != current {
+                self.place_container(page, &container, target, false)?;
+            }
+        }
+        Ok(())
     }
 }
 
@@ -881,7 +940,7 @@ impl Engine {
 
 impl Engine {
     /// A page, layer, guide, comment, hyperlink, style, theme, connection-point or document-property operation, ONE undo step. `op` is the number
-    /// of the wasm `vl_page_op` (1..40), `a` and `b` its numbers, `text` its text.
+    /// of the wasm `vl_page_op` (1..41), `a` and `b` its numbers, `text` its text.
     /// Returns the page to show afterwards.
     pub fn page_op(&mut self, op: i32, a: usize, b: usize, name: &str) -> Result<String, String> {
         let name = name.to_string();
@@ -1064,6 +1123,16 @@ impl Engine {
             38 => (layoutcraft_vsdx::styleedit::delete_style(package, name.trim()).map_err(|e| e.to_string())?, a),
             // 35: Fit Curve: the open polyline with the shape id in the text becomes a smooth spline through its vertices (step 285)
             35 => (layoutcraft_vsdx::groupedit::vertices::fit_curve(package, a, name.trim()).map_err(|e| e.to_string())?, a),
+            // 41: move the text block of the shape, text "shape id|dx|dy" (page inches, y up); the block keeps its size
+            41 => {
+                let parts: Vec<&str> = name.split('|').collect();
+                if parts.len() != 3 {
+                    return Err("expected shape id|dx|dy".to_string());
+                }
+                let num = |s: &str| s.trim().parse::<f64>().map_err(|_| format!("{s} is not a number"));
+                let patches = layoutcraft_vsdx::groupedit::text_block_patches(package, a, parts[0].trim(), (num(parts[1])?, num(parts[2])?)).map_err(|e| e.to_string())?;
+                (patch_page_cells(package, a, &patches).map_err(|e| e.to_string())?, a)
+            }
             // 31: choose variant 0..3 (the number in the text) of the drawing's theme (Design > Variants; probe-variants.ps1)
             // 30: apply the gallery theme named in the text to the whole drawing (Design > Themes; step 257); 31: the colour
             // variant 0..3 in the text, for the whole drawing; 32 and 33: the same for shown page `a` only (see `theme_edit`)
@@ -1235,6 +1304,138 @@ impl Engine {
         self.commit(bytes)
     }
 
+    /// Fit the container `id` of `page` around what it holds (ONE undo step): its members' box plus the margin the
+    /// container states, and the room its heading keeps on the heading's side (`docs/45-containers.md`). The members do
+    /// not move. Fails when the shape holds nothing on the page.
+    pub fn fit_container(&mut self, page: usize, id: &str) -> Result<(), String> {
+        let members = self.container_members(page, id).ok_or_else(|| format!("shape {id} is not a container"))?;
+        let target = self.container_required_box(page, id, &members)?;
+        let depth = self.undo_depth();
+        let result = self.place_container(page, id, target, true);
+        self.one_step_or_nothing(depth, result)
+    }
+
+    /// The page-inch box (left, bottom, right, top) that holds `members` with the container's margin on every side and
+    /// its heading room on the heading's side.
+    fn container_required_box(&self, page: usize, id: &str, members: &[String]) -> Result<(f64, f64, f64, f64), String> {
+        let boxes = self.boxes(page);
+        let union = members
+            .iter()
+            .filter_map(|member| boxes.get(member))
+            .copied()
+            .reduce(|a, b| (a.0.min(b.0), a.1.min(b.1), a.2.max(b.2), a.3.max(b.3)))
+            .ok_or("the container holds nothing to fit")?;
+        let page_height = self.page_height_in(page)?;
+        let package = self.package.as_ref().ok_or("no document")?;
+        let part = package.pages().map_err(|e| e.to_string())?.get(page).ok_or("no such page")?.part.clone();
+        let page_xml = package.text(&part).map_err(|e| e.to_string())?;
+        let margin = layoutcraft_vsdx::containers::container_margin(page_xml, id).unwrap_or(layoutcraft_vsdx::containers::MARGIN);
+        let heading = layoutcraft_vsdx::containers::heading_room(page_xml, id);
+        let (mut left, mut bottom) = (union.0 / 96.0 - margin, page_height - union.3 / 96.0 - margin);
+        let (mut right, mut top) = (union.2 / 96.0 + margin, page_height - union.1 / 96.0 + margin);
+        if let Some((room, side)) = heading {
+            use layoutcraft_vsdx::containers::HeadingSide;
+            match side {
+                HeadingSide::Top => top += room,
+                HeadingSide::Bottom => bottom -= room,
+                HeadingSide::Left => left -= room,
+                HeadingSide::Right => right += room,
+            }
+        }
+        Ok((left, bottom, right, top))
+    }
+
+    /// The page-inch box (left, bottom, right, top) of the container `id`.
+    fn container_box(&self, page: usize, id: &str) -> Result<(f64, f64, f64, f64), String> {
+        let bounds = *self.boxes(page).get(id).ok_or_else(|| format!("shape {id} is not on the page"))?;
+        let page_height = self.page_height_in(page)?;
+        Ok((bounds.0 / 96.0, page_height - bounds.3 / 96.0, bounds.2 / 96.0, page_height - bounds.1 / 96.0))
+    }
+
+    fn page_height_in(&self, page: usize) -> Result<f64, String> {
+        let package = self.package.as_ref().ok_or("no document")?;
+        Ok(package.pages().map_err(|e| e.to_string())?.get(page).ok_or("no such page")?.height.unwrap_or(11.0))
+    }
+
+    /// Whether the container `id` is set to grow as needed, read from the page's file.
+    fn container_grows_as_needed(&self, page: usize, id: &str) -> bool {
+        let Some(package) = self.package.as_ref() else { return false };
+        let Ok(pages) = package.pages() else { return false };
+        let Some(page_info) = pages.get(page) else { return false };
+        package.text(&page_info.part).is_ok_and(|xml| layoutcraft_vsdx::containers::grows_as_needed(xml, id))
+    }
+
+    /// Resize and place the container at `target` (left, bottom, right, top in page inches). `history` says whether the
+    /// two writes are undo steps of their own; `false` keeps them inside the caller's step.
+    fn place_container(&mut self, page: usize, id: &str, target: (f64, f64, f64, f64), history: bool) -> Result<(), String> {
+        let (left, bottom, right, top) = target;
+        let (width, height) = (right - left, top - bottom);
+        if !(width > 0.0 && height > 0.0) {
+            return Err("the container has no room to fit in".to_string());
+        }
+        let centre = (left + width / 2.0, bottom + height / 2.0);
+        let current = self.container_box(page, id)?;
+        let current_centre = ((current.0 + current.2) / 2.0, (current.1 + current.3) / 2.0);
+        // resize about the centre, then move the centre to where the target puts it
+        let bytes = {
+            let package = self.package.as_ref().ok_or("no document")?;
+            let editor = GroupEditor::open(package, page).map_err(|e| e.to_string())?;
+            let patches = editor.resize_member(id, (width, height), (0.5, 0.5), false).map_err(|e| e.to_string())?;
+            patch_page(package, page, &patches, &[], &[]).map_err(|e| e.to_string())?
+        };
+        if history {
+            self.commit(bytes)?;
+        } else {
+            self.adopt(bytes)?;
+        }
+        // move only the container itself: `Engine::edit` op 2 would take its members along
+        let bytes = {
+            let package = self.package.as_ref().ok_or("no document")?;
+            let editor = GroupEditor::open(package, page).map_err(|e| e.to_string())?;
+            let patches = editor.move_member(id, (centre.0 - current_centre.0, centre.1 - current_centre.1), false).map_err(|e| e.to_string())?;
+            patch_page(package, page, &patches, &[], &[]).map_err(|e| e.to_string())?
+        };
+        if history {
+            self.commit(bytes)
+        } else {
+            self.adopt(bytes)
+        }
+    }
+
+    /// The container `id`'s margin in inches and whether it is set to grow as needed, for its settings window; `None`
+    /// when the shape is not a container.
+    pub fn container_settings(&self, page: usize, id: &str) -> Option<(f64, bool)> {
+        let package = self.package.as_ref()?;
+        let part = package.pages().ok()?.get(page)?.part.clone();
+        let page_xml = package.text(&part).ok()?;
+        // only a shape with the container cells of its own has settings to show
+        layoutcraft_vsdx::containers::page_membership(page_xml).1.get(id)?;
+        let margin = layoutcraft_vsdx::containers::container_margin(page_xml, id).unwrap_or(layoutcraft_vsdx::containers::MARGIN);
+        Some((margin, layoutcraft_vsdx::containers::grows_as_needed(page_xml, id)))
+    }
+
+    /// Change the margin the container `id` leaves round its members, in inches (ONE undo step). The frame does not
+    /// move; `fit_container` and growth use the new margin from now on.
+    pub fn set_container_margin(&mut self, page: usize, id: &str, margin: f64) -> Result<(), String> {
+        if !margin.is_finite() || !(0.0..=5.0).contains(&margin) {
+            return Err("the container margin must be between 0 and 5 inches".to_string());
+        }
+        self.container_settings(page, id).ok_or_else(|| format!("shape {id} is not a container"))?;
+        let package = self.package.as_ref().ok_or("no document")?;
+        let patch = layoutcraft_vsdx::writer::ShapeCellPatch::new(id).row_cell("User", "", "msvSDContainerMargin", "Value", margin.to_string());
+        let bytes = patch_page_cells(package, page, &[patch]).map_err(|e| e.to_string())?;
+        self.commit(bytes)
+    }
+
+    /// Say whether the container `id` grows as needed when a shape joins it (ONE undo step).
+    pub fn set_container_resize(&mut self, page: usize, id: &str, grows: bool) -> Result<(), String> {
+        self.container_settings(page, id).ok_or_else(|| format!("shape {id} is not a container"))?;
+        let package = self.package.as_ref().ok_or("no document")?;
+        let patch = layoutcraft_vsdx::writer::ShapeCellPatch::new(id).row_cell("User", "", "msvSDContainerResize", "Value", if grows { "1" } else { "0" });
+        let bytes = patch_page_cells(package, page, &[patch]).map_err(|e| e.to_string())?;
+        self.commit(bytes)
+    }
+
     /// For a drawn member of a group that has no shape of its own on the page (a group, or a container, with neither geometry
     /// nor text): the ID of that whole group, which a host acts on when the member is picked. `None` for every other shape.
     pub fn group_of_part(&self, page: usize, id: &str) -> Option<String> {
@@ -1286,18 +1487,64 @@ impl Engine {
         self.clipboard.len()
     }
 
-    /// Add a glued right-angle connector from shape `from` to shape `to`; `from_site` / `to_site` are 1-based connection points or `None` for the whole shape. ONE undo step; returns the id.
+    /// The quick styles the Shape Styles gallery offers, as `[{name, fill, line, text, shadow}]`, for a host to draw.
+    pub fn quick_styles_json(&self) -> String {
+        let list: Vec<serde_json::Value> = QUICK_STYLES
+            .iter()
+            .map(|style| serde_json::json!({ "name": style.name, "fill": style.fill, "line": style.line, "text": style.text, "shadow": style.shadow }))
+            .collect();
+        serde_json::Value::Array(list).to_string()
+    }
+
+    /// Give the shapes `ids` of `page` quick style `index` (ONE undo step). The style is one `Engine::edit` op 10.
+    pub fn apply_quick_style(&mut self, page: usize, ids: &[String], index: usize) -> Result<(), String> {
+        let style = QUICK_STYLES.get(index).ok_or_else(|| format!("there is no quick style {index}"))?;
+        if ids.is_empty() {
+            return Err("select a shape first".to_string());
+        }
+        let change = serde_json::json!({ "fill": style.fill, "line": style.line, "textColor": style.text, "shadow": style.shadow });
+        let id = format!("{}\n{change}", ids.join("\n"));
+        self.edit(page, 10, &id, 0.0, 0.0, 0.0, 0.0, 0)
+    }
+
+    /// The line ends a connector made now gets. The choice is the session's, stays until it is changed, and is not an
+    /// edit: setting it adds no undo step.
+    pub fn connector_ends(&self) -> ConnectorEnds {
+        self.connector_ends
+    }
+
+    /// Choose the line ends and sizes that connectors made from now on get (see `connector_ends`).
+    pub fn set_connector_ends(&mut self, ends: ConnectorEnds) {
+        self.connector_ends = ends;
+    }
+
+    /// Put the chosen line ends on the connector just written, before it is committed, so making the connector is one
+    /// undo step rather than two.
+    fn with_connector_ends(&self, page: usize, bytes: Vec<u8>, id: &str) -> Result<Vec<u8>, String> {
+        let ends = self.connector_ends;
+        let package = Package::from_bytes(&bytes).map_err(|e| e.to_string())?;
+        let patch = layoutcraft_vsdx::writer::ShapeCellPatch::new(id)
+            .set("BeginArrow", ends.begin.to_string())
+            .set("EndArrow", ends.end.to_string())
+            .set("BeginArrowSize", ends.begin_size.to_string())
+            .set("EndArrowSize", ends.end_size.to_string());
+        layoutcraft_vsdx::writer::patch_page_cells(&package, page, &[patch]).map_err(|e| e.to_string())
+    }
+
+    /// Add a glued right-angle connector from shape `from` to shape `to`; `from_site` / `to_site` are 1-based connection points or `None` for the whole shape. The connector takes the line ends of `connector_ends`. ONE undo step; returns the id.
     pub fn add_connector(&mut self, page: usize, from: &str, from_site: Option<usize>, to: &str, to_site: Option<usize>) -> Result<String, String> {
         let package = self.package_ref()?;
         let (bytes, id) = layoutcraft_vsdx::groupedit::add_connector(package, page, (from, from_site), (to, to_site)).map_err(|e| e.to_string())?;
+        let bytes = self.with_connector_ends(page, bytes, &id)?;
         self.commit(bytes)?;
         Ok(id)
     }
 
-    /// Add a connector whose ends are each glued to a shape or loose at a page position. ONE undo step; returns the id.
+    /// Add a connector whose ends are each glued to a shape or loose at a page position. The connector takes the line ends of `connector_ends`. ONE undo step; returns the id.
     pub fn add_connector_between(&mut self, page: usize, from: &EndTarget, to: &EndTarget) -> Result<String, String> {
         let package = self.package_ref()?;
         let (bytes, id) = layoutcraft_vsdx::groupedit::add_connector_between(package, page, from, to).map_err(|e| e.to_string())?;
+        let bytes = self.with_connector_ends(page, bytes, &id)?;
         self.commit(bytes)?;
         Ok(id)
     }
@@ -1375,6 +1622,14 @@ impl Engine {
                 Err(error)
             }
         }
+    }
+
+    /// The vertices of a freeform shape, page inches y up, as `{points: [[x, y], ...], closed}`; an error when the shape
+    /// has no editable points (not a freeform, or arcs it cannot move point by point).
+    pub fn freeform_points_json(&self, page: usize, id: &str) -> Result<String, String> {
+        let package = self.package.as_ref().ok_or("no document")?;
+        let (points, closed) = layoutcraft_vsdx::groupedit::vertices::freeform_vertices(package, page, id).map_err(|e| e.to_string())?;
+        Ok(serde_json::json!({ "points": points, "closed": closed }).to_string())
     }
 
     /// The page-level connectors of `page` as JSON (route, ends, what each end is glued to).
@@ -2017,6 +2272,15 @@ impl Engine {
     }
 
     /// Width, height, scale and print setup of `page` as JSON. Read-only.
+    /// Where the printed page is cut into sheets (View > Page Breaks), in page inches: x positions from the page's left,
+    /// y from its bottom, and how many sheets across and down. `{x: [...], y: [...], sheets: [across, down]}`; both lists
+    /// are empty when the drawing fits one sheet. The rule is the one measured for the web shell (Visio, step 225).
+    pub fn page_breaks_json(&self, page: usize) -> Result<String, String> {
+        let size: serde_json::Value = serde_json::from_str(&self.page_size_json(page)?).map_err(|e| e.to_string())?;
+        let (x, y, across, down) = page_breaks_from_size(&size);
+        Ok(serde_json::json!({ "x": x, "y": y, "sheets": [across, down] }).to_string())
+    }
+
     pub fn page_size_json(&self, page: usize) -> Result<String, String> {
         let package = self.package.as_ref().ok_or("no document")?;
         let pages = package.pages().map_err(|e| e.to_string())?;
@@ -2039,6 +2303,36 @@ impl Engine {
             "print": print.as_ref().map(|p| serde_json::json!({"orientation": p.orientation, "margins": p.margins, "grid": p.grid, "scale": [p.scale.0, p.scale.1], "fit": p.fit, "pages": [p.pages.0, p.pages.1], "center": [p.center.0, p.center.1], "paper": paper.map(|s| [s.0, s.1])})),
         }).to_string())
     }
+}
+
+/// The sheet cuts of a page from its `page_size_json` value: x positions from the page's left and y from its bottom, page
+/// inches, and how many sheets across and down. The first sheet shows the drawing from its bottom-left corner; every
+/// further sheet moves on by the printable area (paper minus margins) over the print scale, and nothing is cut when the
+/// drawing fits one sheet (the rule measured for the web shell, Visio step 225).
+fn page_breaks_from_size(size: &serde_json::Value) -> (Vec<f64>, Vec<f64>, usize, usize) {
+    let number = |value: &serde_json::Value, index: usize, fallback: f64| value.get(index).and_then(serde_json::Value::as_f64).unwrap_or(fallback);
+    let width = size["w"].as_f64().unwrap_or(8.5);
+    let height = size["h"].as_f64().unwrap_or(11.0);
+    let print = &size["print"];
+    let margins = &print["margins"];
+    let (left, right, top, bottom) = (number(margins, 0, 0.0), number(margins, 1, 0.0), number(margins, 2, 0.0), number(margins, 3, 0.0));
+    let (paper_w, paper_h) = (number(&print["paper"], 0, width), number(&print["paper"], 1, height));
+    let (area_w, area_h) = ((paper_w - left - right).max(0.1), (paper_h - top - bottom).max(0.1));
+    let fit = print["fit"].as_bool().unwrap_or(false);
+    let factor = if fit {
+        (number(&print["pages"], 0, 1.0) * area_w / width).min(number(&print["pages"], 1, 1.0) * area_h / height)
+    } else {
+        number(&print["scale"], 0, 1.0)
+    };
+    if factor <= 0.0 || !(width * factor > paper_w + 1e-6 || height * factor > paper_h + 1e-6) {
+        return (Vec::new(), Vec::new(), 1, 1);
+    }
+    let count = |content: f64, paper: f64, stride: f64| (1.0 + ((content - paper) / stride - 1e-9).ceil()).max(1.0) as usize;
+    let across = count(width * factor, paper_w, area_w);
+    let down = count(height * factor, paper_h, area_h);
+    let x = (1..across).map(|sheet| sheet as f64 * area_w / factor).filter(|at| *at < width).collect();
+    let y = (1..down).map(|sheet| sheet as f64 * area_h / factor).filter(|at| *at < height).collect();
+    (x, y, across, down)
 }
 
 /// The package after theme operation `op` (see `Engine::page_op`): 30 the theme named `value` for the whole drawing, 31 the
@@ -2117,6 +2411,16 @@ impl Engine {
 }
 
 impl Engine {
+    /// One page as it prints, for Print Preview: RGBA rows on white paper at `scale` times 96 dpi.
+    pub fn print_page_rgba(&self, page: usize, scale: f64) -> Result<(u32, u32, Vec<u8>), String> {
+        let (width, height, rgb) = self.render_page_rgb(page, scale)?;
+        let mut rgba = Vec::with_capacity(rgb.len() / 3 * 4);
+        for pixel in rgb.chunks_exact(3) {
+            rgba.extend_from_slice(&[pixel[0], pixel[1], pixel[2], 255]);
+        }
+        Ok((width, height, rgba))
+    }
+
     /// The page rendered to 8 bit RGB rows on white paper at `scale` times 96 dpi (print view), for the picture pages of the PDF export.
     pub(crate) fn render_page_rgb(&self, page: usize, scale: f64) -> Result<(u32, u32, Vec<u8>), String> {
         let document = self.document.as_ref().ok_or("no document")?;
@@ -2148,5 +2452,27 @@ mod conversion_tests {
         assert!(saved.starts_with(b"PK"));
         engine.open(saved).unwrap();
         assert!(engine.conversion.is_none());
+    }
+}
+
+#[cfg(test)]
+mod page_break_tests {
+    use super::page_breaks_from_size;
+
+    #[test]
+    fn sheets_are_cut_at_the_printable_area_and_a_fitting_page_has_none() {
+        let tiled = serde_json::json!({"w": 11.0, "h": 8.5, "print": {"margins": [0.25, 0.25, 0.25, 0.25], "scale": [1.0, 1.0], "fit": false, "pages": [1, 1], "paper": [8.5, 11.0]}});
+        let (x, y, across, down) = page_breaks_from_size(&tiled);
+        assert_eq!((across, down), (2, 1), "{x:?} {y:?}");
+        assert_eq!(x.len(), 1);
+        assert!((x[0] - 8.0).abs() < 1e-9, "{x:?}");
+        assert!(y.is_empty());
+        let fits = serde_json::json!({"w": 8.0, "h": 10.0, "print": {"margins": [0.25, 0.25, 0.25, 0.25], "scale": [1.0, 1.0], "fit": false, "pages": [1, 1], "paper": [8.5, 11.0]}});
+        assert_eq!(page_breaks_from_size(&fits), (Vec::new(), Vec::new(), 1, 1));
+        // two pages wide when fitted: the printable area is spread over the two sheets
+        let fitted = serde_json::json!({"w": 11.0, "h": 8.5, "print": {"margins": [0.25, 0.25, 0.25, 0.25], "scale": [1.0, 1.0], "fit": true, "pages": [2, 1], "paper": [8.5, 11.0]}});
+        let (x, y, across, down) = page_breaks_from_size(&fitted);
+        assert!(x.len() == 1 && y.is_empty(), "{x:?} {y:?}");
+        assert!((x[0] - 8.0 / (10.5 / 8.5)).abs() < 1e-9 && across == 2 && down == 1, "{x:?} {across} {down}");
     }
 }

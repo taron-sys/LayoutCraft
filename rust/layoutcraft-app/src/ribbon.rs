@@ -70,6 +70,7 @@ impl Ribbon {
                     let menu = Item::Menu { menu: borders.name.clone(), ids: ids.collect() };
                     if let Some(backgrounds) = design.groups.iter_mut().find(|group| group.name == "Backgrounds") {
                         backgrounds.items.insert(0, menu);
+                        backgrounds.items.insert(1, Item::Command { id: "backgroundPage".to_string() });
                     }
                 }
             }
@@ -77,6 +78,20 @@ impl Ribbon {
         if let Some(insert) = ribbon.tabs.iter_mut().find(|tab| tab.name == "Insert") {
             let at = insert.groups.iter().position(|group| group.name == "Links").unwrap_or(insert.groups.len());
             insert.groups.insert(at, Group { name: "Diagram Parts".to_string(), items: vec![Item::Command { id: "insertContainer".to_string() }] });
+        }
+        let tools = ribbon.tabs.iter_mut().find(|tab| tab.name == "Home").and_then(|tab| tab.groups.iter_mut().find(|group| group.name == "Tools"));
+        if let Some(tools) = tools {
+            // the two point commands go into the Shapes drop-down, so Home keeps its width
+            tools.items.retain(|item| !matches!(item, Item::Command { id } if id == "editPointsBtn" || id == "fitCurveBtn"));
+            let shapes = tools.items.iter_mut().find_map(|item| match item {
+                Item::Menu { menu, ids } if menu == "Shapes" => Some(ids),
+                _ => None,
+            });
+            if let Some(ids) = shapes {
+                ids.push("editPointsBtn".to_string());
+                ids.push("fitCurveBtn".to_string());
+            }
+            tools.items.push(Item::Command { id: "textBlockTool".to_string() });
         }
         let editing = ribbon.tabs.iter_mut().find(|tab| tab.name == "Home").and_then(|tab| tab.groups.iter_mut().find(|group| group.name == "Editing"));
         if let Some(editing) = editing {
@@ -103,6 +118,24 @@ impl Ribbon {
             tab.groups.retain(|group| !group.items.is_empty());
         }
         ribbon
+    }
+}
+
+/// Leave out the commands `hidden` (the Options window's choice), with the menus and groups that held nothing else.
+impl Ribbon {
+    pub fn hide(&mut self, hidden: &std::collections::BTreeSet<String>) {
+        for tab in &mut self.tabs {
+            for group in &mut tab.groups {
+                group.items.retain_mut(|item| match item {
+                    Item::Command { id } => !hidden.contains(id),
+                    Item::Menu { ids, .. } => {
+                        ids.retain(|id| !hidden.contains(id));
+                        !ids.is_empty()
+                    }
+                });
+            }
+            tab.groups.retain(|group| !group.items.is_empty());
+        }
     }
 }
 
@@ -142,7 +175,7 @@ pub fn search(ribbon: &Ribbon, query: &str) -> Vec<(String, String, String)> {
 
 /// The commands that switch something on or off, drawn as check boxes.
 pub fn is_check(id: &str) -> bool {
-    matches!(id, "paneInspector" | "showRulers" | "showGrid" | "showGuides" | "snapGrid" | "snapShapes" | "snapGuides" | "autoConnectToggle")
+    matches!(id, "paneInspector" | "showRulers" | "showGrid" | "showGuides" | "snapGrid" | "snapShapes" | "snapGuides" | "autoConnectToggle" | "lockShape" | "textBlockTool" | "showBreaks")
 }
 
 /// The SVG text of an icon file (without the `.svg`), drawn in `color` instead of the files' black.
@@ -295,6 +328,20 @@ pub enum Native {
     ConnectArrows,
     /// Swap the begin and the end of the selected connectors.
     ReverseEnds,
+    /// Lock or unlock the selected shapes: position, size, rotation and delete.
+    Lock,
+    /// The Background page window of the Design tab.
+    BackgroundPage,
+    /// The view-only paper colour of the Design tab.
+    PaperColour,
+    /// The Text Block tool: drag the text inside a shape.
+    TextBlock,
+    /// Edit a freeform shape's points.
+    EditPoints,
+    /// Fit a smooth curve through the selected polyline's points.
+    FitCurve,
+    /// Show where the printed page is cut into sheets.
+    PageBreaks,
 }
 
 impl Native {
@@ -359,6 +406,13 @@ pub fn native(id: &str) -> Option<Native> {
         "showGuides" => Native::ShowGuides,
         "autoConnectToggle" => Native::ConnectArrows,
         "reverseEnds" => Native::ReverseEnds,
+        "lockShape" => Native::Lock,
+        "backgroundPage" => Native::BackgroundPage,
+        "paperColor" => Native::PaperColour,
+        "textBlockTool" => Native::TextBlock,
+        "editPointsBtn" => Native::EditPoints,
+        "fitCurveBtn" => Native::FitCurve,
+        "showBreaks" => Native::PageBreaks,
         "gridStep" => Native::GridStep,
         "fit" => Native::Fit,
         "zoomWidth" => Native::FitWidth,
@@ -427,6 +481,10 @@ pub fn label(id: &str) -> String {
         "paneSheet" => "Shape Formulas",
         "paneSizePos" => "Size and Position",
         "autoConnectToggle" => "Add and Connect Arrows",
+        "lockShape" => "Lock",
+        "backgroundPage" => "Background page",
+        "paperColor" => "Paper colour",
+        "textBlockTool" => "Text Block",
         "borderStyle" => "Border Style",
         "borderTitle" => "Border Title",
         "borderApply" => "Add Border",
@@ -443,6 +501,7 @@ pub fn label(id: &str) -> String {
         "connPointTool" => "Connection Point",
         "editPointsBtn" => "Edit Points",
         "fitCurveBtn" => "Fit Curve",
+        "showBreaks" => "Page Breaks",
         "handTool" => "Pan",
         "grp" => "Group",
         "ungrp" => "Ungroup",
@@ -586,7 +645,7 @@ mod tests {
         web_ids.extend(["save", "undo", "redo"].map(String::from));
         let expected = [
             "undo", "redo", "save", "copy", "cut", "paste", "dup", "del", "grp", "ungrp", "zFront", "zBack", "zFwd", "zBwd", "rotR", "rotL", "flipH", "flipV", "sameW", "sameH", "sameWH", "opUnion", "opCombine", "opFragment", "opIntersect", "opSubtract", "opJoin", "opTrim", "arrL", "arrCx", "arrRt", "arrT",
-            "arrM", "arrB", "arrDistH", "arrDistV", "pageAdd", "pageDup", "pageRename", "pageDel", "pageLeft", "pageRight", "connectTool", "handTool", "snapGrid", "snapShapes", "snapGuides", "showGrid", "showRulers", "showGuides", "autoConnectToggle", "reverseEnds", "gridStep", "fit", "zoomWidth", "zoom100", "zin", "zout", "newBtn", "file", "docPropsBtn", "helpShortcuts", "helpAbout", "mcpInfo", "insertTextBox", "pageSetup", "showComments", "newComment", "checkDiagram", "compareBtn", "reportBtn", "exportBtn", "paneShapes", "copyImgBtn", "paneSheet", "paneSizePos", "connPointTool", "stylesBtn", "layersBtn", "fullScreen", "dataBtn", "findBtn", "insertPicture", "painter", "insertHyperlink", "changeShapeBtn", "borderStyle", "borderTitle", "borderApply", "borderRemove",
+            "arrM", "arrB", "arrDistH", "arrDistV", "pageAdd", "pageDup", "pageRename", "pageDel", "pageLeft", "pageRight", "connectTool", "handTool", "snapGrid", "snapShapes", "snapGuides", "showGrid", "showRulers", "showGuides", "autoConnectToggle", "reverseEnds", "lockShape", "paperColor", "editPointsBtn", "fitCurveBtn", "showBreaks", "gridStep", "fit", "zoomWidth", "zoom100", "zin", "zout", "newBtn", "file", "docPropsBtn", "helpShortcuts", "helpAbout", "mcpInfo", "insertTextBox", "pageSetup", "showComments", "newComment", "checkDiagram", "compareBtn", "reportBtn", "exportBtn", "paneShapes", "copyImgBtn", "paneSheet", "paneSizePos", "connPointTool", "stylesBtn", "layersBtn", "fullScreen", "dataBtn", "findBtn", "insertPicture", "painter", "insertHyperlink", "changeShapeBtn", "borderStyle", "borderTitle", "borderApply", "borderRemove",
         ];
         for id in expected {
             assert!(web_ids.contains(id), "{id} is a command id of the web ribbon");
@@ -598,7 +657,9 @@ mod tests {
                 assert!(expected.contains(&id.as_str()), "{id} maps to a native command but is not in the list this test knows");
             }
         }
-        assert!(native("pictureFile").is_none() && native("fitCurveBtn").is_none());
+        assert!(native("pictureFile").is_none());
+        // the desktop's own Backgrounds entry (it is not a command of the web ribbon)
+        assert!(native("backgroundPage").is_some() && native("textBlockTool").is_some());
     }
 
     #[test]
@@ -623,8 +684,10 @@ mod tests {
         // the desktop's own additions
         expected.insert("View paneInspector".to_string());
         expected.insert("Insert insertContainer".to_string());
+        expected.insert("Design backgroundPage".to_string());
         expected.insert("Home selectMenu".to_string());
         expected.insert("Home tidySpacing".to_string());
+        expected.insert("Home textBlockTool".to_string());
         assert_eq!(commands(Ribbon::for_desktop()), expected);
         let design = Ribbon::for_desktop().tabs.into_iter().find(|tab| tab.name == "Design").unwrap();
         assert!(!design.groups.iter().any(|group| group.name == "Borders & Titles"), "it is a menu of Backgrounds now");
@@ -649,7 +712,7 @@ mod tests {
                 })
             })
             .collect();
-        for gone in ["pictureFile", "compareFile", "wheelZoom", "newWindow", "lockShape"] {
+        for gone in ["pictureFile", "compareFile", "wheelZoom", "newWindow"] {
             assert!(!shown.iter().any(|(_, id)| *id == gone), "{gone}");
         }
         // a command listed twice on a tab would be a duplicate button

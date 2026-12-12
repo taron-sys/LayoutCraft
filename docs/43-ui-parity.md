@@ -89,7 +89,7 @@ nice to have. Effort is an estimate in hours.
 | Ribbon layout | Groups with a launcher (dialog box) at the group corner (S10, S21 mention group launchers); ribbon can collapse and be customised through File > Options > Customize Ribbon (S16). | Groups lay out in two rows (`grid_cell`), compact mode below 1750 px, collapse with Ctrl+F1, tab drag not supported; no launchers; no customise. | Launchers; customise ribbon. | P2 | 10-20 |
 | File / Backstage | File opens a full-page view; New shows a template gallery with categories and search (S5); Options holds Customize Ribbon and Advanced (S16, S11). | Browser: `web/backstage.js` (New, Open, Export, Info). Desktop: File opens a full page with the file commands at the side, blank pages (Letter and A4, both ways), a path to open and the recent drawings with their folders and change dates. | No template gallery; no Options page. | P1 | 14-24 |
 | Shapes window | Stencils stacked, one open at a time, title bars; More Shapes menu; Search at the top; minimise to a thin column; any stencil can be opened in any diagram (S2). Quick Shapes area at the top of each stencil plus a generated Quick Shapes stencil (S3). | Desktop left panel: heading, search box, a "More shapes" menu (open a stencil file, add the basic shapes), minimise to a narrow column, one line per open stencil with the shapes of the chosen one below in two columns, picture beside name (a search shows all matches), the last six placed shapes under Recently used; click-then-click or drag onto page; context menu Place / Replace; remembers opened stencils. Browser: `web/shell.js` palette with favourites. | More Shapes category menu, a hand-picked quick area per stencil, drag shape out of the Quick area to edit it, Shapes window dock/float. | P0 | 16-28 |
-| Drawing canvas | Page with horizontal and vertical rulers (S26), optional grid (S21) fixed or variable, guides dragged from rulers (S26 snippet), page breaks (unverified), workspace beyond the page. | Desktop: page raster with grid lines (`show_grid`), snapping to grid / shapes / guides read from the page; rulers (no drawing scale), guides dragged from them. Browser: rulers, guides (`shell.js` ruler guides), grid, page breaks. | Drawing scale on the desktop rulers; keyboard creation and moving of guides; page-break view. | P0 | 12-20 |
+| Drawing canvas | Page with horizontal and vertical rulers (S26), optional grid (S21) fixed or variable, guides dragged from rulers (S26 snippet), page breaks (unverified), workspace beyond the page. | Desktop: page raster with grid lines (`show_grid`), snapping to grid / shapes / guides read from the page; rulers (no drawing scale), guides dragged from them. Browser: rulers, guides (`shell.js` ruler guides), grid, page breaks. | Drawing scale on the desktop rulers; keyboard creation and moving of guides. | P0 | 12-20 |
 | Page tabs | Tabs at the lower edge of the drawing: Page-1 and background pages such as VBackground-1 (S5); right-click a page tab for page properties (S1 snippet context, S27). | Browser: `#pageBar` with context menu (`contextmenu.js`). Desktop: a tab strip under the drawing with a right-click menu, drag to reorder and an add button; page buttons also in the status bar. | Background pages in the desktop strip; page properties from the menu; keyboard reordering other than the ribbon commands. | P0 | 8-14 |
 | Status bar | Left: items that act as shortcuts, e.g. clicking the width item opens Size & Position (S4); right: zoom controls, Full Screen, window switching (S4); zoom slider and Fit Page to Window at the lower right, and a button to open Pan & Zoom (S11). Page number and language: unverified. | Desktop bottom panel: previous / next page, "page n / m", status message, zoom slider, "zoom nn%", Fit and Full Screen buttons, "modified", and the selected shape's width, height and angle (a click goes to Size and Position). Browser: `#statusbar`. | Pan button; window switching; language item unverified. | P0 | 8-12 |
 | Zoom and pan | Zoom slider, Fit Page to Window, Pan & Zoom button (S11); Ctrl+wheel zooms, plain wheel scrolls, Ctrl+Shift magnifier (click zoom in, right-click out, drag a rectangle) (S11). | Desktop: Ctrl+wheel zooms at the pointer, the wheel scrolls (Shift: sideways), middle button / Space / Pan tool move; Ctrl+= / Ctrl+-; zoom slider and menu; Ctrl+Shift magnifier (click zooms in, right click out, a dragged box fills the view, right drag pans); a Mouse wheel zooms option in the Zoom menu. Browser: wheel option (`wheelZoom`), Pan & Zoom pane. | Pan & Zoom pane. | P1 | 8-14 |
@@ -136,7 +136,7 @@ these are row counts, not a count of every Visio button.
 | Copy as picture | unverified | copyImgBtn | partial | present | Desktop: the whole page; not a selection | P3 |
 | Print | S1 (Ctrl+P is a web shortcut) | print; desktop: File > Print | present | present | Browser prints through the page | P1 |
 | Info / document properties | unverified | docPropsBtn | present | present | | P2 |
-| Options (Customize Ribbon, Advanced) | S16, S11 | - | missing | missing | | P2 |
+| Options (Customize Ribbon, Advanced) | S16, S11 | - | partial | missing | Desktop: File > Options; quick access toolbar and hiding ribbon commands; no Advanced tab | P2 |
 | Close / recent files | unverified | - | partial | missing | Desktop: recent drawings on the File page; no Close | P2 |
 
 ### 3.2 Quick Access Toolbar
@@ -146,7 +146,7 @@ these are row counts, not a count of every Visio button.
 | Undo | S16 | undo | present | present | | P0 |
 | Redo | S16 | redo | present | present | | P0 |
 | Save | S16 | save | partial | present | see 3.1 | P0 |
-| Customise the toolbar (More Commands) | S16 | - | missing | partial | `qat.js` extent unverified | P2 |
+| Customise the toolbar (More Commands) | S16 | - | present | partial | Desktop: File > Options; up to ten commands, add, remove and reorder | P2 |
 
 ### 3.3 Home
 
@@ -165,14 +165,14 @@ these are row counts, not a count of every Visio button.
 | Paragraph: indent, line spacing | unverified | p:indLeft, p:lineSp | present | present | Desktop: fixed choices of left indent and line spacing, whole text | P3 |
 | Tools: Pointer Tool (Ctrl+1) | S5, S1 | - (default tool) | present | partial | Desktop: the Select button in Home > Tools, and Ctrl+1 | P1 |
 | Tools: Text (Ctrl+2) | S9, S1 | insertTextBox | present | present | | P1 |
-| Tools: Text Block (Ctrl+Shift+4) | S5, S1 | - | missing | missing | Moves the text block inside a shape | P2 |
+| Tools: Text Block (Ctrl+Shift+4) | S5, S1 | Desktop: Home > Tools > Text Block, then drag inside a shape | partial | missing | Moves the text block inside a shape; no shortcut yet | P2 |
 | Tools: Connector (Ctrl+3) | S6, S1 | connectTool | present | present | Drag shape to shape; glue to connection point or whole shape | P0 |
 | Tools: Connection Point (Ctrl+Shift+1) | S1 | connPointTool | partial | present | Desktop: a click adds a point, a click on one chooses it and Delete removes it, a drag moves it; no placing on turned or flipped shapes | P1 |
 | Tools: Rectangle (Ctrl+8), Ellipse (Ctrl+9), Line (Ctrl+6), Arc (Ctrl+7), Freeform (Ctrl+5), Pencil (Ctrl+4) | S1 | drawTools | partial | present | Desktop: rectangle, rounded rectangle, ellipse, diamond, triangle, line and text box; no arc, freeform or pencil | P0 |
 | Tools: Crop (Ctrl+Shift+2) | S1 | - | missing | missing | Picture crop | P3 |
 | Tools: Pan (hand) | none in S11 | handTool | present | present | LayoutCraft addition; Visio's pan is wheel, Ctrl+Shift drag, Pan & Zoom (S11) | P3 |
-| Tools: Edit points / Fit curve | unverified | editPointsBtn, fitCurveBtn | missing | present | | P2 |
-| Shape Styles: quick style gallery | S9 | p:fillColor (menu) | missing | partial | | P1 |
+| Tools: Edit points / Fit curve | unverified | editPointsBtn, fitCurveBtn (desktop: Home > Tools > Shapes) | partial | present | Desktop: move and delete a point, fit an open polyline; inserting a point and the arc bow are not wired | P2 |
+| Shape Styles: quick style gallery | S9 | p:fillColor (menu); desktop: a quick styles gallery leads the Shape Styles menu | present | partial | The desktop's seven styles are LayoutCraft's own look, not Visio's gallery | P1 |
 | Shape Styles: Fill (colour, no fill, more colours) | S9 | p:fillColor | present | present | Desktop: swatches, none and More colours (a typed code or a picker) on the ribbon, and the inspector's Style panel | P0 |
 | Shape Styles: Line (colour, weight, dashes, arrows) | S9 | p:lineColor | present | present | Desktop: colour swatches and the Line ends menu (arrowheads and sizes) on the ribbon; weight and dash pattern in the inspector | P0 |
 | Connector line ends chosen before drawing (new connectors take them) | unverified | - | missing | missing | Today ends can only be changed on connectors already drawn; a new one gets the default | P1 |
@@ -188,7 +188,7 @@ these are row counts, not a count of every Visio button.
 | Arrange: Group / Ungroup | S1 | grp ungrp | present | present | Grouped shapes are read-only for edits on desktop ("Grouped: read-only in this slice") | P0 |
 | Arrange: same width / height / size | unverified | sameW sameH sameWH | present | present | To the first shape selected; connectors and group members are left out | P2 |
 | Arrange: reverse connector ends | unverified | reverseEnds | present | present | | P2 |
-| Arrange: lock | unverified | lockShape | missing | present | | P2 |
+| Arrange: lock | unverified | lockShape | present | present | Desktop: Home > Arrange > Lock toggles position, size, rotation and delete protection; no options dialog | P2 |
 | Arrange: shape operations (Union, Combine, Fragment, Intersect, Subtract, Join, Trim) | S18 for Trim (Developer tab, Shape Design, Operations); the others unverified | opUnion opCombine opFragment opIntersect opSubtract opJoin opTrim | present | present | Visio puts them on Developer (S18); LayoutCraft shows them in Home > Arrange. Engine: `shape_operation`; follow Visio's place | P1 |
 | Editing: Select (Area Select, Lasso Select, Select All, Select by Type) | S19 | - | partial | partial | Rectangle drag, Ctrl+A and a Select menu (all, shapes, connectors, containers) exist, as does a lasso (shapes wholly inside the loop) | P1 |
 | Editing: Layers > Assign to Layer, Layer Properties | S22 | layersBtn | partial | present | Desktop: Layers window and inspector (visible, prints, locked, membership, rename, colour); no Active / Snap / Glue | P2 |
@@ -228,7 +228,7 @@ these are row counts, not a count of every Visio button.
 | Page Setup: Size | S4 | designSize | present | present | | P1 |
 | Themes (hover preview) | S8 | themeGallery | partial | present | Engine `themes_json`; desktop Design tab shows themes and the four variants as pictures drawn by our renderer (the theme list with names stays beside them); resting the pointer or the keyboard focus on one shows the shown page that way until it leaves; not compared with Visio by hand | P1 |
 | Variants | S8 | variantGallery | present | present | | P2 |
-| Backgrounds | S8 | paperColor | missing | partial | Visio adds a background page (S5, S8); LC sets a colour | P2 |
+| Backgrounds | S8 | paperColor; desktop: Design > Backgrounds > Background page and Paper colour | present | partial | Desktop: background-page assignment and a view-only paper colour; no gallery of Visio backgrounds | P2 |
 | Borders & Titles | S8 | borderStyle borderTitle borderApply borderRemove | present | present | | P2 |
 | Layout: Re-Layout Page (gallery: flowchart, compact tree, radial, circular, more options) | S23 | - | missing | missing | New engine work; see 5, batch 7 | P2 |
 | Layout: Connectors style | S4 | - | missing | missing | | P2 |
@@ -268,11 +268,11 @@ these are row counts, not a count of every Visio button.
 |---|---|---|---|---|---|---|
 | Views: Full Screen (F5, Esc exits) | S1, S4 | fullScreen | present | present | Desktop keeps the status bar | P1 |
 | Views: Normal / slide-show style views | unverified | fixedPage | missing | present | | P3 |
-| Views: print preview | unverified | print | missing | present | | P2 |
+| Views: print preview | unverified | print; desktop: File > Print Preview | present | present | Desktop: one printed page at a time from the engine print scene; the Print dialog links to it | P2 |
 | Show: Ruler | S26 | showRulers | present | present | Desktop counts on the printed page; a drawing scale is not applied (the ruler says so) | P0 |
 | Show: Grid | S21 | showGrid | present | present | Ruler & Grid dialog (fixed / variable spacing, origin) missing | P0 |
 | Show: Guides | S26 snippet | showGuides | present | present | Desktop: drag from a ruler, move, drop on a ruler or press Delete; mouse only for creating and moving; no turned guides | P0 |
-| Show: Page Breaks | unverified | showBreaks | missing | present | | P2 |
+| Show: Page Breaks | unverified | showBreaks | present | present | Desktop: View > Show > Page Breaks, same measured rule as the web shell | P2 |
 | Show: Task Panes menu | S12, S11 | paneShapes paneSizePos paneSheet panePanZoom | partial | present | Desktop: Shapes pane, Size and Position (goes to the inspector's fields), Shape Formulas and an Inspector switch from the ribbon (the inspector is closed until asked for, also by F3 and F8); no Pan & Zoom, not grouped in one menu | P0 |
 | Zoom: Zoom (dialog) | S11 | zl | present | present | Desktop: the Zoom menu (fixed levels, fit, page width) and a Custom zoom window for a typed percentage | P1 |
 | Zoom: Fit Page to Window (Ctrl+Shift+W) | S11, S1 | fit | present | present | | P0 |
@@ -311,7 +311,7 @@ these are row counts, not a count of every Visio button.
 
 | Visio command | Src | LC id | Desktop | Browser | Notes | Prio |
 |---|---|---|---|---|---|---|
-| Container Format tab (margins, resize, select contents, lock, disband) | S20 | Desktop: right-click menu of a container: select contents, disband, lock / unlock membership | partial | missing | No tab, margins or fit to contents | P2 |
+| Container Format tab (margins, resize, select contents, lock, disband) | S20 | Desktop: right-click menu of a container: select contents, fit to contents, container settings (margin, grow as needed, styles) and disband, lock / unlock membership | partial | missing | No tab; one plain container look | P2 |
 | Plan tab (office layout template) | S5 | - | missing | missing | Template specific | P3 |
 | Picture, connector, text contextual tabs | unverified | - | missing | missing | | P3 |
 

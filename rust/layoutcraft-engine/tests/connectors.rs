@@ -36,6 +36,49 @@ fn connectors_can_be_drawn_with_loose_ends_and_reversed() {
 }
 
 #[test]
+fn new_connectors_take_the_line_ends_chosen_before_drawing() {
+    use layoutcraft_engine::{ConnectorEnds, EndTarget};
+    let mut engine = Engine::new();
+    engine.new_blank(11.0, 8.5, false, "Page-1").unwrap();
+    let a = engine.draw(0, 0, 1.0, 1.0, 2.0, 2.0).unwrap();
+    let b = engine.draw(0, 0, 5.0, 1.0, 6.0, 2.0).unwrap();
+    let ends = |engine: &Engine, id: &str| -> serde_json::Value { serde_json::from_str(&engine.style_info_json(0, id).unwrap()).unwrap() };
+    let has = |look: &serde_json::Value, wanted: [f64; 4]| {
+        [look["beginArrow"].as_f64(), look["endArrow"].as_f64(), look["beginArrowSize"].as_f64(), look["endArrowSize"].as_f64()]
+            .into_iter()
+            .zip(wanted)
+            .all(|(got, want)| got == Some(want))
+    };
+    // without a choice a connector gets the file's default: no start arrowhead, a filled triangle at the end, medium
+    assert_eq!(engine.connector_ends(), ConnectorEnds::default());
+    let depth = engine.undo_depth();
+    let plain = engine.add_connector(0, &a, None, &b, None).unwrap();
+    assert!(has(&ends(&engine, &plain), [0.0, 4.0, 2.0, 2.0]));
+    assert_eq!(engine.undo_depth(), depth + 1);
+
+    // chosen before drawing, the ends reach every way of making a connector, and setting them is not an edit
+    let chosen = ConnectorEnds { begin: 14, end: 27, begin_size: 4, end_size: 5 };
+    engine.set_connector_ends(chosen);
+    assert_eq!(engine.undo_depth(), depth + 1, "choosing the ends adds no undo step");
+    let depth = engine.undo_depth();
+    let glued = engine.add_connector(0, &a, None, &b, None).unwrap();
+    assert!(has(&ends(&engine, &glued), [14.0, 27.0, 4.0, 5.0]));
+    assert_eq!(engine.undo_depth(), depth + 1, "the connector and its ends are one step");
+    let loose = engine.add_connector_between(0, &EndTarget::Free(3.0, 3.0), &EndTarget::Free(8.0, 3.0)).unwrap();
+    assert!(has(&ends(&engine, &loose), [14.0, 27.0, 4.0, 5.0]));
+    let neighbour = engine.connect_new_neighbour(0, &a, layoutcraft_engine::Direction::Right, None).unwrap();
+    let made = engine.connectors_json(0).unwrap();
+    let connector = serde_json::from_str::<serde_json::Value>(&made).unwrap();
+    let id = connector.as_array().unwrap().iter().find(|c| c["end"]["glue"]["sheet"] == neighbour.as_str()).unwrap()["id"].as_str().unwrap().to_string();
+    assert!(has(&ends(&engine, &id), [14.0, 27.0, 4.0, 5.0]));
+
+    // and back to the default
+    engine.set_connector_ends(ConnectorEnds::default());
+    let later = engine.add_connector(0, &a, None, &b, None).unwrap();
+    assert!(has(&ends(&engine, &later), [0.0, 4.0, 2.0, 2.0]));
+}
+
+#[test]
 fn a_neighbour_is_placed_beside_a_shape_and_connected_in_one_step() {
     use layoutcraft_engine::Direction;
     let mut engine = Engine::new();
