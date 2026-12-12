@@ -54,6 +54,24 @@ impl Direction {
     }
 }
 
+/// The line ends a new connector gets, as the file stores them (`BeginArrow`, `EndArrow`, `BeginArrowSize`,
+/// `EndArrowSize`): the arrowhead numbers of `docs/43-ui-parity.md` (0 none, 1 open V, 4 filled triangle, ...) and the
+/// sizes 0 (very small) to 6 (colossal). The session keeps the choice; it is not part of the drawing.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub struct ConnectorEnds {
+    pub begin: u32,
+    pub end: u32,
+    pub begin_size: u32,
+    pub end_size: u32,
+}
+
+impl Default for ConnectorEnds {
+    /// What a connector gets without a choice: no arrowhead at the start, a filled triangle at the end, both medium.
+    fn default() -> Self {
+        Self { begin: 0, end: 4, begin_size: 2, end_size: 2 }
+    }
+}
+
 /// What an SVG file can become (`Engine::svg_choice`).
 pub struct SvgChoice {
     /// The picture, drawn as PNG, for a preview.
@@ -95,6 +113,8 @@ pub struct Engine {
     pub clipboard_connects: Vec<String>,
     /// The move preview: the page, the fingerprint of the bytes, the editor of that page and its `Connect` rows.
     pub preview: Option<(usize, u64, GroupEditor, Vec<layoutcraft_vsdx::Connect>)>,
+    /// The line ends new connectors get (see `set_connector_ends`); the session keeps it, the drawing does not.
+    connector_ends: ConnectorEnds,
     /// Set when the open drawing was converted from an old Visio format (`.vsd`, `.vdx`, ...): what the user has to know.
     /// The drawing is a new `.vsdx` package from then on; the old file is never written.
     pub conversion: Option<Conversion>,
@@ -1286,18 +1306,44 @@ impl Engine {
         self.clipboard.len()
     }
 
-    /// Add a glued right-angle connector from shape `from` to shape `to`; `from_site` / `to_site` are 1-based connection points or `None` for the whole shape. ONE undo step; returns the id.
+    /// The line ends a connector made now gets. The choice is the session's, stays until it is changed, and is not an
+    /// edit: setting it adds no undo step.
+    pub fn connector_ends(&self) -> ConnectorEnds {
+        self.connector_ends
+    }
+
+    /// Choose the line ends and sizes that connectors made from now on get (see `connector_ends`).
+    pub fn set_connector_ends(&mut self, ends: ConnectorEnds) {
+        self.connector_ends = ends;
+    }
+
+    /// Put the chosen line ends on the connector just written, before it is committed, so making the connector is one
+    /// undo step rather than two.
+    fn with_connector_ends(&self, page: usize, bytes: Vec<u8>, id: &str) -> Result<Vec<u8>, String> {
+        let ends = self.connector_ends;
+        let package = Package::from_bytes(&bytes).map_err(|e| e.to_string())?;
+        let patch = layoutcraft_vsdx::writer::ShapeCellPatch::new(id)
+            .set("BeginArrow", ends.begin.to_string())
+            .set("EndArrow", ends.end.to_string())
+            .set("BeginArrowSize", ends.begin_size.to_string())
+            .set("EndArrowSize", ends.end_size.to_string());
+        layoutcraft_vsdx::writer::patch_page_cells(&package, page, &[patch]).map_err(|e| e.to_string())
+    }
+
+    /// Add a glued right-angle connector from shape `from` to shape `to`; `from_site` / `to_site` are 1-based connection points or `None` for the whole shape. The connector takes the line ends of `connector_ends`. ONE undo step; returns the id.
     pub fn add_connector(&mut self, page: usize, from: &str, from_site: Option<usize>, to: &str, to_site: Option<usize>) -> Result<String, String> {
         let package = self.package_ref()?;
         let (bytes, id) = layoutcraft_vsdx::groupedit::add_connector(package, page, (from, from_site), (to, to_site)).map_err(|e| e.to_string())?;
+        let bytes = self.with_connector_ends(page, bytes, &id)?;
         self.commit(bytes)?;
         Ok(id)
     }
 
-    /// Add a connector whose ends are each glued to a shape or loose at a page position. ONE undo step; returns the id.
+    /// Add a connector whose ends are each glued to a shape or loose at a page position. The connector takes the line ends of `connector_ends`. ONE undo step; returns the id.
     pub fn add_connector_between(&mut self, page: usize, from: &EndTarget, to: &EndTarget) -> Result<String, String> {
         let package = self.package_ref()?;
         let (bytes, id) = layoutcraft_vsdx::groupedit::add_connector_between(package, page, from, to).map_err(|e| e.to_string())?;
+        let bytes = self.with_connector_ends(page, bytes, &id)?;
         self.commit(bytes)?;
         Ok(id)
     }

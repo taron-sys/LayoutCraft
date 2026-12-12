@@ -11,13 +11,12 @@ rolling desktop-parity pull request; the first unchecked item is the next one to
 
 ## Asked for by the maintainer
 
-- [ ] **Connector line ends before drawing** (P1, 2026-11-29, for drawings with many connectors of one non-default kind,
-  such as network diagrams). With the Connector tool in hand, or with nothing selected, the Line ends menu should set the
-  ends and sizes that new connectors get; the setting stays until changed, is visible, and has a way back to the default.
-  It applies to every way of making a connector (Connector tool, connect arrows, a shape dropped on an arrow). The rule
-  belongs in the engine, one undo step per connector. Check in Visio that a connector drawn this way shows those ends.
-  Today: ends can only be changed on what is already selected (Home > Select > All connectors, then Line ends, changes
-  them all at once); Copy Format does not copy line ends.
+- [x] **Connector line ends before drawing** (P1, 2026-11-29, for drawings with many connectors of one non-default kind,
+  such as network diagrams). Built 2026-12-12: the engine keeps the line ends new connectors get
+  (`Engine::connector_ends` / `set_connector_ends`) and writes them in the same undo step as the connector, so the
+  Connector tool, connect arrows and a shape dropped on an arrow all take them. With the Connector tool in hand or
+  nothing selected, the Line ends menu sets that default, shows it, and offers **Back to the default ends**. Still to do:
+  check in Visio that a connector drawn this way shows those ends. Copy Format still does not copy line ends.
 
 ## Containers, callouts and lists ([45](45-containers.md))
 

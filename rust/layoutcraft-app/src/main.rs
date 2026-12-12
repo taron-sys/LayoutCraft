@@ -3334,6 +3334,35 @@ label"), 0.0, 0.0, 0.0, 0.0, 0).unwrap();
     }
 
     #[test]
+    fn line_ends_can_be_chosen_for_connectors_not_drawn_yet() {
+        let (mut driver, ids) = Driver::new();
+        assert!(driver.app.selected.is_none(), "nothing is selected");
+        // the drop-downs are opened on the way to a command, as a person clicks them
+        let choose = |driver: &mut Driver, path: &[&str]| {
+            for label in path {
+                let found = driver.texts(label).into_iter().filter(|text| text.left() >= 0.0).min_by(|a, b| a.top().total_cmp(&b.top()));
+                let at = found.unwrap_or_else(|| panic!("nothing says {label:?}; {}", driver.app.status));
+                driver.click(at.center(), Modifiers::NONE);
+                driver.frames(3);
+            }
+        };
+        choose(&mut driver, &["Styles \u{25be}", "Line ends \u{25be}", "End arrowhead", "Crow's foot"]);
+        assert_eq!(driver.app.engine.connector_ends().end, 27, "{}", driver.app.status);
+        choose(&mut driver, &["Styles \u{25be}", "Line ends \u{25be}", "Start arrowhead", "Hollow triangle"]);
+        assert_eq!(driver.app.engine.connector_ends().begin, 14, "{}", driver.app.status);
+        // a connector made now comes with them, and making it (ends included) is one undo step
+        let depth = driver.app.engine.undo_depth();
+        let connector = driver.app.engine.add_connector(0, &ids[0], None, &ids[1], None).unwrap();
+        assert_eq!(driver.app.engine.undo_depth(), depth + 1);
+        let look: serde_json::Value = serde_json::from_str(&driver.app.engine.style_info_json(0, &connector).unwrap()).unwrap();
+        assert_eq!((look["beginArrow"].as_f64(), look["endArrow"].as_f64()), (Some(14.0), Some(27.0)), "{}", driver.app.status);
+        // and the menu has a way back to the default
+        assert_eq!(driver.app.engine.connector_ends(), layoutcraft_engine::ConnectorEnds { begin: 14, end: 27, begin_size: 2, end_size: 2 });
+        choose(&mut driver, &["Styles \u{25be}", "Line ends \u{25be}", "Back to the default ends"]);
+        assert_eq!(driver.app.engine.connector_ends(), layoutcraft_engine::ConnectorEnds::default(), "{}", driver.app.status);
+    }
+
+    #[test]
     fn another_fill_colour_can_be_typed() {
         let (mut driver, ids) = Driver::new();
         driver.app.selected = Some(ids[0].clone());
@@ -9562,6 +9591,29 @@ impl LayoutCraftApp {
         self.finish_edit(ctx, result, "Changed style", Some(primary));
     }
 
+    /// The Line ends menu with nothing selected, or with the Connector tool in hand: the ends every new connector gets.
+    /// The choice is the session's and is not an edit, so it adds no undo step.
+    fn set_default_line_ends(&mut self, json: &str) {
+        let Ok(change) = serde_json::from_str::<serde_json::Value>(json) else {
+            self.status = "Could not read the line ends.".to_string();
+            return;
+        };
+        let mut ends = self.engine.connector_ends();
+        for (key, value) in [("beginArrow", &mut ends.begin), ("endArrow", &mut ends.end), ("beginArrowSize", &mut ends.begin_size), ("endArrowSize", &mut ends.end_size)] {
+            if let Some(number) = change[key].as_u64() {
+                *value = number as u32;
+            }
+        }
+        self.engine.set_connector_ends(ends);
+        self.status = format!("New connectors: {} at the start, {} at the end.", connectors::line_end_name(ends.begin), connectors::line_end_name(ends.end));
+    }
+
+    /// Give new connectors the built-in default line ends again.
+    fn reset_default_line_ends(&mut self) {
+        self.engine.set_connector_ends(layoutcraft_engine::ConnectorEnds::default());
+        self.status = "New connectors get the default line ends again.".to_string();
+    }
+
     fn action_for(native: ribbon::Native) -> Action {
         use ribbon::Native as N;
         match native {
@@ -13619,6 +13671,8 @@ impl LayoutCraftApp {
             }
             Some(Action::StyleSelected(ref json)) => self.style_selected(&ctx, json),
             Some(Action::StyleShapes(ref ids, ref json)) => self.style_shapes(&ctx, ids, json),
+            Some(Action::DefaultLineEnds(ref json)) => self.set_default_line_ends(json),
+            Some(Action::ResetDefaultLineEnds) => self.reset_default_line_ends(),
             Some(Action::ReverseEnds) => self.reverse_selected_ends(&ctx),
             Some(Action::FormatText(ref spec)) => self.format_selected_text(&ctx, spec),
             Some(Action::Paste) => self.paste_clipboard(&ctx),
@@ -13816,6 +13870,10 @@ enum Action {
     StyleSelected(String),
     /// Style these shapes (op 10 JSON).
     StyleShapes(Vec<String>, String),
+    /// The line ends new connectors get, as a `ConnectorEnds` JSON change (no undo step).
+    DefaultLineEnds(String),
+    /// Give new connectors the built-in default line ends again (no undo step).
+    ResetDefaultLineEnds,
     Arrange(ArrangeCmd),
     Page(usize),
     Fit,
