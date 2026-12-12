@@ -311,7 +311,7 @@ these are row counts, not a count of every Visio button.
 
 | Visio command | Src | LC id | Desktop | Browser | Notes | Prio |
 |---|---|---|---|---|---|---|
-| Container Format tab (margins, resize, select contents, lock, disband) | S20 | Desktop: right-click menu of a container: select contents, disband, lock / unlock membership | partial | missing | No tab, margins or fit to contents | P2 |
+| Container Format tab (margins, resize, select contents, lock, disband) | S20 | Desktop: right-click menu of a container: select contents, fit to contents, container settings (margin, grow as needed, styles) and disband, lock / unlock membership | partial | missing | No tab; one plain container look | P2 |
 | Plan tab (office layout template) | S5 | - | missing | missing | Template specific | P3 |
 | Picture, connector, text contextual tabs | unverified | - | missing | missing | | P3 |
 

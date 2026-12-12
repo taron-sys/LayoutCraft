@@ -293,6 +293,43 @@ fn a_container_grows_to_hold_a_shape_dropped_near_its_edge() {
 }
 
 #[test]
+fn a_containers_margin_and_resize_setting_are_read_and_changed_in_one_step() {
+    let mut engine = Engine::new();
+    engine.new_blank(11.0, 8.5, false, "Page-1").unwrap();
+    let a = engine.draw(0, 0, 2.0, 2.0, 3.0, 3.0).unwrap();
+    let outside = engine.draw(0, 0, 9.0, 7.0, 10.0, 8.0).unwrap();
+    let made = engine.insert_container(0, std::slice::from_ref(&a)).unwrap();
+    let settings = engine.container_settings(0, &made).expect("a container");
+    assert!((settings.0 - layoutcraft_vsdx::containers::MARGIN).abs() < 1e-9 && settings.1);
+    let depth = engine.undo_depth();
+    engine.set_container_margin(0, &made, 0.25).unwrap();
+    assert_eq!(engine.undo_depth(), depth + 1);
+    assert!((engine.container_settings(0, &made).unwrap().0 - 0.25).abs() < 1e-9);
+    engine.set_container_resize(0, &made, false).unwrap();
+    assert_eq!(engine.undo_depth(), depth + 2);
+    assert!(!engine.container_settings(0, &made).unwrap().1);
+    // with growing off a joining shape leaves the frame as it was
+    let frame = |engine: &Engine| {
+        let shape = of(page(engine), &made);
+        (shape.x, shape.y, shape.w, shape.h)
+    };
+    let loose = frame(&engine);
+    let target = (loose.0 + 2.0, loose.1 + 40.0);
+    let dropped = of(page(&engine), &outside);
+    engine.edit(0, 2, &outside, (target.0 - dropped.x) / 96.0, -(target.1 - dropped.y) / 96.0, 0.0, 0.0, 0).unwrap();
+    assert!(engine.container_members(0, &made).unwrap().contains(&outside));
+    assert_eq!(frame(&engine), loose, "the frame does not grow when that setting is off");
+    // undo the move, then the setting
+    engine.undo().unwrap();
+    engine.undo().unwrap();
+    assert!(engine.container_settings(0, &made).unwrap().1);
+    // what is not a container has no settings and cannot be changed
+    assert!(engine.container_settings(0, &a).is_none());
+    assert!(engine.set_container_margin(0, &a, 0.2).is_err() && engine.set_container_resize(0, &a, true).is_err());
+    assert!(engine.set_container_margin(0, &made, -1.0).is_err());
+}
+
+#[test]
 fn fitting_a_container_puts_its_edges_a_margin_and_a_heading_room_from_its_members() {
     let mut engine = Engine::new();
     engine.new_blank(11.0, 8.5, false, "Page-1").unwrap();

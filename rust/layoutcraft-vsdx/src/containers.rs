@@ -191,11 +191,18 @@ pub fn container_margin(page_xml: &str, id: &str) -> Option<f64> {
     user_value(shape, "msvSDContainerMargin")?.parse::<f64>().ok().filter(|margin| margin.is_finite() && *margin >= 0.0)
 }
 
-/// Whether the container `id` is set to grow as needed (`msvSDContainerResize`), as the containers Visio drops are.
+/// Whether the container `id` is set to resize as needed (`msvSDContainerResize`), from its own cell; `None` when the
+/// shape states no such cell.
+pub fn container_resize(page_xml: &str, id: &str) -> Option<bool> {
+    let tree = roxmltree::Document::parse(page_xml).ok()?;
+    let shape = tree.descendants().find(|node| node.tag_name().name() == "Shape" && node.attribute("ID") == Some(id))?;
+    let value = user_value(shape, "msvSDContainerResize")?;
+    Some(!matches!(value.trim_matches('"'), "0" | "FALSE" | "false"))
+}
+
+/// Whether the container `id` is set to grow as needed, as the containers Visio drops are; `false` when it states nothing.
 pub fn grows_as_needed(page_xml: &str, id: &str) -> bool {
-    let Ok(tree) = roxmltree::Document::parse(page_xml) else { return false };
-    let Some(shape) = tree.descendants().find(|node| node.tag_name().name() == "Shape" && node.attribute("ID") == Some(id)) else { return false };
-    user_value(shape, "msvSDContainerResize").is_some_and(|value| !matches!(value.trim_matches('"'), "0" | "FALSE" | "false"))
+    container_resize(page_xml, id).unwrap_or(false)
 }
 
 /// The room the container `id` keeps for its heading: the height of the member marked as its heading, and the side of the

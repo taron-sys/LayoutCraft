@@ -1371,6 +1371,40 @@ impl Engine {
         }
     }
 
+    /// The container `id`'s margin in inches and whether it is set to grow as needed, for its settings window; `None`
+    /// when the shape is not a container.
+    pub fn container_settings(&self, page: usize, id: &str) -> Option<(f64, bool)> {
+        let package = self.package.as_ref()?;
+        let part = package.pages().ok()?.get(page)?.part.clone();
+        let page_xml = package.text(&part).ok()?;
+        // only a shape with the container cells of its own has settings to show
+        layoutcraft_vsdx::containers::page_membership(page_xml).1.get(id)?;
+        let margin = layoutcraft_vsdx::containers::container_margin(page_xml, id).unwrap_or(layoutcraft_vsdx::containers::MARGIN);
+        Some((margin, layoutcraft_vsdx::containers::grows_as_needed(page_xml, id)))
+    }
+
+    /// Change the margin the container `id` leaves round its members, in inches (ONE undo step). The frame does not
+    /// move; `fit_container` and growth use the new margin from now on.
+    pub fn set_container_margin(&mut self, page: usize, id: &str, margin: f64) -> Result<(), String> {
+        if !margin.is_finite() || !(0.0..=5.0).contains(&margin) {
+            return Err("the container margin must be between 0 and 5 inches".to_string());
+        }
+        self.container_settings(page, id).ok_or_else(|| format!("shape {id} is not a container"))?;
+        let package = self.package.as_ref().ok_or("no document")?;
+        let patch = layoutcraft_vsdx::writer::ShapeCellPatch::new(id).row_cell("User", "", "msvSDContainerMargin", "Value", margin.to_string());
+        let bytes = patch_page_cells(package, page, &[patch]).map_err(|e| e.to_string())?;
+        self.commit(bytes)
+    }
+
+    /// Say whether the container `id` grows as needed when a shape joins it (ONE undo step).
+    pub fn set_container_resize(&mut self, page: usize, id: &str, grows: bool) -> Result<(), String> {
+        self.container_settings(page, id).ok_or_else(|| format!("shape {id} is not a container"))?;
+        let package = self.package.as_ref().ok_or("no document")?;
+        let patch = layoutcraft_vsdx::writer::ShapeCellPatch::new(id).row_cell("User", "", "msvSDContainerResize", "Value", if grows { "1" } else { "0" });
+        let bytes = patch_page_cells(package, page, &[patch]).map_err(|e| e.to_string())?;
+        self.commit(bytes)
+    }
+
     /// For a drawn member of a group that has no shape of its own on the page (a group, or a container, with neither geometry
     /// nor text): the ID of that whole group, which a host acts on when the member is picked. `None` for every other shape.
     pub fn group_of_part(&self, page: usize, id: &str) -> Option<String> {

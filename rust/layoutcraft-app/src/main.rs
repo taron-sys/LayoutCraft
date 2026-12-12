@@ -4319,6 +4319,27 @@ label"), 0.0, 0.0, 0.0, 0.0, 0).unwrap();
     }
 
     #[test]
+    fn the_container_settings_window_shows_the_margin_and_the_growth_setting() {
+        let (mut driver, ids) = Driver::new();
+        let made = driver.app.engine.insert_container(0, &ids).unwrap();
+        driver.app.build_page(&driver.ctx.clone(), false);
+        driver.app.selected = Some(made.clone());
+        driver.frames(2);
+        driver.app.open_container_settings();
+        driver.frames(3);
+        assert!(driver.app.container_open, "{}", driver.app.status);
+        assert!(!driver.texts("Margin").is_empty() && !driver.texts("Grow as needed when a shape joins").is_empty() && !driver.texts("Styles...").is_empty());
+        assert!(driver.app.container_draft.as_ref().is_some_and(|draft| draft.id == made && draft.grows));
+        // a shape that is no container has no window to show
+        driver.app.container_open = false;
+        driver.app.container_draft = None;
+        let loose = driver.app.engine.draw(0, 0, 8.0, 1.0, 9.0, 2.0).unwrap();
+        driver.app.selected = Some(loose);
+        driver.app.open_container_settings();
+        assert!(!driver.app.container_open && driver.app.status.contains("not a container"), "{}", driver.app.status);
+    }
+
+    #[test]
     fn the_insert_tab_puts_the_selection_in_a_new_container() {
         let (mut driver, ids) = Driver::new();
         let tab = driver.texts("Insert")[0];
@@ -6293,6 +6314,14 @@ struct ColourDraft {
     focus: bool,
 }
 
+/// The Container settings window: which container, the margin it leaves and whether it grows as needed.
+#[derive(Clone)]
+struct ContainerDraft {
+    id: String,
+    margin: f64,
+    grows: bool,
+}
+
 #[cfg(test)]
 mod typed_colour_tests {
     use super::{hex, typed_colour};
@@ -6466,6 +6495,9 @@ struct LayoutCraftApp {
     zoom_draft: Option<ZoomDraft>,
     /// The window for another fill or line colour, while it is open.
     colour_draft: Option<ColourDraft>,
+    /// The Container settings window is open, and what it shows.
+    container_open: bool,
+    container_draft: Option<ContainerDraft>,
     /// Where a box being dragged with the magnifier (Ctrl+Shift) began.
     magnify_from: Option<egui::Pos2>,
     /// The Shapes panel is narrowed to a column.
@@ -6697,6 +6729,8 @@ impl LayoutCraftApp {
             wheel_zooms: false,
             zoom_draft: None,
             colour_draft: None,
+            container_open: false,
+            container_draft: None,
             magnify_from: None,
             shapes_minimised: false,
             open_stencil_shown: None,
@@ -7466,6 +7500,77 @@ impl LayoutCraftApp {
         };
         let result = self.engine.fit_container(self.page_index, &id);
         self.finish_edit(ctx, result, "Fitted the container to its contents", Some(id));
+    }
+
+    /// Show the selected container's margin and resize setting.
+    fn open_container_settings(&mut self) {
+        let Some(id) = self.selected.clone().and_then(|id| self.whole(std::slice::from_ref(&id)).pop()) else {
+            self.status = "Select a container first.".to_string();
+            return;
+        };
+        match self.engine.container_settings(self.page_index, &id) {
+            Some((margin, grows)) => {
+                self.container_draft = Some(ContainerDraft { id, margin, grows });
+                self.container_open = true;
+            }
+            None => self.status = "This shape is not a container.".to_string(),
+        }
+    }
+
+    /// The Container settings window: the margin a container leaves round its members, and whether it grows when a
+    /// shape joins it. Each change is one undo step; the frame itself is left where it is (Fit to contents uses the new
+    /// margin).
+    fn draw_container_window(&mut self, ctx: &egui::Context) {
+        if !self.container_open {
+            return;
+        }
+        let Some(mut draft) = self.container_draft.clone() else {
+            self.container_open = false;
+            return;
+        };
+        // a container that went away (undo, another page) closes the window
+        if self.engine.container_settings(self.page_index, &draft.id).is_none() {
+            self.container_open = false;
+            self.container_draft = None;
+            return;
+        }
+        let (mut open, mut margin_changed, mut grows_changed) = (true, false, false);
+        egui::Window::new("Container").open(&mut open).collapsible(false).resizable(false).show(ctx, |ui| {
+            ui.label("This container only; what it holds is not changed.");
+            ui.horizontal(|ui| {
+                let label = ui.label("Margin");
+                let field = ui
+                    .add(egui::DragValue::new(&mut draft.margin).range(0.0..=5.0).speed(0.01).suffix(" in").update_while_editing(false))
+                    .labelled_by(label.id);
+                ui.ctx().accesskit_node_builder(field.id, |node| node.set_label("Container margin in inches"));
+                if field.changed() {
+                    margin_changed = true;
+                }
+            });
+            ui.label(egui::RichText::new("Fit to contents uses this margin.").small().weak());
+            if ui.checkbox(&mut draft.grows, "Grow as needed when a shape joins").on_hover_text("Take the room the margin and heading need, and never shrink").changed() {
+                grows_changed = true;
+            }
+            ui.separator();
+            ui.horizontal(|ui| {
+                if ui.button("Styles...").on_hover_text("Apply one of the drawing's styles to this container").clicked() {
+                    self.selected = Some(draft.id.clone());
+                    self.extra_selected.clear();
+                    self.style_pick = Some(styles::StylePick::default());
+                }
+            });
+            ui.label(egui::RichText::new("LayoutCraft has one container look; line, fill and text come from the drawing's styles.").small().weak());
+        });
+        if margin_changed {
+            let result = self.engine.set_container_margin(self.page_index, &draft.id, draft.margin);
+            self.finish_edit(ctx, result, "Changed the container's margin", Some(draft.id.clone()));
+        }
+        if grows_changed {
+            let result = self.engine.set_container_resize(self.page_index, &draft.id, draft.grows);
+            self.finish_edit(ctx, result, if draft.grows { "The container grows as needed now" } else { "The container keeps its size when a shape joins" }, Some(draft.id.clone()));
+        }
+        self.container_draft = Some(draft);
+        self.container_open = open;
     }
 
     fn disband_container(&mut self, ctx: &egui::Context) {
@@ -12477,6 +12582,7 @@ impl eframe::App for LayoutCraftApp {
                                 ui.separator();
                                 pick(ui, "Select contents", true, Action::SelectContents);
                                 pick(ui, "Fit to contents", true, Action::FitContainer);
+                                pick(ui, "Container settings...", true, Action::ContainerSettings);
                                 pick(ui, "Disband container", true, Action::DisbandContainer);
                                 // a container with settings of its own can be locked; the entry says what it will do
                                 if let Some(locked) = lock {
@@ -13400,6 +13506,7 @@ impl eframe::App for LayoutCraftApp {
         self.draw_links(&ctx);
         self.draw_stencil_dialogs(&ctx);
         self.draw_snap_window(&ctx);
+        self.draw_container_window(&ctx);
         self.draw_styles_window(&ctx);
         self.draw_zoom_window(&ctx);
         self.draw_colour_window(&ctx, &mut action);
@@ -13768,6 +13875,7 @@ impl LayoutCraftApp {
             Some(Action::StyleSettings) => self.go_to_style_settings(),
             Some(Action::SelectContents) => self.select_contents(),
             Some(Action::FitContainer) => self.fit_container(&ctx),
+            Some(Action::ContainerSettings) => self.open_container_settings(),
             Some(Action::DisbandContainer) => self.disband_container(&ctx),
             Some(Action::InsertContainer) => self.insert_container(&ctx),
             Some(Action::SelectKind(kind)) => self.select_kind(kind),
@@ -13835,6 +13943,8 @@ enum Action {
     SelectContents,
     /// Resize the selected container around what it holds.
     FitContainer,
+    /// Show the selected container's margin and resize setting.
+    ContainerSettings,
     /// Remove the selected container and keep its contents.
     DisbandContainer,
     /// Put a new container round the selected shapes.

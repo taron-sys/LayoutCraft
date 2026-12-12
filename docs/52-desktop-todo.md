@@ -28,8 +28,10 @@ rolling desktop-parity pull request; the first unchecked item is the next one to
   room, and never shrinks it; the growth is part of the move's undo step. This follows the Visio measurement in
   `docs/45-containers.md` ("Add an outside shape as a member, expand as needed").
 - [ ] Align, distribute and rotate containers (measure first).
-- [ ] A container tools tab or menu: margins, resize setting, styles. The right-click menu today selects the contents,
-  disbands the container and locks / unlocks its membership.
+- [x] A container tools tab or menu: margins, resize setting, styles. Built 2026-12-12 as a **Container settings...**
+  window from the container's right-click menu: the margin it leaves (used by Fit to contents and by growth), whether it
+  grows as needed, and a Styles... button that applies one of the drawing's styles to it. There is still no tab and only
+  LayoutCraft's one plain container look (below).
 - [ ] Callouts.
 - [ ] Lists and swimlanes.
 
