@@ -109,7 +109,14 @@ fn line_gradients_and_shadows_render_in_svg() {
         svg.contains(r#"filter="url(#shdw"#),
         "shadow blur filter missing"
     );
-    assert!(svg.contains(r#"feGaussianBlur stdDeviation="4""#));
+    // the shadow's blur cell is 4 px; its Gaussian is a fraction of that (`shadow_blur_sigma.rs`)
+    let deviation: f64 = svg
+        .split("stdDeviation=\"")
+        .nth(1)
+        .and_then(|rest| rest.split('"').next())
+        .and_then(|value| value.parse().ok())
+        .expect("a blur deviation");
+    assert!(deviation > 0.0 && deviation < 4.0, "blurred, by less than the cell: {deviation}");
     let shape = scene
         .items
         .iter()

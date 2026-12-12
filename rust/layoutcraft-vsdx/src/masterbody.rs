@@ -582,7 +582,16 @@ pub fn body_parts(
         if !fill_path.is_empty() {
             let pattern = paint_cells.get("ShdwPattern").and_then(|cell| numeric(Some(cell))).unwrap_or(0.0);
             let kind = paint_cells.get("ShapeShdwType").and_then(|cell| numeric(Some(cell))).unwrap_or(0.0);
-            if let (true, Some((dx, dy))) = (pattern != 0.0 && kind == 0.0, theme.legacy_shadow_offset) {
+            // An outer shadow of the child itself (`ShapeShdwType` 1: the box of a TOGAF component) is the same flat copy, moved by
+            // the child's own offset cells.
+            let own_offset = (pattern != 0.0 && kind == 1.0)
+                .then(|| {
+                    let at = |name: &str| paint_cells.get(name).and_then(|cell| numeric(Some(cell)));
+                    Some((at("ShapeShdwOffsetX")?, at("ShapeShdwOffsetY")?))
+                })
+                .flatten();
+            let offset = if kind == 0.0 { theme.legacy_shadow_offset } else { own_offset };
+            if let (true, Some((dx, dy))) = (pattern != 0.0 && (kind == 0.0 || kind == 1.0), offset) {
                 let color = paint_cells
                     .get("ShdwForegnd")
                     .and_then(|cell| theme.color_of(cell))
@@ -803,6 +812,8 @@ pub fn body_parts(
                     page_child
                         .and_then(|page| number_option(&page.cells, name))
                         .or_else(|| number_option(&child.cells, name))
+                        // a child that states no margin has its text style's (Normal: 4 pt)
+                        .or_else(|| styles.text_style_number(child.text_style.as_deref(), name))
                         .unwrap_or(0.0)
                         .max(0.0)
                 };
@@ -1257,9 +1268,10 @@ fn child_text_hidden(child: &crate::shapes::MasterShape, id: &str, nested: &Nest
                 .and_then(|values| values.get(name).copied())
                 .or_else(|| nested.parent.get(name).copied())
         });
-        // `HideText = Geometry1.NoShow` (MRKTDG matrix axis labels) names the shape's own section
-        // cell, which we do not evaluate: Visio's cached result stands for it.
-        if evaluated.is_none() && text.starts_with("Geometry") && text.ends_with(".NoShow") {
+        // A formula that names a cell we do not evaluate (`HideText = Geometry1.NoShow`, the matrix axis labels of MRKTDG;
+        // `NOT(Sheet.5!Actions.Row_1.Action)`, the "Show Equipment Label" toggle of the APC UPS pictures) leaves
+        // Visio's cached result standing for it.
+        if evaluated.is_none() {
             cell.value
                 .as_deref()
                 .and_then(|value| value.parse::<f64>().ok())

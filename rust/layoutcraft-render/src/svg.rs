@@ -1212,6 +1212,10 @@ fn rectangular_vector(dir: u32) -> (f64, f64, f64, f64) {
 /// Outer shadow: the same silhouette offset behind the shape, optionally
 /// blurred with a Gaussian filter. Filled parts cast a filled shadow; unfilled
 /// parts cast their stroke.
+/// The standard deviation of a shadow's blur as a share of its `ShapeShdwBlur`: a probe of the Veeam stencil (4 pt blur) shows Visio's
+/// edge fading over about a quarter of the cell.
+const SHADOW_SIGMA: f64 = 0.3;
+
 fn render_shadow(out: &mut String, shape: &SceneShape, shadow: &SceneShadow, index: usize) {
     // an inner shadow is drawn over the shape's fill (`inner_shadow_overlay`)
     if shadow.opacity <= 0.0 || shadow.kind == 3 {
@@ -1220,7 +1224,7 @@ fn render_shadow(out: &mut String, shape: &SceneShape, shadow: &SceneShadow, ind
     let filter = if shadow.blur > 0.05 {
         out.push_str(&format!(
             r#"<defs><filter id="shdw{index}" x="-50%" y="-50%" width="200%" height="200%"><feGaussianBlur stdDeviation="{}"/></filter></defs>"#,
-            num(shadow.blur)
+            num(shadow.blur * SHADOW_SIGMA)
         ));
         format!(r#" filter="url(#shdw{index})""#)
     } else {

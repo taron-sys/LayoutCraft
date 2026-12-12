@@ -902,7 +902,8 @@ impl Theme {
     }
 
     /// Resolve a `QuickStyle*Color` cell. 0-8 index base theme colours;
-    /// 100-106 index the active variation's seven colours.
+    /// 100-106 index the active variation's seven colours, and so do 200-206 (a probe of seven boxes, one of each:
+    /// Visio fills them with varColor1..7 of the variation).
     pub fn quick_color(&self, value: Option<f64>) -> Option<String> {
         if !self.present {
             return None;
@@ -911,10 +912,10 @@ impl Theme {
         if !n.is_finite() {
             return None;
         }
-        if (100.0..=106.0).contains(&n) {
+        if (100.0..=106.0).contains(&n) || (200.0..=206.0).contains(&n) {
             return self
                 .slots
-                .get(&format!("variant{}", n as i64 - 99))
+                .get(&format!("variant{}", n as i64 % 100 + 1))
                 .cloned();
         }
         let keys = [
@@ -2249,5 +2250,26 @@ mod shaded_line_style_tests {
         let grey = painted(line(vec![("shade".into(), 58000.0)]));
         assert!(grey != quick && grey != "#ffffff", "{grey} {quick}");
         assert_eq!(painted(line(Vec::new())), quick);
+    }
+}
+
+#[cfg(test)]
+mod quick_color_tests {
+    use super::Theme;
+
+    #[test]
+    fn the_200_range_picks_the_same_variation_colours_as_the_100_range() {
+        // libvisio `color-boxes.vsdx`: seven boxes with QuickStyleFillColor 201..206 were all drawn in the accent colour; Visio gives each
+        // its variation colour.
+        let mut theme = Theme { present: true, ..Theme::default() };
+        for n in 1..=7 {
+            theme.slots.insert(format!("variant{n}"), format!("#00000{n}"));
+        }
+        for offset in 0..7 {
+            let colour = theme.quick_color(Some(200.0 + f64::from(offset)));
+            assert!(colour.is_some(), "{offset}");
+            assert_eq!(colour, theme.quick_color(Some(100.0 + f64::from(offset))), "{offset}");
+        }
+        assert_ne!(theme.quick_color(Some(201.0)), theme.quick_color(Some(205.0)));
     }
 }

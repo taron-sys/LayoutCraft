@@ -810,7 +810,8 @@ pub(crate) fn legacy_pattern_gradient(kind: u32, fore: &str, back: &str) -> Valu
         vec![stop(fore, 0.0), stop(back, 1.0)]
     };
     let mut gradient = json!({ "angle": angle, "dir": dir, "stops": stops });
-    if (25..=29).contains(&kind) {
+    // The centred bands (26, 29) ramp linearly to the middle (a probe of a red band: 0, 47, 99, 151, 204, 253 at every tenth of the half).
+    if (25..=29).contains(&kind) && !band {
         gradient["smooth"] = Value::Bool(true);
     }
     gradient
@@ -3689,7 +3690,15 @@ fn connector_waypoints(
     let loc_y = cell_num(node, "LocPinY").unwrap_or(0.0);
     let w_in = cell_num(node, "Width").unwrap_or(0.0);
     let h_in = cell_num(node, "Height").unwrap_or(0.0);
-    let to_page = |x_in: f64, y_in: f64| connector_page_point(parent, page_height, pin_x - loc_x + x_in, pin_y - loc_y + y_in);
+    // the path is in the shape's own frame: flipped and turned about the pin, as `stored_geometry_ends` reads its ends (a slanted
+    // connector with `FlipX` had its bend mirrored to the other end)
+    let (sin, cos) = cell_num(node, "Angle").unwrap_or(0.0).sin_cos();
+    let flip = |name: &str| if cell_num(node, name).is_some_and(|value| value != 0.0) { -1.0 } else { 1.0 };
+    let (flip_x, flip_y) = (flip("FlipX"), flip("FlipY"));
+    let to_page = |x_in: f64, y_in: f64| {
+        let (dx, dy) = ((x_in - loc_x) * flip_x, (y_in - loc_y) * flip_y);
+        connector_page_point(parent, page_height, pin_x + dx * cos - dy * sin, pin_y + dx * sin + dy * cos)
+    };
     for section in &node.sections {
         if section.name != "Geometry" {
             continue;
@@ -3906,7 +3915,7 @@ fn geometry_parts(
             .cells
             .get("FillPattern")
             .and_then(|cell| numeric_cell(Some(cell)))
-            .is_some_and(|pattern| (25.0..=29.0).contains(&pattern));
+            .is_some_and(|pattern| (25.0..=29.0).contains(&pattern) && pattern != 26.0 && pattern != 29.0);
         if legacy {
             if let Some(object) = value.as_object_mut() {
                 object.insert("smooth".to_string(), Value::Bool(true));
@@ -5020,5 +5029,20 @@ mod one_d_group_tests {
     fn a_group_of_shapes_is_not_a_connector_whatever_its_name_says() {
         assert!(is_connector(&node("Connector uFL/IPX", 0)), "a childless 1-D shape named Connector is one");
         assert!(!is_connector(&node("Connector uFL/IPX", 2)), "with members it is their picture");
+    }
+}
+
+#[cfg(test)]
+mod legacy_band_gradient_tests {
+    use super::legacy_pattern_gradient;
+
+    #[test]
+    fn a_centred_band_ramps_linearly_while_a_plain_legacy_gradient_stays_eased() {
+        // Visio draws the band patterns (26, 29) as two straight ramps to the middle; the eased curve fitted on pattern 28 made them
+        // too dark towards the edges (the bowtie sampler stencil: 0.17-0.19 against Visio's export).
+        for band in [26, 29] {
+            assert!(legacy_pattern_gradient(band, "#ff0000", "#ffffff").get("smooth").is_none(), "pattern {band} is not eased");
+        }
+        assert_eq!(legacy_pattern_gradient(28, "#ff0000", "#ffffff").get("smooth"), Some(&serde_json::Value::Bool(true)));
     }
 }
