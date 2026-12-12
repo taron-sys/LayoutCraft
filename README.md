@@ -48,7 +48,7 @@ Excalidraw and SVG. For Windows, macOS and Linux.
 | Older Visio files (`.vsd`, `.vdx`) | `████████████░░░░░░░░` | 60 % |
 | Export (PDF, SVG, DXF, draw.io, Excalidraw, web page) | `█████████████████░░░` | 85 % |
 
-<sub>As of 6 December 2026 (version 0.1.5). The two command rows are counted from the
+<sub>Progress estimates from 6 December 2026; this is version 0.2.0. The two command rows are counted from the
 [comparison table](docs/43-ui-parity.md) (a command that is only partly there counts half); the other rows are the maintainers'
 estimates. What is still missing is listed under [known gaps](docs/07-known-gaps.md).</sub>
 
