@@ -57,7 +57,10 @@ rolling desktop-parity pull request; the first unchecked item is the next one to
   **Background page** window (which background page lies beneath, and making the shown page a background page; the page
   tab and Page Setup keep their entries) and a **Paper colour** window that changes only the view, as the web shell's
   paper colour did. The drawing, its export and its print keep their own paper.
-- [ ] P2 Tools: text block (move the text inside a shape; engine work; `Engine::edit` has no text-block operation).
+- [x] P2 Tools: text block. Built 2026-12-12: Home > Tools > Text Block, then drag inside a shape; the text block
+  moves and keeps its size, in the shape's own axes (turned or mirrored shapes follow the pointer), in one undo step.
+  The engine writes the `TextXForm` cells (`page_op` 41, `layoutcraft-vsdx`'s `text_block_patches`). No Ctrl+Shift+4
+  shortcut yet.
 - [ ] P2 Tools: edit points and fit curve. UI only: engine ops 27 to 29 (move, insert and delete a vertex), 34 (arc bow)
   and 35 (fit curve) exist; `editPointsBtn` and `fitCurveBtn` are labels that map to nothing.
 - [ ] P2 View: page breaks. The file setting is written for a fresh drawing; the app has no way to show them.

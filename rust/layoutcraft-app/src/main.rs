@@ -4343,6 +4343,42 @@ label"), 0.0, 0.0, 0.0, 0.0, 0).unwrap();
     }
 
     #[test]
+    fn the_text_block_tool_moves_the_text_inside_a_shape() {
+        let (mut driver, ids) = Driver::new();
+        driver.frames(3);
+        let at = *driver.texts("Text Block").first().expect("the Text Block command in Tools");
+        driver.click(at.center(), Modifiers::NONE);
+        driver.frames(3);
+        assert!(driver.app.tool == super::Tool::TextBlock, "{}", driver.app.status);
+        let block = |driver: &Driver| {
+            let shape = driver.app.doc_shape(&ids[0]).expect("the shape");
+            let block = shape.text_box.as_ref().expect("a text block");
+            let value = |key: &str| block.get(key).and_then(serde_json::Value::as_f64).unwrap();
+            (value("x"), value("y"))
+        };
+        let before = block(&driver);
+        let image = driver.app.image_rect(driver.app.last_viewport);
+        let from = {
+            let shape = driver.app.doc_shape(&ids[0]).unwrap();
+            driver.app.scene_to_screen(pos2((shape.x + shape.w / 2.0) as f32, (shape.y + shape.h / 2.0) as f32), image)
+        };
+        let to = from + vec2(30.0, -12.0);
+        let (from_scene, to_scene) = (driver.app.screen_to_scene(from, image), driver.app.screen_to_scene(to, image));
+        let wanted = (to_scene.x - from_scene.x, to_scene.y - from_scene.y);
+        let depth = driver.app.engine.undo_depth();
+        driver.run(vec![Event::PointerMoved(from)]);
+        driver.run(vec![Event::PointerButton { pos: from, button: PointerButton::Primary, pressed: true, modifiers: Modifiers::NONE }]);
+        for step in 1..=6 {
+            driver.run(vec![Event::PointerMoved(from + (to - from) * (step as f32 / 6.0))]);
+        }
+        driver.run(vec![Event::PointerButton { pos: to, button: PointerButton::Primary, pressed: false, modifiers: Modifiers::NONE }]);
+        driver.frames(3);
+        let after = block(&driver);
+        assert!((after.0 - before.0 - f64::from(wanted.0)).abs() < 1.0 && (after.1 - before.1 - f64::from(wanted.1)).abs() < 1.0, "{before:?} -> {after:?}, wanted {wanted:?}: {}", driver.app.status);
+        assert_eq!(driver.app.engine.undo_depth(), depth + 1, "one undo step: {}", driver.app.status);
+    }
+
+    #[test]
     fn the_design_tabs_backgrounds_open_and_the_paper_colour_changes_only_the_view() {
         let (mut driver, _ids) = Driver::new();
         let design = driver.texts("Design")[0];
@@ -6239,6 +6275,8 @@ enum DragMode {
     Lasso,
     /// Drag one end of the selected connector (`App::conn_end` says which): glue it to a shape / connection point, or leave it loose.
     ConnEnd,
+    /// Drag a shape's text block inside it (`App::preview` is the block's box).
+    TextBlock,
 }
 
 /// A connector end being dragged: which end, and where the other end stays (scene px).
@@ -6297,6 +6335,8 @@ enum Tool {
     ConnectionPoint,
     /// A drag draws a free loop and selects what lies inside it.
     Lasso,
+    /// Moves the text block inside a shape.
+    TextBlock,
 }
 
 /// One open stencil of the Shapes pane: the engine's slot number, its title and its masters (id, name).
@@ -8306,6 +8346,25 @@ impl LayoutCraftApp {
             }
             return;
         }
+        if self.tool == Tool::TextBlock {
+            let Some(id) = self.pick_shape(scene_pointer) else {
+                self.status = "Click a shape's text to move its text block.".to_string();
+                return;
+            };
+            let Some(shape) = self.doc_shape(&id) else { return };
+            let block = shape.text_box.as_ref();
+            let value = |key: &str, fallback: f64| block.and_then(|block| block.get(key)).and_then(serde_json::Value::as_f64).unwrap_or(fallback);
+            let rect = egui::Rect::from_min_size(
+                egui::pos2((shape.x + value("x", 0.0)) as f32, (shape.y + value("y", 0.0)) as f32),
+                egui::vec2(value("w", shape.w) as f32, value("h", shape.h) as f32),
+            );
+            self.selected = Some(id.clone());
+            self.extra_selected.clear();
+            self.drag = Some(DragState { visio_id: id, mode: DragMode::TextBlock, start_pointer: scene_pointer, end_pointer: scene_pointer, start_rect: rect });
+            self.preview = Some(rect);
+            self.status = "Drag the text block; release to place it.".to_string();
+            return;
+        }
         if self.press_connect_arrow(pointer, image_rect) {
             return;
         }
@@ -8441,6 +8500,7 @@ impl LayoutCraftApp {
                 }
                 start_rect
             }
+            DragMode::TextBlock => egui::Rect::from_min_size(drag.start_rect.min + (pointer - drag.start_pointer), drag.start_rect.size()),
             DragMode::Move => {
                 let raw = pointer - drag.start_pointer;
                 let (mut delta, mut found) = self.snapped_move(drag.start_rect, raw);
@@ -8553,6 +8613,17 @@ impl LayoutCraftApp {
             self.begin_master();
             return;
         }
+        if drag.mode == DragMode::TextBlock {
+            let delta = drag.end_pointer - drag.start_pointer;
+            if delta.length() < 0.5 {
+                return;
+            }
+            let ppi = self.ppi();
+            let text = format!("{}|{}|{}", drag.visio_id, f64::from(delta.x) / ppi, -f64::from(delta.y) / ppi);
+            let result = self.engine.page_op(41, self.page_index, 0, &text).map(|_| ());
+            self.finish_edit(ctx, result, "Moved the text block", Some(drag.visio_id));
+            return;
+        }
         let changed = (rect.min - drag.start_rect.min).length() > 0.4
             || (rect.size() - drag.start_rect.size()).length() > 0.4;
         if !changed {
@@ -8565,7 +8636,7 @@ impl LayoutCraftApp {
         let verb = match drag.mode {
             DragMode::Move => "Moved",
             DragMode::Resize(_) => "Resized",
-            DragMode::Draw(_) | DragMode::Connect | DragMode::Rotate | DragMode::Marquee | DragMode::Lasso | DragMode::ConnEnd => "Drew",
+            DragMode::Draw(_) | DragMode::Connect | DragMode::Rotate | DragMode::Marquee | DragMode::Lasso | DragMode::ConnEnd | DragMode::TextBlock => "Drew",
         };
         let resized = matches!(drag.mode, DragMode::Resize(_));
         self.commit_rect(ctx, &drag.visio_id, rect, verb, resized);
@@ -9623,6 +9694,7 @@ impl LayoutCraftApp {
             || (native == ribbon::Native::Inspector && self.inspector_open)
             || (native == ribbon::Native::Painter && self.painter.is_some())
             || (native == ribbon::Native::Lock && self.selection_locked())
+            || (native == ribbon::Native::TextBlock && self.tool == Tool::TextBlock)
     }
 
     /// Whether every selected shape is locked (position, size, rotation and delete).
@@ -9663,6 +9735,7 @@ impl LayoutCraftApp {
             ribbon::Native::Lock => *action = Some(Action::LockShape(!on)),
             ribbon::Native::BackgroundPage => *action = Some(Action::BackgroundPage),
             ribbon::Native::PaperColour => *action = Some(Action::PaperColour),
+            ribbon::Native::TextBlock => self.tool = if on { Tool::Select } else { Tool::TextBlock },
             other => *action = Some(Self::action_for(other)),
         }
     }
@@ -10115,7 +10188,7 @@ impl LayoutCraftApp {
             // the tool is taken where the button is drawn
             N::ConnectionPoint => Action::Fit,
             // the snap switches, the grid step and Lock are state, handled where the button is drawn
-            N::SnapGrid | N::SnapShapes | N::SnapGuides | N::GridStep | N::ShowGrid | N::ShowRulers | N::ShowGuides | N::ConnectArrows | N::Inspector | N::Lock | N::BackgroundPage | N::PaperColour => Action::Fit,
+            N::SnapGrid | N::SnapShapes | N::SnapGuides | N::GridStep | N::ShowGrid | N::ShowRulers | N::ShowGuides | N::ConnectArrows | N::Inspector | N::Lock | N::BackgroundPage | N::PaperColour | N::TextBlock => Action::Fit,
             N::ReverseEnds => Action::ReverseEnds,
         }
     }
@@ -13096,6 +13169,11 @@ impl eframe::App for LayoutCraftApp {
                     let band = self.scene_rect_to_screen(band, image_rect);
                     painter.rect_filled(band, 0.0, appearance::mark::band_fill());
                     painter.rect_stroke(band, 0.0, egui::Stroke::new(1.5, appearance::mark::BAND), egui::StrokeKind::Inside);
+                }
+                // the text block being dragged
+                if let (Some(DragState { mode: DragMode::TextBlock, .. }), Some(block)) = (&self.drag, self.preview) {
+                    let block = self.scene_rect_to_screen(block, image_rect);
+                    painter.rect_stroke(block, 0.0, egui::Stroke::new(1.5, appearance::mark::GUIDE), egui::StrokeKind::Inside);
                 }
                 // while several shapes are dragged the others follow the primary one
                 let move_delta = match (&self.drag, self.preview) {

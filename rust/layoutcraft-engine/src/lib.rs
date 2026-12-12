@@ -756,7 +756,7 @@ impl Engine {
             let connects = moved.connects(&part).map_err(|e| e.to_string())?;
             // Only an operation that can change a shape's frame reroutes the glued connectors; text, format, layer and shape data edits and
             // deletes (4, 6: glued ends stay where they are) leave every route alone.
-            let reroute = !matches!(op, 4 | 6 | 8 | 10 | 13 | 16 | 17 | 18);
+            let reroute = !matches!(op, 4 | 6 | 8 | 10 | 13 | 16 | 17 | 18 | 39);
             // nothing is glued to a shape this edit wrote (or to one inside it) and no connector is one of them: no route can change, so the page
             // is not opened again for it
             let glue_touched = || {
@@ -940,7 +940,7 @@ impl Engine {
 
 impl Engine {
     /// A page, layer, guide, comment, hyperlink, style, theme, connection-point or document-property operation, ONE undo step. `op` is the number
-    /// of the wasm `vl_page_op` (1..40), `a` and `b` its numbers, `text` its text.
+    /// of the wasm `vl_page_op` (1..41), `a` and `b` its numbers, `text` its text.
     /// Returns the page to show afterwards.
     pub fn page_op(&mut self, op: i32, a: usize, b: usize, name: &str) -> Result<String, String> {
         let name = name.to_string();
@@ -1123,6 +1123,16 @@ impl Engine {
             38 => (layoutcraft_vsdx::styleedit::delete_style(package, name.trim()).map_err(|e| e.to_string())?, a),
             // 35: Fit Curve: the open polyline with the shape id in the text becomes a smooth spline through its vertices (step 285)
             35 => (layoutcraft_vsdx::groupedit::vertices::fit_curve(package, a, name.trim()).map_err(|e| e.to_string())?, a),
+            // 41: move the text block of the shape, text "shape id|dx|dy" (page inches, y up); the block keeps its size
+            41 => {
+                let parts: Vec<&str> = name.split('|').collect();
+                if parts.len() != 3 {
+                    return Err("expected shape id|dx|dy".to_string());
+                }
+                let num = |s: &str| s.trim().parse::<f64>().map_err(|_| format!("{s} is not a number"));
+                let patches = layoutcraft_vsdx::groupedit::text_block_patches(package, a, parts[0].trim(), (num(parts[1])?, num(parts[2])?)).map_err(|e| e.to_string())?;
+                (patch_page_cells(package, a, &patches).map_err(|e| e.to_string())?, a)
+            }
             // 31: choose variant 0..3 (the number in the text) of the drawing's theme (Design > Variants; probe-variants.ps1)
             // 30: apply the gallery theme named in the text to the whole drawing (Design > Themes; step 257); 31: the colour
             // variant 0..3 in the text, for the whole drawing; 32 and 33: the same for shown page `a` only (see `theme_edit`)

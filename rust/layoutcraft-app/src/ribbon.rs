@@ -79,6 +79,10 @@ impl Ribbon {
             let at = insert.groups.iter().position(|group| group.name == "Links").unwrap_or(insert.groups.len());
             insert.groups.insert(at, Group { name: "Diagram Parts".to_string(), items: vec![Item::Command { id: "insertContainer".to_string() }] });
         }
+        let tools = ribbon.tabs.iter_mut().find(|tab| tab.name == "Home").and_then(|tab| tab.groups.iter_mut().find(|group| group.name == "Tools"));
+        if let Some(tools) = tools {
+            tools.items.push(Item::Command { id: "textBlockTool".to_string() });
+        }
         let editing = ribbon.tabs.iter_mut().find(|tab| tab.name == "Home").and_then(|tab| tab.groups.iter_mut().find(|group| group.name == "Editing"));
         if let Some(editing) = editing {
             editing.items.push(Item::Command { id: "selectMenu".to_string() });
@@ -143,7 +147,7 @@ pub fn search(ribbon: &Ribbon, query: &str) -> Vec<(String, String, String)> {
 
 /// The commands that switch something on or off, drawn as check boxes.
 pub fn is_check(id: &str) -> bool {
-    matches!(id, "paneInspector" | "showRulers" | "showGrid" | "showGuides" | "snapGrid" | "snapShapes" | "snapGuides" | "autoConnectToggle" | "lockShape")
+    matches!(id, "paneInspector" | "showRulers" | "showGrid" | "showGuides" | "snapGrid" | "snapShapes" | "snapGuides" | "autoConnectToggle" | "lockShape" | "textBlockTool")
 }
 
 /// The SVG text of an icon file (without the `.svg`), drawn in `color` instead of the files' black.
@@ -302,6 +306,8 @@ pub enum Native {
     BackgroundPage,
     /// The view-only paper colour of the Design tab.
     PaperColour,
+    /// The Text Block tool: drag the text inside a shape.
+    TextBlock,
 }
 
 impl Native {
@@ -369,6 +375,7 @@ pub fn native(id: &str) -> Option<Native> {
         "lockShape" => Native::Lock,
         "backgroundPage" => Native::BackgroundPage,
         "paperColor" => Native::PaperColour,
+        "textBlockTool" => Native::TextBlock,
         "gridStep" => Native::GridStep,
         "fit" => Native::Fit,
         "zoomWidth" => Native::FitWidth,
@@ -440,6 +447,7 @@ pub fn label(id: &str) -> String {
         "lockShape" => "Lock",
         "backgroundPage" => "Background page",
         "paperColor" => "Paper colour",
+        "textBlockTool" => "Text Block",
         "borderStyle" => "Border Style",
         "borderTitle" => "Border Title",
         "borderApply" => "Add Border",
@@ -613,7 +621,7 @@ mod tests {
         }
         assert!(native("pictureFile").is_none() && native("fitCurveBtn").is_none());
         // the desktop's own Backgrounds entry (it is not a command of the web ribbon)
-        assert!(native("backgroundPage").is_some());
+        assert!(native("backgroundPage").is_some() && native("textBlockTool").is_some());
     }
 
     #[test]
@@ -641,6 +649,7 @@ mod tests {
         expected.insert("Design backgroundPage".to_string());
         expected.insert("Home selectMenu".to_string());
         expected.insert("Home tidySpacing".to_string());
+        expected.insert("Home textBlockTool".to_string());
         assert_eq!(commands(Ribbon::for_desktop()), expected);
         let design = Ribbon::for_desktop().tabs.into_iter().find(|tab| tab.name == "Design").unwrap();
         assert!(!design.groups.iter().any(|group| group.name == "Borders & Titles"), "it is a menu of Backgrounds now");
