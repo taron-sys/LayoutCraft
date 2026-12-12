@@ -582,7 +582,16 @@ pub fn body_parts(
         if !fill_path.is_empty() {
             let pattern = paint_cells.get("ShdwPattern").and_then(|cell| numeric(Some(cell))).unwrap_or(0.0);
             let kind = paint_cells.get("ShapeShdwType").and_then(|cell| numeric(Some(cell))).unwrap_or(0.0);
-            if let (true, Some((dx, dy))) = (pattern != 0.0 && kind == 0.0, theme.legacy_shadow_offset) {
+            // An outer shadow of the child itself (`ShapeShdwType` 1: the box of a TOGAF component) is the same flat copy, moved by
+            // the child's own offset cells.
+            let own_offset = (pattern != 0.0 && kind == 1.0)
+                .then(|| {
+                    let at = |name: &str| paint_cells.get(name).and_then(|cell| numeric(Some(cell)));
+                    Some((at("ShapeShdwOffsetX")?, at("ShapeShdwOffsetY")?))
+                })
+                .flatten();
+            let offset = if kind == 0.0 { theme.legacy_shadow_offset } else { own_offset };
+            if let (true, Some((dx, dy))) = (pattern != 0.0 && (kind == 0.0 || kind == 1.0), offset) {
                 let color = paint_cells
                     .get("ShdwForegnd")
                     .and_then(|cell| theme.color_of(cell))
