@@ -3690,7 +3690,15 @@ fn connector_waypoints(
     let loc_y = cell_num(node, "LocPinY").unwrap_or(0.0);
     let w_in = cell_num(node, "Width").unwrap_or(0.0);
     let h_in = cell_num(node, "Height").unwrap_or(0.0);
-    let to_page = |x_in: f64, y_in: f64| connector_page_point(parent, page_height, pin_x - loc_x + x_in, pin_y - loc_y + y_in);
+    // the path is in the shape's own frame: flipped and turned about the pin, as `stored_geometry_ends` reads its ends (a slanted
+    // connector with `FlipX` had its bend mirrored to the other end)
+    let (sin, cos) = cell_num(node, "Angle").unwrap_or(0.0).sin_cos();
+    let flip = |name: &str| if cell_num(node, name).is_some_and(|value| value != 0.0) { -1.0 } else { 1.0 };
+    let (flip_x, flip_y) = (flip("FlipX"), flip("FlipY"));
+    let to_page = |x_in: f64, y_in: f64| {
+        let (dx, dy) = ((x_in - loc_x) * flip_x, (y_in - loc_y) * flip_y);
+        connector_page_point(parent, page_height, pin_x + dx * cos - dy * sin, pin_y + dx * sin + dy * cos)
+    };
     for section in &node.sections {
         if section.name != "Geometry" {
             continue;
