@@ -1577,6 +1577,28 @@ pub(crate) fn text_ink_extent(text: &SceneText) -> (f64, f64, f64, f64) {
     (left, top, right, top + total)
 }
 
+/// How far up Visio's picture reaches for a block of text: one natural line height of the font above the first baseline
+/// (measured on PNG exports of 36 to 240 pt text in the three families). `None` for a family that was not measured.
+pub(crate) fn text_reach_top(text: &SceneText) -> Option<f64> {
+    let lines = laid(text, true);
+    let first = lines.first()?;
+    let run = first.runs.iter().find(|run| !run.text.is_empty());
+    let family = run.and_then(|run| run.font_family.as_deref()).unwrap_or(&text.font_family);
+    let size = first.runs.iter().filter(|run| !run.text.is_empty()).map(|run| run.font_size.unwrap_or(text.font_size)).reduce(f64::max)?;
+    let name = crate::fonts::first_font_name(family).to_ascii_lowercase();
+    let natural = if name.starts_with("segoe ui") {
+        1.33
+    } else if name.starts_with("calibri") {
+        1.22
+    } else if name == "arial" {
+        1.15
+    } else {
+        return None;
+    };
+    let top = text_ink_extent(text).1;
+    Some(top + first.gap_before + first.height * baseline_factor(family, text.outside) - natural * size)
+}
+
 /// Where the lines of a left-aligned paragraph with a bullet or a first-line indent start (offsets from the text block's left
 /// edge). Measured in Visio (PNG export, `make-bullets.mjs`): the bullet sits at `IndLeft + IndFirst`, the first line's text starts
 /// at `IndLeft` when that is not 0 (else 0.573 in after the bullet), the other lines start at `IndLeft`; without a bullet the
