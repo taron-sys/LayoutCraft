@@ -3381,6 +3381,13 @@ fn stored_geometry_ends(node: &ResolvedShape, parent: &Transform, page_height: f
     let last = points.last()?;
     Some((first, last))
 }
+/// Whether every waypoint lies on the straight line from `first` to `last` (a path may store a redundant point halfway).
+fn no_bend(waypoints: &[Value], first: (f64, f64), last: (f64, f64)) -> bool {
+    let (dx, dy) = (last.0 - first.0, last.1 - first.1);
+    let length = dx.hypot(dy);
+    length > 0.0 && waypoints.iter().all(|point| matches!((point["x"].as_f64(), point["y"].as_f64()), (Some(x), Some(y)) if ((x - first.0) * dy - (y - first.1) * dx).abs() / length < 0.5))
+}
+
 #[allow(clippy::too_many_arguments)]
 fn convert_connector(
     node: &ResolvedShape,
@@ -3396,14 +3403,14 @@ fn convert_connector(
     let end_target = ends.and_then(|e| e.end.as_deref());
     let mut from = endpoint(node, parent, page_height, true, begin_target, ends.and_then(|e| e.begin_site), targets);
     let mut to = endpoint(node, parent, page_height, false, end_target, ends.and_then(|e| e.end_site), targets);
-    let (waypoints, hops) = connector_waypoints(node, parent, page_height, cell_num(node, "ConLineRouteExt") == Some(2.0));
+    let (mut waypoints, hops) = connector_waypoints(node, parent, page_height, cell_num(node, "ConLineRouteExt") == Some(2.0));
     let route_style = cell_num(node, "ShapeRouteStyle").map(|v| v as u32);
     // A path stored with no bend whose ends are clearly not at BeginX/EndX: Visio draws the stored path.
     let mut stored_path = false;
     // (a connector whose glue is recalculated to a connection point keeps that point: its geometry is as stale as its cached ends)
     let recalculated = ends.is_some_and(|e| e.begin_site.is_some() || e.end_site.is_some());
-    if waypoints.is_empty() && !recalculated {
-        if let Some((first, last)) = stored_geometry_ends(node, parent, page_height) {
+    if !recalculated {
+        if let Some((first, last)) = stored_geometry_ends(node, parent, page_height).filter(|(first, last)| no_bend(&waypoints, *first, *last)) {
             let away = |end: &Endpoint, at: (f64, f64)| {
                 end.point.as_ref().is_some_and(|p| (p["x"].as_f64().unwrap_or(at.0) - at.0).hypot(p["y"].as_f64().unwrap_or(at.1) - at.1) > 0.08 * DPI)
             };
@@ -3415,6 +3422,7 @@ fn convert_connector(
                 to.side = None;
                 to.local = None;
                 stored_path = true;
+                waypoints.clear();
             }
         }
     }
