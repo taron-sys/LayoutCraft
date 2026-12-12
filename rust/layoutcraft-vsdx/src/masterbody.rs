@@ -1257,9 +1257,10 @@ fn child_text_hidden(child: &crate::shapes::MasterShape, id: &str, nested: &Nest
                 .and_then(|values| values.get(name).copied())
                 .or_else(|| nested.parent.get(name).copied())
         });
-        // `HideText = Geometry1.NoShow` (MRKTDG matrix axis labels) names the shape's own section
-        // cell, which we do not evaluate: Visio's cached result stands for it.
-        if evaluated.is_none() && text.starts_with("Geometry") && text.ends_with(".NoShow") {
+        // A formula that names a cell we do not evaluate (`HideText = Geometry1.NoShow`, the matrix axis labels of MRKTDG;
+        // `NOT(Sheet.5!Actions.Row_1.Action)`, the "Show Equipment Label" toggle of the APC UPS pictures) leaves
+        // Visio's cached result standing for it.
+        if evaluated.is_none() {
             cell.value
                 .as_deref()
                 .and_then(|value| value.parse::<f64>().ok())
