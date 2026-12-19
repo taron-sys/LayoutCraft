@@ -41,6 +41,26 @@ fn remembered() -> Option<Answer> {
     ANSWERS.iter().find(|(word, _)| *word == text.trim()).map(|(_, answer)| *answer)
 }
 
+/// The remembered answer for dropped SVG files, if any (for File > Options).
+pub(super) fn remembered_answer() -> Option<Answer> {
+    remembered()
+}
+
+/// Keep or forget the answer for dropped files (File > Options).
+pub(super) fn set_remembered(answer: Option<Answer>) {
+    remember(answer);
+}
+
+/// The words of an answer in File > Options.
+pub(super) fn answer_label(answer: Option<Answer>) -> &'static str {
+    match answer {
+        None => "Ask each time",
+        Some(Answer::Picture) => "Picture (looks exactly as the file)",
+        Some(Answer::Shapes) => "Editable shapes (colours and outlines can be changed)",
+        Some(Answer::Stencil) => "Add to the active stencil",
+    }
+}
+
 /// Keep the answer, or forget it (`None`).
 fn remember(answer: Option<Answer>) {
     let Some(path) = store() else { return };

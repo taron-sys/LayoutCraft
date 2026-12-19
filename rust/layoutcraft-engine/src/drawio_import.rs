@@ -1,7 +1,8 @@
 //! File > Open of a draw.io file: a Rust port of `web/drawio.js` (now removed; this is the one implementation, also for the web shell) (docs/34, step N4.8b). A .drawio file (an `mxfile` with one `diagram` per page, its content either a plain
 //! `mxGraphModel` or the compressed form base64(raw deflate(url-encoded XML))) or a bare `mxGraphModel` becomes a drawing in the engine, one page per diagram, with the SAME
 //! engine calls as the web code. `tests/drawio_import_oracle.rs` compares the drawings the two make from the same files.
-use std::collections::{BTreeMap, HashMap};
+use std::cmp::Reverse;
+use std::collections::{BTreeMap, BinaryHeap, HashMap};
 use std::io::Read;
 
 use serde_json::{json, Map, Value};
@@ -865,6 +866,48 @@ pub fn import_drawio(engine: &mut Engine, input: &[u8], margin: f64) -> Result<D
             [x, y]
         };
         let vertices: Vec<&Node> = cells.iter().filter(|c| attr(c, "vertex") == Some("1") && geo(c).is_some() && !hidden(c)).collect();
+        // A container (a vertex some other vertex names as parent) is drawn behind the shapes it holds, whichever order the
+        // cells have in the file: a stable topological order by parent vertex, otherwise keeping the file's order.
+        let vertex_at: HashMap<&str, usize> = vertices.iter().enumerate().filter_map(|(at, v)| attr(v, "id").map(|id| (id, at))).collect();
+        let parent_vertex = |c: &Node| -> Option<usize> {
+            let mut k = get(attr(c, "parent"));
+            for _ in 0..50 {
+                let node = k?;
+                if let Some(&at) = attr(node, "id").and_then(|id| vertex_at.get(id)) {
+                    return Some(at);
+                }
+                k = get(attr(node, "parent"));
+            }
+            None
+        };
+        let mut children: Vec<Vec<usize>> = vec![Vec::new(); vertices.len()];
+        let mut waiting = vec![0usize; vertices.len()];
+        for (at, v) in vertices.iter().enumerate() {
+            if let Some(parent) = parent_vertex(v).filter(|&parent| parent != at) {
+                children[parent].push(at);
+                waiting[at] += 1;
+            }
+        }
+        let mut ready: BinaryHeap<Reverse<usize>> = waiting.iter().enumerate().filter(|(_, &n)| n == 0).map(|(at, _)| Reverse(at)).collect();
+        let mut placed = vec![false; vertices.len()];
+        let mut ordered: Vec<&Node> = Vec::with_capacity(vertices.len());
+        while let Some(Reverse(at)) = ready.pop() {
+            placed[at] = true;
+            ordered.push(vertices[at]);
+            for &child in &children[at] {
+                waiting[child] -= 1;
+                if waiting[child] == 0 {
+                    ready.push(Reverse(child));
+                }
+            }
+        }
+        // a parent loop (which a hostile file can make) keeps what is left in file order
+        for (at, v) in vertices.iter().enumerate() {
+            if !placed[at] {
+                ordered.push(v);
+            }
+        }
+        let vertices = ordered;
         let edges: Vec<&Node> = cells.iter().filter(|c| attr(c, "edge") == Some("1") && !hidden(c)).collect();
         let box_of = |c: &Node| -> (f64, f64, f64, f64) {
             let [x, y] = origin(c);

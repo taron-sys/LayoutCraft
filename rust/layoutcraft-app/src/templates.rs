@@ -29,15 +29,28 @@ pub(crate) fn usual_folders() -> Vec<PathBuf> {
 
 /// The folder chosen last time, if it is still there.
 pub(crate) fn remembered_folder() -> Option<String> {
-    let text = std::fs::read_to_string(crate::settings::file("template-folder.txt")?).ok()?;
+    let text = crate::settings::read_text("template-folder.txt")?;
     let line = text.lines().next()?.trim().to_string();
     (!line.is_empty()).then_some(line)
 }
 
 pub(crate) fn remember_folder(folder: &str) {
-    if let Some(file) = crate::settings::file("template-folder.txt") {
-        let _ = std::fs::write(file, format!("{}\n", folder.trim()));
+    let _ = crate::settings::write_text("template-folder.txt", &format!("{}\n", folder.trim()));
+}
+
+/// Whether new drawings from the built-in templates use A4 paper (else US Letter), from `template-a4.txt`.
+pub(crate) fn builtin_paper_a4() -> bool {
+    if cfg!(test) {
+        return false;
     }
+    crate::settings::read_text("template-a4.txt").is_some_and(|text| text.trim() == "a4")
+}
+
+pub(crate) fn remember_builtin_paper_a4(a4: bool) {
+    if cfg!(test) {
+        return;
+    }
+    let _ = crate::settings::write_text("template-a4.txt", if a4 { "a4" } else { "letter" });
 }
 
 fn is_template(path: &Path) -> bool {

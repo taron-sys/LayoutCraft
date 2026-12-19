@@ -116,6 +116,7 @@ impl LayoutCraftApp {
             ui.separator();
             for (enabled, label, chosen) in [
                 (true, "New", Action::NewDrawing),
+                (true, "New tab", Action::NewTab),
                 (true, "New from template...", Action::NewFromTemplate),
                 (true, "Diagram from a table...", Action::DiagramFromTable),
                 (true, "Link data to shapes...", Action::LinkData),
@@ -123,6 +124,7 @@ impl LayoutCraftApp {
                 (true, "Undo history...", Action::UndoHistory),
                 (true, "Version history...", Action::VersionHistory),
                 (true, "Open...", Action::OpenDialog),
+                (true, "Open in new tab...", Action::OpenInNewTab),
                 (true, "Open model JSON...", Action::OpenModelJson),
                 (true, "Check a file...", Action::CheckFile),
                 (true, "Open and Repair...", Action::OpenRepaired),

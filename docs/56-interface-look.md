@@ -6,7 +6,7 @@ Written 2026-12-07.
 
 `layoutcraft-app/src/appearance.rs` names every colour of the interface:
 
-- `Chrome`, one for each palette (View > Palette): neutral greys and one accent. `visuals` gives the toolkit's styling from it, so
+- `Chrome`, one for each UI color mode (View > UI color mode, also File > Options): neutral greys and one accent. `visuals` gives the toolkit's styling from it, so
   panels, buttons, inputs, separators and menus follow it too. The test `text_and_icons_are_readable_in_both_palettes` holds text to
   4.5:1 and icons to 3:1 (`AGENTS.md` rule 13).
 - `mark`, shared by both palettes: what is drawn over the page (selection, handles, guides, connection points) and the paper under a

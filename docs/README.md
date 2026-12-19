@@ -89,7 +89,7 @@ server for the repository root on 127.0.0.1 (see [42](42-javascript-removal.md))
 - The editor is the Rust core (`rust/`) behind two hosts: the native egui desktop app and the same app compiled to WebAssembly for the browser (`web-host/`, [71](71-browser-host.md)).
   The rest of this list was written for the JavaScript editor that has since been removed ([42](42-javascript-removal.md)); the Rust core carries the import and the save, but check the code before relying on a detail.
 - `.vsdx`, `.vstx`, `.vsdm` and `.vstm` files are imported by reading the OPC
-  package directly in the Rust core. `.vsd` (versions 6 and 11) and `.vdx` are
+  package directly in the Rust core. `.vsd` (versions 5, 6 and 11) and `.vdx` are
   converted to a `.vsdx` package first ([47](47-legacy-formats.md)).
 - Opening a VSDX retains the original package. Saving can **patch** that
   package, preserving unknown parts, masters, images and macros.

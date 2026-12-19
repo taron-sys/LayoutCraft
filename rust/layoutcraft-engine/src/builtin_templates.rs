@@ -8,6 +8,8 @@ pub const BUILTIN_TEMPLATES: &[(&str, &str, &str)] = &[
     ("flowchart", "Flowchart", "Start, a step, a decision with a way back, and an end"),
     ("org-chart", "Org chart", "One head, three leads and two people under the first lead"),
     ("timeline", "Timeline", "A line with five milestones, labelled below"),
+    ("network", "Network", "A router, a switch and three connected devices"),
+    ("floor-plan", "Floor plan", "Three rooms around a hall, with a table in the hall"),
 ];
 
 const ROUNDED: i32 = 1;
@@ -25,6 +27,8 @@ impl Engine {
         match id {
             "flowchart" => self.template_flowchart(width, height)?,
             "org-chart" => self.template_org_chart(width, height)?,
+            "network" => self.template_network(width, height)?,
+            "floor-plan" => self.template_floor_plan(width, height)?,
             _ => self.template_timeline(width, height)?,
         }
         self.history.clear();
@@ -82,6 +86,36 @@ impl Engine {
             self.template_shape(ELLIPSE, cx, y, 0.35, 0.35, "")?;
             self.template_shape(TEXTBOX, cx, y - 0.7, 1.6, 0.5, name)?;
         }
+        Ok(())
+    }
+
+    fn template_network(&mut self, width: f64, height: f64) -> Result<(), String> {
+        let x = width / 2.0;
+        let top = height - 1.2;
+        let router = self.template_shape(ROUNDED, x, top, 2.0, 0.8, "Router")?;
+        let switch = self.template_shape(RECTANGLE, x, top - 1.7, 2.6, 0.8, "Switch")?;
+        self.add_connector(0, &router, None, &switch, None)?;
+        for (n, name) in ["Server", "Workstation", "Printer"].iter().enumerate() {
+            let device = self.template_shape(RECTANGLE, x + (n as f64 - 1.0) * 3.0, top - 3.6, 2.0, 0.8, name)?;
+            self.add_connector(0, &switch, None, &device, None)?;
+        }
+        Ok(())
+    }
+
+    fn template_floor_plan(&mut self, width: f64, height: f64) -> Result<(), String> {
+        // three rooms along the top, a hall below them with a table; walls are plain rectangles, our own drawing
+        let margin = 1.0;
+        let room_w = (width - 2.0 * margin) / 3.0;
+        let room_h = (height - 2.0 * margin) * 0.45;
+        let top = height - margin;
+        for (n, name) in ["Office", "Meeting room", "Storage"].iter().enumerate() {
+            let cx = margin + room_w * (n as f64 + 0.5);
+            self.template_shape(RECTANGLE, cx, top - room_h / 2.0, room_w - 0.15, room_h, name)?;
+        }
+        let hall_h = height - 2.0 * margin - room_h - 0.15;
+        let hall_cy = margin + hall_h / 2.0;
+        self.template_shape(RECTANGLE, width / 2.0, hall_cy, width - 2.0 * margin, hall_h, "Hall")?;
+        self.template_shape(RECTANGLE, width / 2.0, hall_cy, 3.2, 0.9, "Table")?;
         Ok(())
     }
 }

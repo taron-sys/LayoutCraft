@@ -63,8 +63,9 @@ estimates. What is still missing is listed under [known gaps](docs/07-known-gaps
 - **BPMN and Bizagi:** open and export `.bpmn` process diagrams, open Bizagi `.bpm` files read-only, and check process diagrams
   for common mistakes with Process > Check Process.
 - **Check your work:** find loose connectors and overlapping shapes, compare two files, list the data on your shapes.
-- **Share the result:** save as `.vsdx`, or export to PDF, PNG, SVG, DXF, draw.io, Excalidraw, a web page, or one read-only HTML file with page tabs and comments.
-- **Bring data in:** a diagram from a CSV table, Mermaid flowcharts and Graphviz graphs (through an AI assistant), AutoCAD drawings, and your table's columns as shape data.
+- **Share the result:** save as `.vsdx`, or export to PDF, PNG, SVG, DXF, draw.io, Excalidraw, a presentation (`.pptx`, one slide per page), a web page, or one read-only HTML file with page tabs and comments.
+- **Bring data in:** a diagram from a CSV table, Mermaid flowcharts and Graphviz DOT and GraphML graphs (File > Open or an AI assistant), AutoCAD drawings, and your table's columns as shape data.
+- **Work on several drawings at once:** open tabs, each with its own undo history, in the desktop app.
 - **Work safely:** AutoRecover after a crash, version history of each save, an undo history list, and a review of what an assistant changed.
 - **Large drawings:** edits stay quick on pages with thousands of shapes, and an assistant can build a drawing in a batch.
 - **In the browser:** the same editor now runs in the browser as the desktop app compiled to WebAssembly (early: printing,
@@ -106,15 +107,15 @@ The downloads are not code-signed yet, so your system will warn you:
 | Format | Open | Save or export |
 | --- | :---: | :---: |
 | Visio drawings and templates (`.vsdx`, `.vstx`, `.vsdm`, `.vstm`) | Yes | `.vsdx` |
-| Older Visio files, 2000 and later (`.vsd`, `.vdx` and their template forms) | Yes, converted | as `.vsdx` |
+| Older Visio files, Visio 5 and later (`.vsd`, `.vss`, `.vst`, `.vdx` and their template forms) | Yes, converted | as `.vsdx` |
 | Stencils: `.vssx`, and older `.vss` / `.vsx` (converted) | In the Shapes pane | `.vssx` |
 | draw.io (`.drawio`), Excalidraw (`.excalidraw`) | Yes | Yes |
 | SVG (`.svg`) | As a picture or as editable shapes | Yes |
 | BPMN 2.0 process diagrams (`.bpmn`, `.bpm`) | Yes (`.bpm` read-only) | `.bpmn` |
-| PDF, DXF, web page (`.html`) | | Yes |
+| PDF, DXF, web page (`.html`), presentation (`.pptx`, one slide per page, pictures) | | Yes |
 
-Converting an older file leaves some things behind, and the app tells you what to check. Visio 5 and earlier files cannot be
-opened. [Details](docs/47-legacy-formats.md). BPMN support is in progress: not every element of a file is drawn or written back,
+Converting an older file leaves some things behind, and the app tells you what to check. Visio 4 and earlier files cannot be
+opened; Visio 5 files are read with limits (for example no formulas or shape data). [Details](docs/47-legacy-formats.md). BPMN support is in progress: not every element of a file is drawn or written back,
 and `.bpm` files are read-only. [Details](docs/72-bpmn.md).
 
 ## Frequently asked questions
@@ -128,8 +129,8 @@ Yes. LayoutCraft opens current Visio drawings and templates (`.vsdx`, `.vstx`, `
 lists what is still missing.
 
 ### Can it open older `.vsd` and `.vdx` files?
-Yes. They are converted to the current document model, with a note on what changed. Visio 5 and earlier files cannot be
-opened. [Details](docs/47-legacy-formats.md).
+Yes. They are converted to the current document model, with a note on what changed. Visio 5 and later files are converted;
+Visio 4 and earlier cannot be opened. [Details](docs/47-legacy-formats.md).
 
 ### Can LayoutCraft open Visio stencils?
 Yes. `.vssx` stencils open in the Shapes pane, and older `.vss` and `.vsx` stencils are converted. See the

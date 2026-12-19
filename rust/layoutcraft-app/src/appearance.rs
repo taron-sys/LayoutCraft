@@ -1,4 +1,4 @@
-//! The colours of the application window (View > Palette): dark, light or what the system asks for. The drawing keeps its own
+//! The colours of the application window (View > UI color mode, and File > Options): dark, light or what the system asks for. The drawing keeps its own
 //! colours; its themes are Design > Themes. The choice is remembered next to the list of opened stencils.
 //! Every colour of the interface is named here: neutral greys and one accent (`Chrome`), and the marks drawn over the page (`mark`).
 use super::LayoutCraftApp;
@@ -7,7 +7,7 @@ use eframe::egui::{self, Color32, ThemePreference};
 use std::path::Path;
 
 /// The choices, as (stored name, shown name, preference).
-const PALETTES: [(&str, &str, ThemePreference); 3] =
+pub(super) const PALETTES: [(&str, &str, ThemePreference); 3] =
     [("system", "System", ThemePreference::System), ("light", "Light", ThemePreference::Light), ("dark", "Dark", ThemePreference::Dark)];
 
 /// The colours of one palette.
@@ -164,8 +164,13 @@ pub(super) fn visuals(dark: bool) -> egui::Visuals {
     v
 }
 
-fn shown_name(preference: ThemePreference) -> &'static str {
+pub(super) fn shown_name(preference: ThemePreference) -> &'static str {
     PALETTES.iter().find(|(_, _, p)| *p == preference).map_or("System", |(_, name, _)| name)
+}
+
+/// The name stored in `appearance.txt` for a colour mode.
+pub(super) fn stored_name(preference: ThemePreference) -> &'static str {
+    PALETTES.iter().find(|(_, _, p)| *p == preference).map_or("system", |(stored, _, _)| *stored)
 }
 
 /// The preference stored in `file`; the system's when there is none or it says something else.
@@ -214,25 +219,25 @@ pub(super) fn restore(ctx: &egui::Context) {
 }
 
 impl LayoutCraftApp {
-    /// The Palette choice in the View tab.
+    /// The UI color mode choice in the View tab.
     pub(super) fn ribbon_palette(&mut self, ui: &mut egui::Ui) {
         let current = ui.ctx().options(|options| options.theme_preference);
         let mut chosen = current;
-        let response = egui::ComboBox::from_id_salt("palette").selected_text(format!("Palette: {}", shown_name(current))).show_ui(ui, |ui| {
+        let response = egui::ComboBox::from_id_salt("palette").selected_text(format!("UI color mode: {}", shown_name(current))).show_ui(ui, |ui| {
             for (_, name, preference) in PALETTES {
                 ui.selectable_value(&mut chosen, preference, name);
             }
         });
-        response.response.on_hover_text("Colours of the application (the drawing keeps its own); System follows the operating system, and is light when it does not say");
+        response.response.on_hover_text("UI color mode: colours of the application window (the drawing keeps its own); System follows the operating system, and is light when it does not say");
         if chosen != current {
             ui.ctx().set_theme(chosen);
-            let stored = PALETTES.iter().find(|(_, _, p)| *p == chosen).map_or("system", |(stored, _, _)| stored);
+            let stored = stored_name(chosen);
             self.status = match super::settings::write_text("appearance.txt", stored) {
-                Ok(()) => format!("Palette: {}", shown_name(chosen)),
+                Ok(()) => format!("UI color mode: {}", shown_name(chosen)),
                 Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
-                    format!("Palette: {} (it will not be remembered: no settings folder)", shown_name(chosen))
+                    format!("UI color mode: {} (it will not be remembered: no settings folder)", shown_name(chosen))
                 }
-                Err(error) => format!("Palette: {} (it could not be saved: {error})", shown_name(chosen)),
+                Err(error) => format!("UI color mode: {} (it could not be saved: {error})", shown_name(chosen)),
             };
         }
     }

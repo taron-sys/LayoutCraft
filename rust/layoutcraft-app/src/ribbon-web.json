@@ -484,7 +484,7 @@
      ]
     },
     {
-     "name": "Palette",
+     "name": "UI color mode",
      "items": [
       {
        "id": "paletteSel"

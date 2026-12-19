@@ -40,7 +40,7 @@ impl Pick {
     #[cfg(target_arch = "wasm32")]
     fn accept(self) -> &'static str {
         match self {
-            Pick::Drawing => ".vsdx,.vstx,.vsdm,.vstm,.vsd,.vss,.vst,.vdx,.vsx,.vtx,.excalidraw,.drawio,.bpmn,.bpm,.dxf,.json",
+            Pick::Drawing => ".vsdx,.vstx,.vsdm,.vstm,.vsd,.vss,.vst,.vdx,.vsx,.vtx,.excalidraw,.drawio,.bpmn,.bpm,.dxf,.mmd,.mermaid,.dot,.gv,.graphml,.json",
             Pick::Stencil => ".vssx,.vss,.vsx",
             Pick::Model => ".json",
         }

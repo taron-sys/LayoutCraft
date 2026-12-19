@@ -9,7 +9,23 @@ the GitHub releases page.
 
 ## Not released yet
 
-Nothing yet.
+- Export a presentation (`.pptx`) from the desktop app: File > Export offers Presentation..., one slide per page, each a picture of the page (not editable shapes).
+- GraphML graphs: MCP `import_graphml` draws a GraphML file on a new page as boxes, connectors and labels, and reports what it did not draw (layout, colours, other data, ports, undirected arrows, nested graph frames, other vocabularies).
+- Hover tips for AI assistants: MCP `shape_tip` reads or sets the screen tip of a shape (Visio's Comment cell; an empty text removes it).
+- Accessibility test: the control-name test now also opens the File page, Options, Print Preview, Export, Check a file and Open and Repair windows; every control in them has a name for assistive technology.
+- New from template: two more built-in templates of our own, Network (router, switch and three devices) and Floor plan (three rooms around a hall with a table).
+- Mermaid export: `Engine::export_mermaid`, MCP `export` with `format: "mermaid"` and File > Export > Mermaid flowchart write a page as Mermaid `flowchart` text (boxes, ellipses and diamonds as nodes, glued connectors as links), reporting what is not written in notes.
+- Pages: drag selected shapes onto another page's tab to move them there (hold Ctrl when releasing to copy), and Ctrl+drag the right or bottom page edge to resize the page; one undo step each.
+- Page links: link a shape to another page (right-click > Link to page..., or the Sub-address field of the Hyperlinks window), follow it with Ctrl+click or the right-click menu, and go back with Back in the page tab strip or Alt+Left.
+- Several drawings at once: File > New tab (Ctrl+T) and File > Open in new tab... open more documents in tabs with their own undo histories; switch with Ctrl+Tab / Ctrl+F6 / Ctrl+Shift+Tab or by clicking a tab, and close clean tabs with ×. A tab with unsaved changes stays open until saved; AutoRecover covers the shown tab only.
+- Options in one window: File > Options now has sections for Ribbon and toolbar, Appearance and language (the colour mode, renamed "UI color mode"), Files and folders (My Shapes and template folders, built-in template paper, Clear recent list, stencil pairs), SVG files (the remembered choice, with Ask each time to forget it), This drawing (glue settings) and AutoRecover. Existing controls stay and edit the same settings; language choice appears once a second language is built in.
+- Docs: the README and overview no longer say Visio 5 files cannot be opened; they have been read since 2026-12-01 (docs/47), with the remaining limits there.
+- Visio 5 shape data: the legacy reader now reads shape data rows of version 5 drawings, stencils and templates (row names, values, prompts, labels, formats, types, sort keys and invisible flags), so imported walls, dimensions and page sheets keep their Shape Data; formula-driven values remain empty as with other binary formulas.
+- Visio 5 dimension text blocks: the legacy reader now reads the text block background, margins and vertical alignment of version 5 drawings, skips non-zero padding before the text transform, and reads custom entries of the file's colour table (a floor plan's custom-coloured dimension label is no longer black, and its text is placed at its own pin).
+- Visio 5 master instances, hatched fills and text fields: version 5 shapes keep their master, style and sub-shape references (a floor plan's room now shows its green hatched fill and its walls are white with a thin outline instead of black), fill records behind padding are read, and text fields show their saved values (with their Field rows, so Visio shows them too); a field placeholder no longer leaves its hidden bytes in the text.
+- Visio 5 formula-driven text block sizes: the legacy reader reads the text transform's formula blocks (TEXTWIDTH, TEXTHEIGHT, GUARD, MAX and the usual references and operators), writes them on converted shapes and marks instance cells Inh, so Visio recalculates the dimension labels' block sizes exactly; a stray byte in version 5 paragraph records no longer turns the bullet flag on and widens text.
+- Desktop Mermaid, DOT and GraphML import: File > Open (or dropping a file) opens `.mmd`/`.mermaid`, `.dot`/`.gv` and `.graphml` as a new one-page drawing and says what was drawn and left out, as the AI-assistant tools already did.
+- draw.io containers: a filled container is drawn behind the shapes it holds even when the file stores the children before the container.
 
 ## 0.3.0 (18 December 2026)
 

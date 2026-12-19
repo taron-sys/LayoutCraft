@@ -42,7 +42,7 @@ Inches. The origin is the lower left corner of the page and y grows upward (the 
 |---|---|
 | `new_drawing` | empty drawing, `width`, `height` (inches), `metric`, `name` |
 | `open` / `save` | `.vsdx`, `.drawio`, `.excalidraw`, `.dxf` (open; a `.dxf` becomes a new drawing and the answer says what was not imported) and `.vsdx` (save), below the root |
-| `export` | `svg`, `png`, `dxf` (one page), `drawio` (all pages), `excalidraw` (one page); with `path` it writes the file, without it returns the text (`png` needs a path; `scale` 0.1 to 8) |
+| `export` | `svg`, `png`, `dxf`, `excalidraw` or `mermaid` (one page), `drawio` (all pages), `pptx` (all pages as slides, needs a path), `share` (read-only HTML); with `path` it writes the file, without it returns the text (`png` and `pptx` need a path; `scale` 0.1 to 8) |
 | `list_pages`, `list_shapes` | pages with sizes and shape counts; shapes with id, type, x, y, w, h, rotation, text, fill, line |
 | `draw_shape` | `kind` rectangle / rounded / ellipse / diamond / triangle / textbox / line, corners `x0 y0 x1 y1`, optional `text` and `style` |
 | `draw_path` | `kind` polyline / polygon / curve / arc through `points` (`bow` for an arc), optional `text` and `style` |
@@ -115,7 +115,11 @@ Connector routing options, PDF export, a long-lived multi-document mode.
 
 `import_dot` (text or path, name): draw a Graphviz DOT graph on a new page, one undo step; what is not drawn is in `losses`.
 
+`import_graphml` (text or path, name): draw a GraphML graph on a new page, one undo step; the text of the `label` or `name` data key labels a node or edge, a `shape` key picks the shape; what is not drawn (layout, colours, other data, ports, undirected arrows, nested graph frames, other vocabularies) is in `losses`.
+
 `set_line_jumps` (code, style, factorX, factorY, all optional): read or set the line jump settings of a page; connectors get their hops again, one undo step.
+
+`shape_tip` (shape, optional text, page): read or set the hover tip (screen tip) of a shape, kept in Visio's Comment cell; an empty text removes it; setting is one undo step; returns `{shape, tip}`.
 
 ## One program (2026-12-17, issue 332)
 

@@ -288,7 +288,7 @@ button. `present` means the command is there, not that it behaves as in Visio: t
 | Window: New Window | unverified | newWindow | missing | present | | P3 |
 | Window: Tile, Cascade, Switch Windows (Shift+F7, Ctrl+Shift+F7) | S1 | - | missing | missing | Single-document app | P3 |
 | Macros | S19, S14 | - | missing | missing | Out of scope | P3 |
-| Palette selection, tooltip delay | none | paletteSel tipDelay | partial | present | LayoutCraft additions. Desktop: View > Palette (dark, light, system); no tooltip delay | P3 |
+| Palette selection, tooltip delay | none | paletteSel tipDelay | partial | present | LayoutCraft additions. Desktop: View > UI color mode (dark, light, system) and File > Options; no tooltip delay | P3 |
 
 ### 3.11 Developer (hidden by default in Visio; S14)
 

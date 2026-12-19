@@ -3981,6 +3981,218 @@ label"), 0.0, 0.0, 0.0, 0.0, 0).unwrap();
         assert_eq!((pages(&driver)[0], pages(&driver)[1]), (before[0], before[1] + 1), "one undo takes back the move only");
     }
 
+    /// Dragging selected shapes onto another page's tab moves them there; Ctrl+drag copies them; one undo takes a copy back.
+    #[test]
+    fn shapes_dragged_onto_another_page_tab_move_there_and_ctrl_copies_them() {
+        let (mut driver, ids) = Driver::new();
+        driver.app.engine.page_op(1, 0, 0, "Second").unwrap();
+        let ctx = driver.ctx.clone();
+        driver.app.build_page(&ctx, false);
+        driver.frames(3);
+        let tab = *driver.texts("Second").first().expect("the second page's tab");
+        let pages = |driver: &Driver| driver.app.engine.document().unwrap().pages.iter().map(|page| page.shapes.len()).collect::<Vec<_>>();
+        let before = pages(&driver);
+        // select the first shape and drag it onto the Second tab: it moves there and nothing is left selected here
+        let from = driver.middle_of(&ids[0]);
+        driver.click(from, Modifiers::NONE);
+        assert_eq!(driver.app.all_selected(), [ids[0].clone()], "{}", driver.app.status);
+        let from = driver.middle_of(&ids[0]);
+        driver.drag(from, tab.center());
+        assert_eq!(pages(&driver), [before[0] - 1, before[1] + 1], "moved: {}", driver.app.status);
+        assert!(driver.app.selected.is_none(), "nothing is left selected on this page");
+        // select the second shape and Ctrl+drag it onto the tab: the original stays and a copy goes to the other page
+        let from = driver.middle_of(&ids[1]);
+        driver.click(from, Modifiers::NONE);
+        driver.frames(2);
+        let from = driver.middle_of(&ids[1]);
+        driver.modifiers = CTRL;
+        driver.drag(from, tab.center());
+        driver.modifiers = Modifiers::NONE;
+        assert_eq!(pages(&driver), [before[0] - 1, before[1] + 2], "copied: {}", driver.app.status);
+        let ctx = driver.ctx.clone();
+        driver.app.undo(&ctx);
+        assert_eq!(pages(&driver), [before[0] - 1, before[1] + 1], "one undo takes back the copy only");
+    }
+
+    /// Ctrl+drag of the page's right edge makes the page wider in one undo step; a drag without Ctrl changes nothing.
+    #[test]
+    fn ctrl_drag_of_a_page_edge_resizes_the_page_in_one_undo_step() {
+        let (mut driver, _ids) = Driver::new();
+        let size = |driver: &Driver| -> (f64, f64) {
+            let value: serde_json::Value = serde_json::from_str(&driver.app.engine.page_size_json(0).unwrap()).unwrap();
+            (value["w"].as_f64().unwrap(), value["h"].as_f64().unwrap())
+        };
+        let before = size(&driver);
+        let depth = driver.app.engine.undo_depth();
+        let edge_point = |driver: &Driver, extra: egui::Vec2| -> (egui::Pos2, egui::Pos2) {
+            let image = driver.app.image_rect(driver.app.last_viewport);
+            let ppi = driver.app.ppi() as f32;
+            let from = egui::pos2(driver.app.page_width_in as f32 * ppi, driver.app.page_height_in as f32 * 0.5 * ppi);
+            (driver.app.scene_to_screen(from, image), driver.app.scene_to_screen(from + extra, image))
+        };
+        let (from, to) = edge_point(&driver, egui::vec2(driver.app.ppi() as f32, 0.0));
+        // without Ctrl a drag at the edge is an ordinary pointer drag: the page does not change
+        driver.drag(from, to);
+        assert_eq!(size(&driver), before, "no Ctrl, no resize");
+        assert_eq!(driver.app.engine.undo_depth(), depth);
+        // with Ctrl the right edge is dragged one inch to the right
+        let (from, to) = edge_point(&driver, egui::vec2(driver.app.ppi() as f32, 0.0));
+        driver.modifiers = CTRL;
+        driver.drag(from, to);
+        driver.modifiers = Modifiers::NONE;
+        let after = size(&driver);
+        assert!((after.0 - (before.0 + 1.0)).abs() < 0.02 && (after.1 - before.1).abs() < 0.02, "one inch wider: {after:?} ({})", driver.app.status);
+        assert_eq!(driver.app.engine.undo_depth(), depth + 1, "one undo step");
+        let ctx = driver.ctx.clone();
+        driver.app.undo(&ctx);
+        assert_eq!(size(&driver), before, "undo gives the old size back");
+    }
+
+    /// T2-10 (c): Link to page... writes a page hyperlink; Ctrl+click and the menu action follow it; Back returns; bad names are reported.
+    #[test]
+    fn a_page_link_jumps_to_its_page_and_back_returns() {
+        let (mut driver, ids) = Driver::new();
+        driver.app.engine.page_op(1, 0, 0, "Second").unwrap();
+        let ctx = driver.ctx.clone();
+        driver.app.selected = Some(ids[0].clone());
+        driver.app.run_action(&ctx, None, Some(crate::Action::LinkToPage));
+        driver.frames(3);
+        assert!(driver.app.page_link_picker.is_some(), "{}", driver.app.status);
+        let entries = driver.texts("Second");
+        assert!(entries.len() >= 2, "the tab and the picker both show Second: {entries:?}");
+        let entry = *entries.last().expect("the picker lists the other page");
+        driver.click(entry.center(), Modifiers::NONE);
+        driver.frames(3);
+        assert_eq!(driver.app.page_index, 0, "choosing in the picker does not change the page: {entries:?}");
+        let links: Vec<serde_json::Value> = serde_json::from_str(&driver.app.engine.hyperlinks_json(0, &ids[0]).unwrap()).unwrap();
+        assert!(links.iter().any(|l| l["address"] == "" && l["subAddress"] == "Second"), "{links:?}");
+        // Ctrl+click on the linked shape jumps to the second page
+        let at = driver.middle_of(&ids[0]);
+        driver.click(at, CTRL);
+        driver.frames(3);
+        assert_eq!(driver.app.page_index, 1, "{}", driver.app.status);
+        assert!(!driver.texts("Back").is_empty(), "the page tab strip has a Back button");
+        let back = *driver.texts("Back").first().unwrap();
+        driver.click(back.center(), Modifiers::NONE);
+        driver.frames(3);
+        assert_eq!(driver.app.page_index, 0, "{}", driver.app.status);
+        // the menu action follows the link too, and Alt+Left goes back
+        driver.app.selected = Some(ids[0].clone());
+        driver.app.run_action(&ctx, None, Some(crate::Action::GoToPageLink));
+        assert_eq!(driver.app.page_index, 1, "{}", driver.app.status);
+        driver.key(Key::ArrowLeft, Modifiers::ALT);
+        driver.frames(2);
+        assert_eq!(driver.app.page_index, 0, "{}", driver.app.status);
+        // a link to a page that is not there is reported in the status line and stays on the page
+        let missing = serde_json::json!([{"name":"","description":"","address":"","subAddress":"Nowhere","extraInfo":"","frame":"","newWindow":false,"default":false,"invisible":false}]);
+        driver.app.engine.page_op(19, 0, 0, &format!("{}|{missing}", ids[1])).unwrap();
+        driver.app.build_page(&ctx, false);
+        driver.frames(2);
+        let at = driver.middle_of(&ids[1]);
+        driver.click(at, CTRL);
+        driver.frames(2);
+        assert_eq!(driver.app.page_index, 0);
+        assert!(driver.app.status.contains("No page is named Nowhere"), "{}", driver.app.status);
+        // one undo per link takes both page links away
+        driver.app.undo(&ctx);
+        driver.app.undo(&ctx);
+        let links: Vec<serde_json::Value> = serde_json::from_str(&driver.app.engine.hyperlinks_json(0, &ids[0]).unwrap()).unwrap();
+        assert!(links.is_empty(), "undo removed the page link: {links:?}");
+    }
+
+    /// T4-06: several documents open in tabs keep their own drawing, selection, dirty state and undo history.
+    #[test]
+    fn open_tabs_keep_their_own_documents_and_undo_history() {
+        let (mut driver, ids) = Driver::new();
+        let ctx = driver.ctx.clone();
+        driver.app.run_action(&ctx, None, Some(crate::Action::NewTab));
+        driver.frames(3);
+        assert_eq!((driver.app.tabs.len(), driver.app.active_tab), (2, 1), "{}", driver.app.status);
+        assert_eq!(driver.app.engine.document().unwrap().pages[0].shapes.len(), 0, "a new blank drawing");
+        // an edit in the second tab
+        let added = driver.app.engine.draw(0, 0, 1.0, 1.0, 2.0, 2.0).unwrap();
+        driver.app.finish_edit(&ctx, Ok(()), "Drew a rectangle", None);
+        driver.frames(2);
+        assert!(driver.app.dirty, "the second tab has unsaved changes");
+        // switch back by clicking the first tab
+        let first = *driver.texts("Untitled 1").first().expect("the first tab");
+        driver.click(first.center(), Modifiers::NONE);
+        driver.frames(3);
+        assert_eq!(driver.app.active_tab, 0, "{}", driver.app.status);
+        assert!(!driver.app.dirty, "the first drawing was not changed");
+        assert_eq!(driver.app.engine.document().unwrap().pages[0].shapes.len(), ids.len());
+        assert!(driver.app.engine.document().unwrap().pages[0].shapes.iter().any(|s| s.visio_id.as_deref() == Some(ids[0].as_str())), "the first drawing is still there");
+        // back to the second tab: its shape and its undo history are kept
+        driver.app.run_action(&ctx, None, Some(crate::Action::SwitchTab(1)));
+        driver.frames(3);
+        assert_eq!(driver.app.active_tab, 1);
+        assert!(driver.app.dirty);
+        assert!(driver.app.engine.document().unwrap().pages[0].shapes.iter().any(|s| s.visio_id.as_deref() == Some(added.as_str())), "the second drawing kept its shape");
+        assert!(driver.app.engine.undo().unwrap());
+        assert_eq!(driver.app.engine.document().unwrap().pages[0].shapes.len(), 0);
+        // Ctrl+Tab goes to the next tab and Ctrl+Shift+Tab to the previous one
+        driver.key(Key::Tab, CTRL);
+        driver.frames(2);
+        assert_eq!(driver.app.active_tab, 0, "{}", driver.app.status);
+        driver.key(Key::Tab, Modifiers { shift: true, ..CTRL });
+        driver.frames(2);
+        assert_eq!(driver.app.active_tab, 1, "{}", driver.app.status);
+        // close the clean first tab from the second: one tab remains and the dirty one stays shown
+        driver.app.run_action(&ctx, None, Some(crate::Action::CloseTab(0)));
+        driver.frames(2);
+        assert_eq!((driver.app.tabs.len(), driver.app.active_tab), (1, 0), "{}", driver.app.status);
+        assert!(driver.app.dirty, "the dirty tab remains");
+    }
+
+    /// T4-06: Open in new tab loads a file into its own tab; a tab with unsaved changes is not closed without saving.
+    #[test]
+    fn a_file_opens_in_a_new_tab_and_a_tab_with_changes_is_not_closed() {
+        let (mut driver, ids) = Driver::new();
+        let ctx = driver.ctx.clone();
+        let dir = std::env::temp_dir().join(format!("lc-app-tabs-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let path = dir.join("other.vsdx");
+        let mut other = layoutcraft_engine::Engine::default();
+        other.new_blank(8.0, 6.0, false, "Other").unwrap();
+        other.draw(0, 0, 1.0, 1.0, 3.0, 2.0).unwrap();
+        std::fs::write(&path, other.export().unwrap()).unwrap();
+        driver.app.open_path_in_new_tab(&ctx, &path);
+        driver.frames(3);
+        assert_eq!((driver.app.tabs.len(), driver.app.active_tab), (2, 1), "{}", driver.app.status);
+        assert_eq!(driver.app.loaded_path.as_deref(), Some(path.as_path()));
+        assert_eq!(driver.app.engine.document().unwrap().pages[0].name, "Other");
+        assert!(!driver.texts("other.vsdx").is_empty(), "the tab is named after the file");
+        // the first tab still has its two shapes
+        driver.app.run_action(&ctx, None, Some(crate::Action::SwitchTab(0)));
+        driver.frames(2);
+        assert_eq!(driver.app.engine.document().unwrap().pages[0].shapes.len(), ids.len());
+        let first = *driver.texts("other.vsdx").first().expect("the file's tab");
+        driver.click(first.center(), Modifiers::NONE);
+        driver.frames(2);
+        assert_eq!(driver.app.active_tab, 1, "clicking the file's tab shows it: {}", driver.app.status);
+        // a clean active tab closes and shows the one left
+        driver.app.run_action(&ctx, None, Some(crate::Action::CloseTab(1)));
+        driver.frames(2);
+        assert_eq!((driver.app.tabs.len(), driver.app.active_tab), (1, 0), "{}", driver.app.status);
+        assert_eq!(driver.app.engine.document().unwrap().pages[0].shapes.len(), ids.len(), "the first drawing is shown again");
+        // a tab with unsaved changes is not closed without saving
+        let edit = format!("{}\nchanged", ids[0]);
+        driver.app.engine.edit(0, 8, &edit, 0.0, 0.0, 0.0, 0.0, 0).unwrap();
+        driver.app.finish_edit(&ctx, Ok(()), "Changed the text", None);
+        assert!(driver.app.dirty);
+        driver.app.run_action(&ctx, None, Some(crate::Action::NewTab));
+        driver.frames(2);
+        driver.app.run_action(&ctx, None, Some(crate::Action::SwitchTab(0)));
+        driver.frames(2);
+        driver.app.run_action(&ctx, None, Some(crate::Action::CloseTab(0)));
+        assert_eq!(driver.app.tabs.len(), 2, "a dirty tab stays open");
+        assert!(driver.app.status.contains("unsaved changes"), "{}", driver.app.status);
+        driver.app.run_action(&ctx, None, Some(crate::Action::CloseTab(1)));
+        assert_eq!((driver.app.tabs.len(), driver.app.active_tab), (1, 0), "the clean other tab closes: {}", driver.app.status);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
     #[test]
     fn a_screen_tip_typed_in_the_shape_fields_is_kept_and_shown_for_that_shape_only() {
         let (mut driver, ids) = Driver::new();
@@ -4032,6 +4244,44 @@ label"), 0.0, 0.0, 0.0, 0.0, 0).unwrap();
         driver.app.table_window = Some(crate::TableWindow { path: String::new(), text: "id,name,boss\n1,Ada,\n2,Bo,1".to_string(), id_column: 1, label_column: 2, parent_column: 3, has_header: true, note: String::new() });
         look(&mut driver, "table");
         assert!(!driver.texts("Draw the diagram").is_empty(), "the table window with a preview and its button was drawn");
+        driver.app.table_window = None;
+        driver.app.export_open = true;
+        look(&mut driver, "export");
+        assert!(!driver.texts("Export\u{2026}").is_empty(), "the Export window was drawn");
+        driver.app.export_open = false;
+        driver.app.options_open = true;
+        look(&mut driver, "options");
+        assert!(!driver.texts("Quick access toolbar").is_empty(), "the Options window was drawn");
+        driver.app.options_open = false;
+        driver.app.package_report = Some(("check.vsdx".into(), serde_json::json!({"opens": true, "errors": 0, "warnings": 0, "diagnostics": []})));
+        look(&mut driver, "check a file");
+        assert!(!driver.texts("Nothing found.").is_empty(), "the Check a file window was drawn");
+        driver.app.package_report = None;
+        driver.app.repair_report = Some(("repair.vsdx".into(), serde_json::json!({"fixed": [], "dropped": [], "remaining": {"opens": true, "errors": 0, "warnings": 0, "diagnostics": []}})));
+        look(&mut driver, "open and repair");
+        driver.app.repair_report = None;
+        driver.app.page_link_picker = Some((0, ids[0].clone()));
+        look(&mut driver, "link to page");
+        assert!(!driver.texts("Cancel").is_empty(), "the Link to page picker was drawn");
+        driver.app.page_link_picker = None;
+        driver.app.open_print_preview();
+        look(&mut driver, "print preview");
+        assert!(!driver.texts("Previous page").is_empty(), "the Print Preview window was drawn");
+        driver.app.print_preview_open = false;
+        driver.app.data_pane = None;
+        driver.app.inspector_open = false;
+        driver.frames(3);
+        let file_tab = *driver.texts("File").first().expect("the File tab");
+        driver.click(file_tab.center(), Modifiers::NONE);
+        look(&mut driver, "file page");
+        assert!(driver.app.file_page_open(), "the File page was drawn");
+        driver.key(Key::Escape, Modifiers::NONE);
+        driver.frames(3);
+        assert!(!driver.app.file_page_open());
+        driver.app.tabs.push(crate::ParkedDocument::empty());
+        look(&mut driver, "document tabs");
+        assert!(!driver.texts("Untitled 2").is_empty(), "the tab bar shows the second tab");
+        driver.app.tabs.pop();
         assert!(findings.is_empty(), "controls without a name:\n{}", findings.join("\n"));
     }
 
@@ -5831,6 +6081,65 @@ label"), 0.0, 0.0, 0.0, 0.0, 0).unwrap();
         assert!(driver.app.hidden_commands.is_empty() && shown(&driver));
     }
 
+    /// T3-06 Options consolidation: the scattered settings sit in one window in sections and edit the same state.
+    #[test]
+    fn options_gathers_the_scattered_settings_and_changes_them() {
+        let (mut driver, _ids) = Driver::new();
+        let ctx = driver.ctx.clone();
+        driver.app.run_action(&ctx, None, Some(crate::Action::Options));
+        driver.frames(3);
+        for wanted in [
+            "Ribbon and toolbar",
+            "Appearance and language",
+            "UI color mode",
+            "Files and folders",
+            "My Shapes folder",
+            "Template folder",
+            "A4 paper for built-in templates (otherwise US Letter)",
+            "Clear recent list",
+            "Language",
+            "SVG files",
+            "Dropped SVG files",
+            "This drawing",
+            "Connector ends attach where they are dropped",
+            "Connection points",
+            "AutoRecover",
+        ] {
+            assert!(!driver.texts(wanted).is_empty(), "Options shows {wanted}");
+        }
+        // the UI color mode is changed from Options, and says it under its new name
+        let system = *driver.texts("System").first().expect("the UI color mode choice");
+        driver.click(system.center(), Modifiers::NONE);
+        driver.frames(3);
+        let dark = *driver.texts("Dark").first().expect("the Dark mode choice");
+        driver.click(dark.center(), Modifiers::NONE);
+        driver.frames(3);
+        assert_eq!(ctx.options(|options| options.theme_preference), egui::ThemePreference::Dark);
+        assert!(driver.app.status.contains("UI color mode: Dark"), "{}", driver.app.status);
+        // the glue settings of the shown drawing are changed in one undo step
+        let depth = driver.app.engine.undo_depth();
+        let drop = *driver.texts("Connector ends attach where they are dropped").first().expect("the glue check box");
+        driver.click(drop.center(), Modifiers::NONE);
+        driver.frames(3);
+        assert!(!driver.app.engine.glue_settings().glues(), "{}", driver.app.status);
+        assert_eq!(driver.app.engine.undo_depth(), depth + 1);
+        // built-in template paper
+        let paper = *driver.texts("A4 paper for built-in templates (otherwise US Letter)").first().unwrap();
+        driver.click(paper.center(), Modifiers::NONE);
+        driver.frames(2);
+        assert!(driver.app.template_a4);
+        // the recent list can be cleared
+        driver.app.recent_dates = vec![(std::path::PathBuf::from("x.vsdx"), "just now".to_string())];
+        driver.frames(2);
+        let clear = *driver.texts("Clear recent list").first().expect("Clear recent list");
+        driver.click(clear.center(), Modifiers::NONE);
+        driver.frames(2);
+        assert!(driver.app.recent_dates.is_empty() && driver.app.status.contains("cleared"), "{}", driver.app.status);
+        // the language and SVG choices show their current values
+        assert!(!driver.texts("English").is_empty());
+        assert!(!driver.texts("Ask each time").is_empty());
+    }
+
     #[test]
     fn print_preview_draws_the_page_and_steps_through_the_pages() {
         let (mut driver, _ids) = Driver::new();
@@ -6281,6 +6590,64 @@ label"), 0.0, 0.0, 0.0, 0.0, 0).unwrap();
         assert!(!driver.texts("PNG (the current page as a picture, twice the screen size)").is_empty(), "the Export window lists PNG");
         let png = driver.app.engine.png(0, 2.0).unwrap().unwrap();
         assert!(png.starts_with(b"\x89PNG"), "the engine makes a PNG");
+    }
+
+    /// The Export window offers a presentation (.pptx), and the desktop export path writes a presentation package, not the SVG fallback.
+    #[test]
+    fn the_export_window_offers_a_presentation() {
+        let (mut driver, _ids) = Driver::new();
+        driver.app.export_open = true;
+        driver.frames(3);
+        assert!(!driver.texts("Presentation (.pptx: every page as a slide picture, not editable shapes)").is_empty(), "the Export window lists the presentation");
+        let (bytes, what) = crate::desktop_export(&mut driver.app.engine, 0, "pptx", false).expect("the page exports as a presentation");
+        assert!(bytes.starts_with(b"PK"), "the export path writes a presentation package, not the fallback SVG");
+        assert!(what.contains("slide(s)"), "the status line says what was made: {what}");
+    }
+
+    /// T1-08: fitting the page to the window is a view change; text near the page edge keeps its place in the exported SVG.
+    #[test]
+    fn fitting_the_page_does_not_move_svg_export_text() {
+        let (mut driver, _) = Driver::new();
+        let id = driver.app.engine.draw(0, 0, 9.1, 0.12, 10.85, 0.85).unwrap();
+        driver.app.engine.edit(0, 8, &format!("{id}\nEdge text"), 0.0, 0.0, 0.0, 0.0, 0).unwrap();
+        let export = |driver: &mut Driver| {
+            let (bytes, _) = crate::desktop_export(&mut driver.app.engine, 0, "svg", false).expect("the page exports as SVG");
+            String::from_utf8(bytes).unwrap()
+        };
+        let text_at = |svg: &str, span: &str| -> (String, String) {
+            let at = svg.find(span).unwrap_or_else(|| panic!("no {span} in {svg}"));
+            let start = svg[..at].rfind("<text ").expect("a text element");
+            let tag = &svg[start..start + svg[start..].find('>').unwrap()];
+            let attr = |name: &str| -> String {
+                let key = format!("{name}=\"");
+                let value = tag.find(&key).unwrap_or_else(|| panic!("no {name} in {tag}")) + key.len();
+                tag[value..value + tag[value..].find('"').unwrap()].to_string()
+            };
+            (attr("x"), attr("y"))
+        };
+        let before = export(&mut driver);
+        let text_before = text_at(&before, "<tspan>Edge</tspan>");
+        driver.app.zoom = 0.5;
+        driver.app.fit_pending = true;
+        driver.frames(4);
+        assert!(!driver.app.fit_pending, "the fit was applied");
+        let after = export(&mut driver);
+        assert_eq!(text_before, text_at(&after, "<tspan>Edge</tspan>"), "the text near the page edge keeps its SVG position after fit");
+        assert_eq!(before, after, "the whole exported SVG is the same after fitting the window");
+    }
+
+    /// The Export window offers Mermaid text, and the desktop export path writes a flowchart of the page.
+    #[test]
+    fn the_export_window_offers_mermaid() {
+        let (mut driver, _ids) = Driver::new();
+        driver.app.export_open = true;
+        driver.frames(3);
+        assert!(!driver.texts("Mermaid flowchart (the current page: boxes, ellipses and diamonds as nodes, glued connectors as links)").is_empty(), "the Export window lists Mermaid");
+        let (bytes, what) = crate::desktop_export(&mut driver.app.engine, 0, "mmd", false).expect("the page exports as Mermaid text");
+        let text = String::from_utf8(bytes).unwrap();
+        assert!(text.starts_with("flowchart "), "the export path writes Mermaid flowchart text: {text}");
+        assert!(text.contains("label"), "the shape text is in it");
+        assert!(what.contains("node(s)"), "the status line says what was made: {what}");
     }
 
     /// The right-click menu of a connector offers to keep its route, and once kept, to give it back to the router.
@@ -6921,6 +7288,27 @@ label"), 0.0, 0.0, 0.0, 0.0, 0).unwrap();
             std::fs::write(&file, text).unwrap();
             driver.app.load(&ctx, &file);
             assert!(driver.app.status.contains("Not imported") && driver.app.status.contains(left_out), "{name}: {}", driver.app.status);
+        }
+        let _ = std::fs::remove_dir_all(folder);
+    }
+
+    #[test]
+    fn opening_mermaid_dot_or_graphml_draws_the_only_page_and_says_what_was_left_out() {
+        let (mut driver, _) = Driver::new();
+        let folder = std::env::temp_dir().join(format!("layoutcraft-diagrams-{}", std::process::id()));
+        std::fs::create_dir_all(&folder).unwrap();
+        let ctx = driver.ctx.clone();
+        let mermaid = "flowchart TD\nsubgraph One\nA[Start] --> B[End]\nend\n";
+        let dot = "digraph G { a [label=\"A\"]; b [label=\"B\"]; a -> b [color=red] }";
+        let graphml = r#"<graphml xmlns="http://graphml.graphdrawing.org/xmlns"><key id="l" for="node" attr.name="label"/><key id="c" for="node" attr.name="colour"/><graph id="G" edgedefault="directed"><node id="a"><data key="l">A</data><data key="c">red</data></node><node id="b"><data key="l">B</data></node><edge source="a" target="b"/></graph></graphml>"#;
+        for (name, text, kind, left_out) in [("flow.mmd", mermaid, "Mermaid", "subgraphs"), ("graph.dot", dot, "DOT", "colours"), ("graph.graphml", graphml, "GraphML", "colour")] {
+            let file = folder.join(name);
+            std::fs::write(&file, text).unwrap();
+            driver.app.load(&ctx, &file);
+            assert!(driver.app.status.contains(&format!("Drew 2 nodes and 1 connections from the {kind} file")), "{name}: {}", driver.app.status);
+            assert!(driver.app.status.contains(left_out), "{name}: {}", driver.app.status);
+            assert_eq!(driver.app.engine.page_count(), Some(1), "{name}: only the imported page is kept");
+            assert!(driver.app.dirty, "{name}: an imported drawing asks to be saved");
         }
         let _ = std::fs::remove_dir_all(folder);
     }
@@ -8605,7 +8993,7 @@ mod file_dialog {
 
     fn run(save: bool, title: &str, default_name: Option<&str>) -> Option<PathBuf> {
         let filter: Vec<u16> =
-            "Visio, Excalidraw, draw.io, BPMN and DXF files (*.vsdx;*.vstx;*.vsdm;*.vstm;*.vsd;*.vss;*.vst;*.vdx;*.vsx;*.vtx;*.excalidraw;*.drawio;*.bpmn;*.bpm;*.dxf) *.vsdx;*.vstx;*.vsdm;*.vstm;*.vsd;*.vss;*.vst;*.vdx;*.vsx;*.vtx;*.excalidraw;*.drawio;*.bpmn;*.bpm;*.dxf All files (*.*) *.*  "
+            "Visio, Excalidraw, draw.io, BPMN, DXF, Mermaid, DOT and GraphML files (*.vsdx;*.vstx;*.vsdm;*.vstm;*.vsd;*.vss;*.vst;*.vdx;*.vsx;*.vtx;*.excalidraw;*.drawio;*.bpmn;*.bpm;*.dxf;*.mmd;*.mermaid;*.dot;*.gv;*.graphml) *.vsdx;*.vstx;*.vsdm;*.vstm;*.vsd;*.vss;*.vst;*.vdx;*.vsx;*.vtx;*.excalidraw;*.drawio;*.bpmn;*.bpm;*.dxf;*.mmd;*.mermaid;*.dot;*.gv;*.graphml All files (*.*) *.*  "
                 .encode_utf16()
                 .collect();
         let title = wide(title);
@@ -8942,6 +9330,14 @@ fn resized_rect(start: egui::Rect, handle: Handle, pointer: egui::Pos2, min_side
     egui::Rect::from_min_max(min, max)
 }
 
+/// The page edges Ctrl+drag can resize: the right and bottom edges, or the corner where they meet.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum PageEdge {
+    Right,
+    Bottom,
+    Corner,
+}
+
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum DragMode {
     Move,
@@ -8970,6 +9366,8 @@ enum DragMode {
     Bow(usize),
     /// Drag the handle in the middle of segment `n` of the selected connector's route sideways: the route is kept (pinned) there.
     Segment(usize),
+    /// Ctrl+drag a page edge (`App::preview` is the page rect as it would be).
+    PageResize(PageEdge),
 }
 
 /// A connector end being dragged: which end, where the other end stays (scene px), and what that other end is glued to.
@@ -9355,6 +9753,125 @@ struct LayerCache {
     no_snap: Vec<String>,
 }
 
+/// The bytes of one export from the Export window and a short description for the status line.
+/// What the status line says after a Mermaid, DOT or GraphML diagram was drawn: its counts and what was left out.
+fn diagram_import_notice(kind: &str, made: &layoutcraft_engine::mermaid::Import) -> String {
+    let mut said = format!("Drew {} nodes and {} connections from the {kind} file.", made.nodes, made.connectors);
+    if !made.losses.is_empty() {
+        said.push(' ');
+        said.push_str(&made.losses.join(" "));
+    }
+    said
+}
+
+/// A Mermaid, DOT or GraphML diagram opened from a file as a new drawing: an empty document, the diagram's new page, then the blank page it
+/// started from is removed, so only the imported page remains.
+fn open_diagram_text(kind: &str, text: &str, name: &str) -> Result<(Engine, String), String> {
+    let mut engine = Engine::default();
+    engine.new_blank(11.0, 8.5, false, "Page-1")?;
+    let made = match kind {
+        "Mermaid" => engine.import_mermaid(text, name)?,
+        "DOT" => engine.import_dot(text, name)?,
+        _ => engine.import_graphml(text, name)?,
+    };
+    if made.page > 0 {
+        engine.page_op(2, 0, 0, "")?;
+    }
+    let notice = diagram_import_notice(kind, &made);
+    Ok((engine, notice))
+}
+
+fn desktop_export(engine: &mut Engine, page: usize, ext: &str, share_file: bool) -> Result<(Vec<u8>, String), String> {
+    if ext == "pdf" {
+        engine.export_pdf(2.0).map(|p| {
+            let what = format!("{} page(s), {} as vector pages{}", p.pages, p.vector_pages, if p.fallbacks.is_empty() { String::new() } else { format!(" ({})", p.fallbacks.join("; ")) });
+            (p.bytes, what)
+        })
+    } else if ext == "drawio" {
+        engine.export_drawio().map(|xml| {
+            let n = xml.matches("<mxCell ").count();
+            let notice = engine.export_notice("drawio", page).map(|n| format!(" ({n})")).unwrap_or_default();
+            (xml.into_bytes(), format!("{n} cells{notice}"))
+        })
+    } else if ext == "excalidraw" {
+        engine.export_excalidraw(page).and_then(|scene| {
+            let n = scene["elements"].as_array().map_or(0, Vec::len);
+            let notice = engine.export_notice("excalidraw", page).map(|n| format!(" ({n})")).unwrap_or_default();
+            serde_json::to_string_pretty(&scene).map(|text| (text.into_bytes(), format!("{n} elements{notice}"))).map_err(|e| e.to_string())
+        })
+    } else if ext == "bpmn" {
+        engine.export_bpmn(page).map(|made| {
+            let notes = if made.notes.is_empty() { String::new() } else { format!(" ({})", made.notes.join(" ")) };
+            (made.text.into_bytes(), format!("the page as a BPMN 2.0 file{notes}"))
+        })
+    } else if ext == "pptx" {
+        engine.export_pptx().map(|bytes| {
+            let pages = engine.page_count().unwrap_or(0);
+            (bytes, format!("a presentation of {pages} slide(s), each a picture of the page, not editable shapes"))
+        })
+    } else if ext == "mmd" {
+        engine.export_mermaid(page).map(|made| {
+            let notes = if made.notes.is_empty() { String::new() } else { format!(" ({})", made.notes.join(" ")) };
+            (made.text.into_bytes(), format!("{} node(s), {} link(s) in a Mermaid flowchart{notes}", made.nodes, made.links))
+        })
+    } else if ext == "png" {
+        match engine.png(page, 2.0) {
+            Some(Ok(bytes)) => Ok((bytes, "the page as a picture".to_string())),
+            Some(Err(error)) => Err(error),
+            None => Err("no document".to_string()),
+        }
+    } else if ext == "html" && share_file {
+        engine.export_share_file().map(|s| (s.html.into_bytes(), format!("a read-only share file: {} page(s), {} comment(s)", s.pages, s.comments)))
+    } else if ext == "html" {
+        engine.export_webpage().map(|w| (w.html.clone().into_bytes(), format!("{} link(s) in a web page", w.links)))
+    } else if ext == "dxf" {
+        engine.export_dxf(page).map(|d| (d.dxf.clone().into_bytes(), format!("{} polylines, {} circles, {} texts", d.polylines, d.circles, d.texts)))
+    } else {
+        match engine.svg_described(page, true) {
+            Some(Ok(text)) => Ok((text.into_bytes(), "the page".to_string())),
+            Some(Err(error)) => Err(error),
+            None => Err("no document".to_string()),
+        }
+    }
+}
+
+/// One inactive document tab: what the window held for another open drawing.
+struct ParkedDocument {
+    engine: Engine,
+    loaded_path: Option<PathBuf>,
+    path_input: String,
+    baseline: Option<Document>,
+    dirty: bool,
+    undo_labels: std::collections::BTreeMap<usize, String>,
+    page_index: usize,
+    selected: Option<String>,
+    extra_selected: Vec<String>,
+    picked_part: Option<String>,
+    page_history: Vec<usize>,
+    disk_seen: Option<filewatch::Seen>,
+    disk_changed: Option<filewatch::Finding>,
+}
+
+impl ParkedDocument {
+    fn empty() -> Self {
+        Self {
+            engine: Engine::default(),
+            loaded_path: None,
+            path_input: String::new(),
+            baseline: None,
+            dirty: false,
+            undo_labels: std::collections::BTreeMap::new(),
+            page_index: 0,
+            selected: None,
+            extra_selected: Vec::new(),
+            picked_part: None,
+            page_history: Vec::new(),
+            disk_seen: None,
+            disk_changed: None,
+        }
+    }
+}
+
 struct LayoutCraftApp {
     /// New masters and unsaved stencils (`stencilsave.rs`).
     stencil_ui: stencilsave::State,
@@ -9400,6 +9917,8 @@ struct LayoutCraftApp {
     /// The selection when a drag on the page began: a drag that ends where it began is a click, which on a member of the group
     /// selected then selects that member (`Engine::click_target`).
     press_selection: Option<String>,
+    /// A Ctrl press on a selected shape: a release without movement toggles it out; a drag moves it (or copies it to another page).
+    toggle_on_click: Option<String>,
     /// A part of a group without a shape of its own (`Engine::group_of_part`) that was picked on its own, by clicking the
     /// group and then the part: while it is the selection, edits act on the part instead of standing for the whole group.
     picked_part: Option<String>,
@@ -9430,6 +9949,16 @@ struct LayoutCraftApp {
     ribbon_tab: usize,
     /// The tab to return to from the File page.
     tab_before_file: usize,
+    /// Where each page tab was drawn last frame: shapes dropped there move (with Ctrl, copy) to that page.
+    page_tab_rects: std::cell::RefCell<Vec<(usize, egui::Rect)>>,
+    /// The pages a page link came from, oldest first: Back returns to the last one.
+    page_history: Vec<usize>,
+    /// The "Link to page..." picker: the shape it links and its page.
+    page_link_picker: Option<(usize, String)>,
+    /// Tabs for the other open documents; the shown document lives in the fields above and its tab is a placeholder.
+    tabs: Vec<ParkedDocument>,
+    /// The tab of the document shown in the fields above.
+    active_tab: usize,
     ribbon_collapsed: bool,
     ribbon_peek: bool,
     /// What is typed in the command search box of the tab row.
@@ -9658,6 +10187,9 @@ struct LayoutCraftApp {
     print_preview: Option<print::Preview>,
     /// The Options window is open; the quick access toolbar's commands and the ribbon commands left out.
     options_open: bool,
+    /// File > Options text fields, loaded when the window opens: My Shapes folder and template folder.
+    options_my_shapes: Option<String>,
+    options_template_folder: Option<String>,
     hidden_commands: std::collections::BTreeSet<String>,
     qat_commands: Vec<String>,
     print_printers: print::Printers,
@@ -9716,6 +10248,8 @@ struct LayoutCraftApp {
     ribbon_textures: BTreeMap<String, egui::TextureHandle>,
     /// Shift was held at the start of the frame (read once per frame).
     shift_down: bool,
+    /// Ctrl (or Command) was held at the start of the frame (read once per frame).
+    ctrl_down: bool,
     /// Shift or Ctrl is held: clicks and bands add to the selection.
     add_down: bool,
     status: String,
@@ -9762,6 +10296,7 @@ impl LayoutCraftApp {
             tool: Tool::Select,
             extra_selected: Vec::new(),
             press_selection: None,
+            toggle_on_click: None,
             picked_part: None,
             drag: None,
             preview: None,
@@ -9780,6 +10315,11 @@ impl LayoutCraftApp {
             ribbon: ribbon::Ribbon::for_desktop(),
             ribbon_tab: 1,
             tab_before_file: 1,
+            page_tab_rects: std::cell::RefCell::new(Vec::new()),
+            page_history: Vec::new(),
+            page_link_picker: None,
+            tabs: vec![ParkedDocument::empty()],
+            active_tab: 0,
             ribbon_collapsed: false,
             ribbon_peek: false,
             command_search: String::new(),
@@ -9922,6 +10462,8 @@ impl LayoutCraftApp {
             print_preview_open: false,
             print_preview: None,
             options_open: false,
+            options_my_shapes: None,
+            options_template_folder: None,
             hidden_commands: Default::default(),
             qat_commands: options::default_qat(),
             print_printers: print::Printers::default(),
@@ -9951,7 +10493,7 @@ impl LayoutCraftApp {
             comments_open: false,
             disk_seen: None,
             disk_checked: web_time::Instant::now(),
-            template_a4: false,
+            template_a4: templates::builtin_paper_a4(),
             key_tips: {
                 i18n::init();
                 false
@@ -9971,6 +10513,7 @@ impl LayoutCraftApp {
             mcp_message: String::new(),
             ribbon_textures: BTreeMap::new(),
             shift_down: false,
+            ctrl_down: false,
             add_down: false,
             status: "Open a Visio drawing (.vsdx, or the older .vsd and .vdx) or drop one on the window.".to_string(),
         };
@@ -10097,6 +10640,205 @@ impl LayoutCraftApp {
         }
     }
 
+    /// The label of tab `index`: its file name, or "Untitled N" for a drawing never saved.
+    fn tab_label(&self, index: usize) -> String {
+        let path = if index == self.active_tab { self.loaded_path.as_ref() } else { self.tabs.get(index).and_then(|tab| tab.loaded_path.as_ref()) };
+        path.and_then(|path| path.file_name()).map(|name| name.to_string_lossy().into_owned()).unwrap_or_else(|| format!("Untitled {}", index + 1))
+    }
+
+    /// Put the shown document into its tab slot, leaving the active fields empty and clean for the next one.
+    fn park_active(&mut self) {
+        if self.active_tab >= self.tabs.len() {
+            return;
+        }
+        let slot = &mut self.tabs[self.active_tab];
+        slot.engine = std::mem::replace(&mut self.engine, Engine::default());
+        slot.loaded_path = self.loaded_path.take();
+        slot.path_input = std::mem::take(&mut self.path_input);
+        slot.baseline = self.baseline.take();
+        slot.dirty = self.dirty;
+        self.dirty = false;
+        slot.undo_labels = std::mem::take(&mut self.undo_labels);
+        slot.page_index = self.page_index;
+        self.page_index = 0;
+        slot.selected = self.selected.take();
+        slot.extra_selected = std::mem::take(&mut self.extra_selected);
+        slot.picked_part = self.picked_part.take();
+        slot.page_history = std::mem::take(&mut self.page_history);
+        slot.disk_seen = self.disk_seen.take();
+        slot.disk_changed = self.disk_changed.take();
+    }
+
+    /// Load the parked document in tab `index` into the active fields and show its page (the active fields are empty).
+    fn restore_tab(&mut self, ctx: &egui::Context, index: usize) {
+        let slot = &mut self.tabs[index];
+        self.engine = std::mem::replace(&mut slot.engine, Engine::default());
+        self.loaded_path = slot.loaded_path.take();
+        self.path_input = std::mem::take(&mut slot.path_input);
+        self.baseline = slot.baseline.take();
+        self.dirty = slot.dirty;
+        slot.dirty = false;
+        self.undo_labels = std::mem::take(&mut slot.undo_labels);
+        self.page_index = slot.page_index;
+        self.selected = slot.selected.take();
+        self.extra_selected = std::mem::take(&mut slot.extra_selected);
+        self.picked_part = slot.picked_part.take();
+        self.page_history = std::mem::take(&mut slot.page_history);
+        self.disk_seen = slot.disk_seen.take();
+        self.disk_changed = slot.disk_changed.take();
+        self.active_tab = index;
+        // nothing half done of the earlier tab stays
+        self.drag = None;
+        self.preview = None;
+        self.guide_drag = None;
+        self.selected_guide = None;
+        self.conn_end = None;
+        self.connector_preview = None;
+        self.live_routes.clear();
+        self.joining.clear();
+        self.text_editor = None;
+        self.style_draft = None;
+        self.parts_list = None;
+        self.link_draft = None;
+        self.page_link_picker = None;
+        self.page_rename = None;
+        self.layer_rename = None;
+        self.layer_colour = None;
+        self.master_view = None;
+        self.armed_master = None;
+        self.sheet_pane = None;
+        self.data_pane = self.data_pane.as_ref().map(|_| DataPane::default());
+        self.name_field = NameField::default();
+        self.size_pos.key = None;
+        self.hover_tip.borrow_mut().take();
+        *self.links_cache.borrow_mut() = None;
+        self.disk_checked = web_time::Instant::now();
+        let pages = self.engine.page_count().unwrap_or(0);
+        self.page_index = self.page_index.min(pages.saturating_sub(1));
+        self.pending_open = None;
+        self.build_page(ctx, true);
+    }
+
+    fn switch_tab(&mut self, ctx: &egui::Context, to: usize) {
+        if to >= self.tabs.len() || to == self.active_tab || self.pending_open.is_some() {
+            return;
+        }
+        if self.master_view_blocks() {
+            return;
+        }
+        self.park_active();
+        self.restore_tab(ctx, to);
+        self.status = format!("Switched to {}.", self.tab_label(to));
+    }
+
+    fn new_tab(&mut self, ctx: &egui::Context) {
+        if self.master_view_blocks() {
+            return;
+        }
+        self.park_active();
+        let index = self.tabs.len();
+        self.tabs.push(ParkedDocument::empty());
+        self.active_tab = index;
+        if let Err(error) = self.engine.new_blank(11.0, 8.5, false, "Page-1") {
+            self.status = format!("Could not create a drawing: {error}");
+            return;
+        }
+        self.show_new_drawing(ctx, "New drawing in a new tab; Save as keeps it.".to_string());
+    }
+
+    fn open_in_new_tab_dialog(&mut self, ctx: &egui::Context) {
+        if cfg!(target_arch = "wasm32") {
+            #[cfg(target_arch = "wasm32")]
+            host::unavailable("Opening in a new tab here");
+            return;
+        }
+        let Some(path) = file_dialog::open() else { return };
+        self.open_path_in_new_tab(ctx, &path);
+    }
+
+    /// Open the drawing file at `path` in a new tab, leaving the shown tab as it is.
+    fn open_path_in_new_tab(&mut self, ctx: &egui::Context, path: &Path) {
+        if self.master_view_blocks() {
+            return;
+        }
+        let bytes = match fs::read(path) {
+            Ok(bytes) => bytes,
+            Err(error) => {
+                self.status = format!("Could not read {}: {error}", path.display());
+                return;
+            }
+        };
+        let previous = self.active_tab;
+        self.park_active();
+        let index = self.tabs.len();
+        self.tabs.push(ParkedDocument::empty());
+        self.active_tab = index;
+        self.load_bytes(ctx, path, bytes);
+        if self.engine.document().is_none() {
+            // opening failed: drop the empty tab and show the earlier document again
+            self.tabs.pop();
+            self.active_tab = previous;
+            self.restore_tab(ctx, previous);
+        }
+    }
+
+    fn close_tab(&mut self, ctx: &egui::Context, index: usize) {
+        if self.tabs.len() <= 1 || index >= self.tabs.len() {
+            return;
+        }
+        let name = self.tab_label(index);
+        if index == self.active_tab {
+            if self.dirty {
+                self.status = format!("The tab {name} has unsaved changes; save it before closing the tab.");
+                return;
+            }
+            self.tabs.remove(index);
+            let next = index.min(self.tabs.len() - 1);
+            self.restore_tab(ctx, next);
+        } else {
+            if self.tabs[index].dirty {
+                self.status = format!("The tab {name} has unsaved changes; save it before closing the tab.");
+                return;
+            }
+            self.tabs.remove(index);
+            if index < self.active_tab {
+                self.active_tab -= 1;
+            }
+        }
+        self.status = format!("Closed the tab {name}.");
+    }
+
+    fn any_tab_dirty(&self) -> bool {
+        self.dirty || self.tabs.iter().enumerate().any(|(index, tab)| index != self.active_tab && tab.dirty)
+    }
+
+    /// The document tab strip, shown while more than one document is open.
+    fn document_tabs(&self, ui: &mut egui::Ui, action: &mut Option<Action>) {
+        egui::ScrollArea::horizontal().id_salt("document-tabs").show(ui, |ui| {
+            ui.horizontal(|ui| {
+                for index in 0..self.tabs.len() {
+                    let name = self.tab_label(index);
+                    let selected = index == self.active_tab;
+                    let tab = ui.add(egui::Button::new(name.as_str()).selected(selected));
+                    if tab.clicked() && !selected {
+                        *action = Some(Action::SwitchTab(index));
+                    }
+                    let close = ui.add(egui::Button::new("\u{d7}")).on_hover_text(format!("Close {name}"));
+                    name_control(ui, &close, &format!("Close {name}"));
+                    if close.clicked() {
+                        *action = Some(Action::CloseTab(index));
+                    }
+                    if index + 1 < self.tabs.len() {
+                        ui.separator();
+                    }
+                }
+                if ui.button("+").on_hover_text("New tab (Ctrl+T)").clicked() {
+                    *action = Some(Action::NewTab);
+                }
+            });
+        });
+    }
+
     fn load(&mut self, ctx: &egui::Context, path: &Path) {
         if self.master_view_blocks() {
             return;
@@ -10124,8 +10866,11 @@ impl LayoutCraftApp {
         let is_excalidraw = path.extension().is_some_and(|extension| extension.eq_ignore_ascii_case("excalidraw"));
         let is_dxf = path.extension().is_some_and(|extension| extension.eq_ignore_ascii_case("dxf"));
         let is_bpmn = path.extension().is_some_and(|extension| extension.eq_ignore_ascii_case("bpmn") || extension.eq_ignore_ascii_case("bpm"));
+        let is_mermaid = path.extension().is_some_and(|extension| extension.eq_ignore_ascii_case("mmd") || extension.eq_ignore_ascii_case("mermaid"));
+        let is_dot = path.extension().is_some_and(|extension| extension.eq_ignore_ascii_case("dot") || extension.eq_ignore_ascii_case("gv"));
+        let is_graphml = path.extension().is_some_and(|extension| extension.eq_ignore_ascii_case("graphml"));
         let is_model = path.extension().is_some_and(|extension| extension.eq_ignore_ascii_case("json"));
-        let is_scene = is_drawio || is_excalidraw || is_dxf || is_model || is_bpmn;
+        let is_scene = is_drawio || is_excalidraw || is_dxf || is_model || is_bpmn || is_mermaid || is_dot || is_graphml;
         // what an import made or left out, for the status line
         let mut import_notice = None;
         let opened: Result<(), String> = if is_drawio {
@@ -10137,6 +10882,15 @@ impl LayoutCraftApp {
             self.engine.import_dxf(&bytes).map(|summary| import_notice = Some(summary.notice()))
         } else if is_excalidraw {
             String::from_utf8(bytes).map_err(|_| "This is not an Excalidraw file (it is not UTF-8 text)".to_string()).and_then(|text| self.engine.import_excalidraw(&text).map(|summary| import_notice = summary.losses()))
+        } else if is_mermaid || is_dot || is_graphml {
+            let (kind, fallback) = if is_mermaid { ("Mermaid", "Flow") } else if is_dot { ("DOT", "Graph") } else { ("GraphML", "Graph") };
+            let name = path.file_stem().map(|n| n.to_string_lossy().to_string()).unwrap_or_else(|| fallback.to_string());
+            String::from_utf8(bytes).map_err(|_| format!("This is not a {kind} file (it is not UTF-8 text)")).and_then(|text| {
+                open_diagram_text(kind, &text, &name).map(|(engine, notice)| {
+                    self.engine = engine;
+                    import_notice = Some(notice);
+                })
+            })
         } else if is_model {
             self.engine.open_model_json(&bytes).map(|notice| import_notice = Some(notice))
         } else {
@@ -10296,6 +11050,9 @@ impl LayoutCraftApp {
         self.chosen_point = None;
         self.moving_point = None;
         self.link_draft = None;
+        self.page_history.clear();
+        self.page_link_picker = None;
+        self.undo_labels.clear();
         self.size_pos.key = None;
         self.text_editor = None;
         if self.style_pick.is_some() {
@@ -11557,9 +12314,25 @@ impl LayoutCraftApp {
         Some((top, top + up * ROTATE_STEM, centre))
     }
 
+    /// The page edge near `scene_pointer` for Ctrl+drag resizing: the right or bottom edge (or their corner).
+    fn page_edge_at(&self, scene_pointer: egui::Pos2) -> Option<PageEdge> {
+        let ppi = self.ppi() as f32;
+        let (w, h) = (self.page_width_in as f32 * ppi, self.page_height_in as f32 * ppi);
+        let reach = 7.0 / self.view_scale().max(0.01);
+        let near_right = (scene_pointer.x - w).abs() <= reach && scene_pointer.y >= -reach && scene_pointer.y <= h + reach;
+        let near_bottom = (scene_pointer.y - h).abs() <= reach && scene_pointer.x >= -reach && scene_pointer.x <= w + reach;
+        match (near_right, near_bottom) {
+            (true, true) => Some(PageEdge::Corner),
+            (true, false) => Some(PageEdge::Right),
+            (false, true) => Some(PageEdge::Bottom),
+            _ => None,
+        }
+    }
+
     fn begin_pointer(&mut self, pointer: egui::Pos2, image_rect: egui::Rect) {
         let scene_pointer = self.screen_to_scene(pointer, image_rect);
         let shift = self.add_down;
+        self.toggle_on_click = None;
         if self.tool == Tool::Hand || self.space_down {
             // the Hand tool and Space + drag move the view and touch nothing else
             self.drag = None;
@@ -11571,6 +12344,16 @@ impl LayoutCraftApp {
             self.drag = None;
             self.preview = None;
             return;
+        }
+        if self.tool == Tool::Select && self.ctrl_down {
+            if let Some(edge) = self.page_edge_at(scene_pointer) {
+                let ppi = self.ppi() as f32;
+                let page = egui::Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(self.page_width_in as f32 * ppi, self.page_height_in as f32 * ppi));
+                self.drag = Some(DragState { visio_id: String::new(), mode: DragMode::PageResize(edge), start_pointer: scene_pointer, end_pointer: scene_pointer, start_rect: page });
+                self.preview = Some(page);
+                self.status = "Drag the page edge to resize the page; release to apply.".to_string();
+                return;
+            }
         }
         if self.tool == Tool::Lasso {
             // the loop starts anywhere, on a shape too; Shift keeps what is selected and adds to it
@@ -11587,10 +12370,16 @@ impl LayoutCraftApp {
         }
         if shift && self.tool == Tool::Select && !self.on_end_handle(pointer, image_rect) {
             if let Some(id) = self.pick_shape(scene_pointer) {
-                self.toggle_selected(&id);
-                self.drag = None;
-                self.preview = None;
-                return;
+                // Ctrl on a shape already selected starts a drag (so Ctrl+drag can copy it to another page); a release without
+                // movement still toggles it out as a Ctrl+click does.
+                if self.ctrl_down && !self.shift_down && self.all_selected().contains(&id) {
+                    self.toggle_on_click = Some(id);
+                } else {
+                    self.toggle_selected(&id);
+                    self.drag = None;
+                    self.preview = None;
+                    return;
+                }
             }
         } else {
             // pressing a shape of a multi-selection keeps the selection: the drag then moves all of them
@@ -11877,6 +12666,7 @@ impl LayoutCraftApp {
         };
         let pointer = self.screen_to_scene(pointer, image_rect);
         let mut guides: (Option<f32>, Option<f32>) = (None, None);
+        let mut resize_status: Option<String> = None;
         let rect = match drag.mode {
             DragMode::Draw(kind) => {
                 if kind == DRAW_FREEFORM && self.stroke.last().is_none_or(|last| last.distance(pointer) >= 2.0) {
@@ -11907,6 +12697,16 @@ impl LayoutCraftApp {
                 start_rect
             }
             DragMode::TextBlock => egui::Rect::from_min_size(drag.start_rect.min + (pointer - drag.start_pointer), drag.start_rect.size()),
+            DragMode::PageResize(edge) => {
+                let ppi = self.ppi() as f32;
+                let start = drag.start_rect.size();
+                let delta = pointer - drag.start_pointer;
+                let clamp = |value: f32| value.clamp(0.5 * ppi, 200.0 * ppi);
+                let w = if matches!(edge, PageEdge::Right | PageEdge::Corner) { clamp(start.x + delta.x) } else { start.x };
+                let h = if matches!(edge, PageEdge::Bottom | PageEdge::Corner) { clamp(start.y + delta.y) } else { start.y };
+                resize_status = Some(format!("Page {:.2} x {:.2} in: release to resize (Ctrl+drag the right or bottom edge)", w / ppi, h / ppi));
+                egui::Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(w, h))
+            }
             DragMode::Vertex(_) | DragMode::Bow(_) | DragMode::Segment(_) => egui::Rect::from_min_size(pointer, egui::Vec2::ZERO),
             DragMode::Move => {
                 let raw = pointer - drag.start_pointer;
@@ -11931,6 +12731,9 @@ impl LayoutCraftApp {
             }
         };
         self.preview = if matches!(drag.mode, DragMode::Vertex(_) | DragMode::Bow(_) | DragMode::Segment(_) | DragMode::ShapeEnd | DragMode::Label) { None } else { Some(rect) };
+        if let Some(text) = resize_status {
+            self.status = text;
+        }
         self.snap_guide = guides;
         // the connectors glued to the shapes being moved follow live (Engine::preview_move keeps its editor between calls)
         let move_start = match &self.drag {
@@ -11982,6 +12785,38 @@ impl LayoutCraftApp {
             self.preview = None;
             return;
         };
+        let toggle_on_click = self.toggle_on_click.take();
+        // shapes dragged onto another page's tab move there; with Ctrl held they are copied and stay on this page
+        if drag.mode == DragMode::Move && !self.full_screen && self.texture.is_some() {
+            if let Some(at) = ctx.pointer_latest_pos() {
+                let target = self.page_tab_rects.borrow().iter().find(|(page, rect)| *page != self.page_index && rect.contains(at)).map(|(page, _)| *page);
+                if let Some(to) = target {
+                    let keep = ctx.input(|input| input.modifiers.ctrl || input.modifiers.command);
+                    self.preview = None;
+                    self.selection_to_page(ctx, to, keep);
+                    return;
+                }
+            }
+        }
+        if let DragMode::PageResize(edge) = drag.mode {
+            self.preview = None;
+            let ppi = self.ppi() as f32;
+            let start = drag.start_rect.size();
+            let delta = drag.end_pointer - drag.start_pointer;
+            let clamp = |value: f32| value.clamp(0.5 * ppi, 200.0 * ppi);
+            let w = if matches!(edge, PageEdge::Right | PageEdge::Corner) { clamp(start.x + delta.x) } else { start.x };
+            let h = if matches!(edge, PageEdge::Bottom | PageEdge::Corner) { clamp(start.y + delta.y) } else { start.y };
+            if (w - start.x).abs() < 0.5 && (h - start.y).abs() < 0.5 {
+                return;
+            }
+            let ppi = self.ppi();
+            let (w_in, h_in) = (f64::from(w) / ppi, f64::from(h) / ppi);
+            let result = self.engine.page_op(6, self.page_index, 0, &format!("{w_in:.4},{h_in:.4}")).map(|_| ());
+            let verb = format!("Resized the page to {w_in:.2} x {h_in:.2} in");
+            let selected = self.selected.clone();
+            self.finish_edit(ctx, result, &verb, selected);
+            return;
+        }
         if let DragMode::Bow(segment) = drag.mode {
             self.preview = None;
             if drag.end_pointer.distance(drag.start_pointer) < 0.5 {
@@ -12088,6 +12923,12 @@ impl LayoutCraftApp {
         let changed = (rect.min - drag.start_rect.min).length() > 0.4
             || (rect.size() - drag.start_rect.size()).length() > 0.4;
         if !changed {
+            // a Ctrl press on a selected shape without movement is a Ctrl+click: toggles it out of the selection
+            if let Some(id) = toggle_on_click {
+                self.toggle_selected(&id);
+                self.press_selection = None;
+                return;
+            }
             // a press and release without a move on a shape is a click: the group first, then the part under the pointer
             if drag.mode == DragMode::Move && self.extra_selected.is_empty() {
                 let before = self.press_selection.take();
@@ -12105,7 +12946,7 @@ impl LayoutCraftApp {
         let verb = match drag.mode {
             DragMode::Move => "Moved",
             DragMode::Resize(_) => "Resized",
-            DragMode::Draw(_) | DragMode::Connect | DragMode::Rotate | DragMode::Marquee | DragMode::Lasso | DragMode::ConnEnd | DragMode::ShapeEnd | DragMode::Label | DragMode::TextBlock | DragMode::Vertex(_) | DragMode::Bow(_) | DragMode::Segment(_) => "Drew",
+            DragMode::Draw(_) | DragMode::Connect | DragMode::Rotate | DragMode::Marquee | DragMode::Lasso | DragMode::ConnEnd | DragMode::ShapeEnd | DragMode::Label | DragMode::TextBlock | DragMode::Vertex(_) | DragMode::Bow(_) | DragMode::Segment(_) | DragMode::PageResize(_) => "Drew",
         };
         let resized = matches!(drag.mode, DragMode::Resize(_));
         self.commit_rect(ctx, &drag.visio_id, rect, verb, resized);
@@ -12589,8 +13430,13 @@ impl LayoutCraftApp {
 impl LayoutCraftApp {
     /// A request to close the window (the close button, Alt+F4, the window menu) with unsaved changes opens the question first.
     fn guard_quit(&mut self, ctx: &egui::Context) {
-        if ctx.input(|input| input.viewport().close_requested()) && self.dirty && !self.quit_confirmed {
+        if ctx.input(|input| input.viewport().close_requested()) && self.any_tab_dirty() && !self.quit_confirmed {
             ctx.send_viewport_cmd(egui::ViewportCommand::CancelClose);
+            if !self.dirty {
+                if let Some(other) = (0..self.tabs.len()).find(|&index| index != self.active_tab && self.tabs[index].dirty) {
+                    self.switch_tab(ctx, other);
+                }
+            }
             self.quit_ask = true;
         }
     }
@@ -12614,8 +13460,14 @@ impl LayoutCraftApp {
         });
         if save {
             self.save();
-            // a cancelled file dialog or a refused save keeps the question open
-            quit = !self.dirty;
+            // a cancelled file dialog or a refused save keeps the question open; a saved tab with another dirty tab open shows it next
+            if !self.dirty {
+                if let Some(other) = (0..self.tabs.len()).find(|&index| index != self.active_tab && self.tabs[index].dirty) {
+                    self.switch_tab(ctx, other);
+                } else {
+                    quit = true;
+                }
+            }
         }
         if quit {
             self.quit_ask = false;
@@ -14836,6 +15688,106 @@ impl LayoutCraftApp {
         self.fit_pending |= changed;
     }
 
+    /// The first page link of `shape` on `page`: its Sub-address and the page that has that name (None when no page does).
+    fn page_link_target(&self, page: usize, shape: &str) -> Option<(String, Option<usize>)> {
+        let links: Vec<serde_json::Value> = serde_json::from_str(&self.engine.hyperlinks_json(page, shape).ok()?).ok()?;
+        let document = self.engine.document()?;
+        for link in links {
+            let address = link.get("address").and_then(serde_json::Value::as_str).unwrap_or("").trim();
+            let sub = link.get("subAddress").and_then(serde_json::Value::as_str).unwrap_or("").trim();
+            if address.is_empty() && !sub.is_empty() {
+                let target = document.pages.iter().position(|page| page.name.eq_ignore_ascii_case(sub));
+                return Some((sub.to_string(), target));
+            }
+        }
+        None
+    }
+
+    /// Follow the page link of `shape` (a hyperlink with empty Address and a Sub-address naming a page): true when the shape has one
+    /// (a missing page is reported in the status line); false when it has no page link.
+    fn follow_page_link(&mut self, ctx: &egui::Context, shape: &str) -> bool {
+        let page = self.page_index;
+        let Some((name, target)) = self.page_link_target(page, shape) else { return false };
+        let Some(to) = target else {
+            self.status = format!("No page is named {name}.");
+            return true;
+        };
+        if to == page {
+            self.status = format!("Already on page {name}.");
+            return true;
+        }
+        self.page_history.push(page);
+        self.go_to_page(ctx, to);
+        self.status = format!("Followed the page link to {name} (Back returns to the page before).");
+        true
+    }
+
+    fn page_back(&mut self, ctx: &egui::Context) {
+        let pages = self.engine.document().map_or(0, |document| document.pages.len());
+        while let Some(to) = self.page_history.pop() {
+            if to < pages && to != self.page_index {
+                self.go_to_page(ctx, to);
+                let name = self.page_names().get(self.page_index).cloned().unwrap_or_default();
+                self.status = format!("Went back to {name}.");
+                return;
+            }
+        }
+    }
+
+    /// Make `shape` on `page` link to the page `target`: a hyperlink with empty Address and Sub-address `target` (other hyperlinks
+    /// stay; an earlier page link is replaced). One undo step.
+    fn set_page_link(&mut self, ctx: &egui::Context, page: usize, shape: &str, target: &str) {
+        if page != self.page_index {
+            return;
+        }
+        let mut links: Vec<serde_json::Value> = self.engine.hyperlinks_json(page, shape).ok().and_then(|json| serde_json::from_str(&json).ok()).unwrap_or_default();
+        links.retain(|link| {
+            let address = link.get("address").and_then(serde_json::Value::as_str).unwrap_or("").trim();
+            let sub = link.get("subAddress").and_then(serde_json::Value::as_str).unwrap_or("").trim();
+            !(address.is_empty() && !sub.is_empty())
+        });
+        let mut link = blank_link();
+        link["subAddress"] = serde_json::Value::String(target.to_string());
+        links.push(link);
+        let result = self.engine.page_op(19, page, 0, &format!("{shape}|{}", serde_json::Value::Array(links))).map(|_| ());
+        let verb = format!("Linked shape {shape} to page {target}");
+        self.finish_edit(ctx, result, &verb, Some(shape.to_string()));
+    }
+
+    /// The "Link to page..." picker: choose the page the selected shape links to.
+    fn draw_page_link_picker(&mut self, ctx: &egui::Context) {
+        let Some((page, shape)) = self.page_link_picker.clone() else { return };
+        let names: Vec<String> = self.engine.document().map_or_else(Vec::new, |document| document.pages.iter().map(|page| page.name.clone()).collect());
+        let mut open = true;
+        let mut cancel = false;
+        let mut chosen: Option<usize> = None;
+        egui::Window::new("Link to page").open(&mut open).collapsible(false).default_width(300.0).show(ctx, |ui| {
+            ui.label(format!("Link shape {shape} to a page:"));
+            egui::ScrollArea::vertical().max_height(280.0).show(ui, |ui| {
+                for (at, name) in names.iter().enumerate() {
+                    if at == page {
+                        continue;
+                    }
+                    if ui.add(egui::Button::new(name)).clicked() {
+                        chosen = Some(at);
+                    }
+                }
+            });
+            if ui.button("Cancel").clicked() {
+                cancel = true;
+            }
+        });
+        if !open || cancel || ctx.input(|input| input.key_pressed(egui::Key::Escape)) {
+            self.page_link_picker = None;
+            return;
+        }
+        if let Some(to) = chosen {
+            let target = names.get(to).cloned().unwrap_or_default();
+            self.page_link_picker = None;
+            self.set_page_link(ctx, page, &shape, &target);
+        }
+    }
+
     /// Open the Hyperlink window for the one selected shape.
     fn open_links(&mut self) {
         let [shape] = &self.all_selected()[..] else {
@@ -15665,17 +16617,22 @@ impl LayoutCraftApp {
 
     /// The page tabs under the drawing: click to show a page, right-click for the page commands, drag to reorder.
     fn page_tabs(&self, ui: &mut egui::Ui, action: &mut Option<Action>) {
+        self.page_tab_rects.borrow_mut().clear();
         let Some(document) = self.engine.document.as_ref() else {
             return;
         };
         let count = document.pages.len();
         egui::ScrollArea::horizontal().id_salt("page-tabs").show(ui, |ui| {
             ui.horizontal(|ui| {
+                if !self.page_history.is_empty() && ui.button("Back").on_hover_text("Go back to the page you came from (Alt+Left)").clicked() {
+                    *action = Some(Action::PageBack);
+                }
                 let mut spans = Vec::with_capacity(count);
                 let mut dropped = None;
                 for (at, page) in document.pages.iter().enumerate() {
                     let tab = ui.add(egui::Button::new(page.name.as_str()).selected(at == self.page_index).sense(egui::Sense::click_and_drag()));
                     spans.push((tab.rect.left(), tab.rect.right()));
+                    self.page_tab_rects.borrow_mut().push((at, tab.rect));
                     // the menu's commands work on the shown page, so a right click shows the tab's page first
                     if tab.clicked() || (tab.secondary_clicked() && at != self.page_index) {
                         *action = Some(Action::Page(at));
@@ -15684,7 +16641,7 @@ impl LayoutCraftApp {
                         dropped = ui.ctx().pointer_latest_pos().map(|pointer| (at, pointer));
                     }
                     tab.context_menu(|ui| {
-                        // the selected shapes of the shown page go to this one (Ctrl+drag onto the tab does the same, later)
+                        // the selected shapes of the shown page go to this one (dragging them onto the tab does the same)
                         let elsewhere = at != self.page_index && !self.all_selected().is_empty();
                         for (name, enabled, command) in [
                             ("Move the selection here", elsewhere, Action::SelectionToPage(at, false)),
@@ -16525,6 +17482,7 @@ impl eframe::App for LayoutCraftApp {
         self.apply_raster(&ctx);
         self.settle_raster(&ctx);
         self.shift_down = ctx.input(|input| input.modifiers.shift);
+        self.ctrl_down = ctx.input(|input| input.modifiers.ctrl || input.modifiers.command);
         self.add_down = ctx.input(|input| adds_to_selection(input.modifiers));
         if self.edit_points {
             self.refresh_edit_points();
@@ -16723,6 +17681,18 @@ impl eframe::App for LayoutCraftApp {
                 Some(ViewKey::ZoomOut) => action = Some(Action::ZoomOut),
                 None => {}
             }
+            if !self.focus_at_frame_start && !self.file_page_open() && !self.page_history.is_empty() && ctx.input_mut(|input| input.consume_key(egui::Modifiers::ALT, egui::Key::ArrowLeft)) {
+                action = Some(Action::PageBack);
+            }
+            if !self.focus_at_frame_start && !self.file_page_open() {
+                if ctx.input_mut(|input| input.consume_key(egui::Modifiers::CTRL, egui::Key::T)) {
+                    action = Some(Action::NewTab);
+                } else if self.tabs.len() > 1 && ctx.input_mut(|input| input.consume_key(egui::Modifiers::CTRL, egui::Key::F6) || input.consume_key(egui::Modifiers::CTRL, egui::Key::Tab)) {
+                    action = Some(Action::SwitchTab((self.active_tab + 1) % self.tabs.len()));
+                } else if self.tabs.len() > 1 && ctx.input_mut(|input| input.consume_key(egui::Modifiers { shift: true, ..egui::Modifiers::CTRL }, egui::Key::Tab)) {
+                    action = Some(Action::SwitchTab((self.active_tab + self.tabs.len() - 1) % self.tabs.len()));
+                }
+            }
             // a chosen guide (and no shape) moves with the arrows across itself, one undo step a press
             if self.selected.is_none() && !self.focus_at_frame_start {
                 if let Some((id, vertical, at)) = self.selected_guide.as_ref().and_then(|id| self.guides.iter().find(|guide| &guide.0 == id)).cloned() {
@@ -16785,6 +17755,11 @@ impl eframe::App for LayoutCraftApp {
 
         // the full-screen view shows the drawing and the status bar only
         self.theme_hover = None;
+        if !self.full_screen && self.tabs.len() > 1 {
+            egui::Panel::top("document-tabs").show(ui, |ui| {
+                self.document_tabs(ui, &mut action);
+            });
+        }
         if !self.full_screen {
             egui::Panel::top("ribbon").show(ui, |ui| {
                 self.draw_ribbon(ui, &mut action);
@@ -17584,6 +18559,8 @@ impl eframe::App for LayoutCraftApp {
                 let route_pinned = self.selected.as_ref().and_then(|id| self.engine.connector_route_pinned(self.page_index, id));
                 let several = !self.extra_selected.is_empty();
                 let switches = self.selected.clone().map(|id| (self.handles_of(&id).actions, id));
+                let single_shape = if has_selection && !several { self.selected.clone() } else { None };
+                let page_link = single_shape.as_deref().and_then(|id| self.page_link_target(self.page_index, id));
                 let mut switched = None;
                 if !magnifier {
                     response.context_menu(|ui| {
@@ -17643,6 +18620,12 @@ impl eframe::App for LayoutCraftApp {
                             pick(ui, "Flip vertical", true, Action::Arrange(ArrangeCmd::Flip(true)));
                             ui.separator();
                             pick(ui, "Edit text", true, Action::EditText);
+                            if single_shape.is_some() {
+                                pick(ui, "Link to page...", true, Action::LinkToPage);
+                            }
+                            if page_link.is_some() {
+                                pick(ui, "Go to the linked page", true, Action::GoToPageLink);
+                            }
                             ui.separator();
                             if ui.button("Add to stencil...").clicked() {
                                 self.begin_master();
@@ -17771,7 +18754,9 @@ impl eframe::App for LayoutCraftApp {
                         if image_rect.contains(pointer) {
                             let scene_pointer = self.screen_to_scene(pointer, image_rect);
                             if let Some(id) = self.pick_shape(scene_pointer) {
-                                self.toggle_selected(&id);
+                                if !(self.ctrl_down && !self.shift_down && self.follow_page_link(&ctx, &id)) {
+                                    self.toggle_selected(&id);
+                                }
                             }
                         }
                     }
@@ -17945,6 +18930,11 @@ impl eframe::App for LayoutCraftApp {
                 if let (Some(DragState { mode: DragMode::TextBlock, .. }), Some(block)) = (&self.drag, self.preview) {
                     let block = self.scene_rect_to_screen(block, image_rect);
                     painter.rect_stroke(block, 0.0, egui::Stroke::new(1.5, appearance::mark::GUIDE), egui::StrokeKind::Inside);
+                }
+                // the page edge being dragged
+                if let (Some(DragState { mode: DragMode::PageResize(_), .. }), Some(page)) = (&self.drag, self.preview) {
+                    let page = self.scene_rect_to_screen(page, image_rect);
+                    painter.rect_stroke(page, 0.0, egui::Stroke::new(1.5, appearance::mark::GUIDE), egui::StrokeKind::Inside);
                 }
                 // the Edit Points handles
                 if self.edit_points {
@@ -18336,7 +19326,7 @@ impl eframe::App for LayoutCraftApp {
         if self.export_open {
             let mut open = true;
             let mut go = false;
-            const FORMATS: [(&str, &str, &str); 9] = [("DXF (CAD outlines, inches, release 12)", "dxf", "DXF files"), ("SVG (the page as a vector picture)", "svg", "SVG files"), ("Web page (one HTML file, a tab per page, live text and links)", "html", "HTML files"), ("Excalidraw (the current page as an editable scene)", "excalidraw", "Excalidraw files"), ("draw.io (every page, uncompressed .drawio)", "drawio", "draw.io files"), ("PDF (every page: vector where possible, a picture otherwise)", "pdf", "PDF files"), ("PNG (the current page as a picture, twice the screen size)", "png", "PNG files"), ("Share file (one read-only HTML page to look at: tabs, zoom, shape data, comments)", "html", "HTML files"), ("BPMN 2.0 (the current page as a process file, from the shapes of the BPMN stencil)", "bpmn", "BPMN files")];
+            const FORMATS: [(&str, &str, &str); 11] = [("DXF (CAD outlines, inches, release 12)", "dxf", "DXF files"), ("SVG (the page as a vector picture)", "svg", "SVG files"), ("Web page (one HTML file, a tab per page, live text and links)", "html", "HTML files"), ("Excalidraw (the current page as an editable scene)", "excalidraw", "Excalidraw files"), ("draw.io (every page, uncompressed .drawio)", "drawio", "draw.io files"), ("PDF (every page: vector where possible, a picture otherwise)", "pdf", "PDF files"), ("PNG (the current page as a picture, twice the screen size)", "png", "PNG files"), ("Share file (one read-only HTML page to look at: tabs, zoom, shape data, comments)", "html", "HTML files"), ("BPMN 2.0 (the current page as a process file, from the shapes of the BPMN stencil)", "bpmn", "BPMN files"), ("Presentation (.pptx: every page as a slide picture, not editable shapes)", "pptx", "PPTX files"), ("Mermaid flowchart (the current page: boxes, ellipses and diamonds as nodes, glued connectors as links)", "mmd", "Mermaid files")];
             egui::Window::new("Export").open(&mut open).collapsible(false).show(&ctx, |ui| {
                 ui.label("Export the current page as:");
                 for (i, (text, _, _)) in FORMATS.iter().enumerate() {
@@ -18350,47 +19340,7 @@ impl eframe::App for LayoutCraftApp {
                 let (_, ext, label) = FORMATS[self.export_format];
                 let page = self.page_index;
                 let stem = self.loaded_path.as_ref().and_then(|p| p.file_stem()).map(|n| n.to_string_lossy().to_string()).unwrap_or_else(|| "drawing".to_string());
-                let made: Result<(Vec<u8>, String), String> = if ext == "pdf" {
-                    self.engine.export_pdf(2.0).map(|p| {
-                        let what = format!("{} page(s), {} as vector pages{}", p.pages, p.vector_pages, if p.fallbacks.is_empty() { String::new() } else { format!(" ({})", p.fallbacks.join("; ")) });
-                        (p.bytes, what)
-                    })
-                } else if ext == "drawio" {
-                    self.engine.export_drawio().map(|xml| {
-                        let n = xml.matches("<mxCell ").count();
-                        let notice = self.engine.export_notice("drawio", page).map(|n| format!(" ({n})")).unwrap_or_default();
-                        (xml.into_bytes(), format!("{n} cells{notice}"))
-                    })
-                } else if ext == "excalidraw" {
-                    self.engine.export_excalidraw(page).and_then(|scene| {
-                        let n = scene["elements"].as_array().map_or(0, Vec::len);
-                        let notice = self.engine.export_notice("excalidraw", page).map(|n| format!(" ({n})")).unwrap_or_default();
-                        serde_json::to_string_pretty(&scene).map(|text| (text.into_bytes(), format!("{n} elements{notice}"))).map_err(|e| e.to_string())
-                    })
-                } else if ext == "bpmn" {
-                    self.engine.export_bpmn(page).map(|made| {
-                        let notes = if made.notes.is_empty() { String::new() } else { format!(" ({})", made.notes.join(" ")) };
-                        (made.text.into_bytes(), format!("the page as a BPMN 2.0 file{notes}"))
-                    })
-                } else if ext == "png" {
-                    match self.engine.png(page, 2.0) {
-                        Some(Ok(bytes)) => Ok((bytes, "the page as a picture".to_string())),
-                        Some(Err(error)) => Err(error),
-                        None => Err("no document".to_string()),
-                    }
-                } else if ext == "html" && self.export_format == 7 {
-                    self.engine.export_share_file().map(|s| (s.html.into_bytes(), format!("a read-only share file: {} page(s), {} comment(s)", s.pages, s.comments)))
-                } else if ext == "html" {
-                    self.engine.export_webpage().map(|w| (w.html.clone().into_bytes(), format!("{} link(s) in a web page", w.links)))
-                } else if ext == "dxf" {
-                    self.engine.export_dxf(page).map(|d| (d.dxf.clone().into_bytes(), format!("{} polylines, {} circles, {} texts", d.polylines, d.circles, d.texts)))
-                } else {
-                    match self.engine.svg_described(page, true) {
-                        Some(Ok(text)) => Ok((text.into_bytes(), "the page".to_string())),
-                        Some(Err(error)) => Err(error),
-                        None => Err("no document".to_string()),
-                    }
-                };
+                let made: Result<(Vec<u8>, String), String> = desktop_export(&mut self.engine, page, ext, self.export_format == 7);
                 match made {
                     Ok((text, what)) => {
                         if let Some(path) = file_dialog::save_ext(&format!("{stem}.{ext}"), label, ext) {
@@ -18958,6 +19908,7 @@ impl eframe::App for LayoutCraftApp {
         }
         self.draw_find(&ctx);
         self.draw_links(&ctx);
+        self.draw_page_link_picker(&ctx);
         self.guard_quit(&ctx);
         self.draw_quit_question(&ctx);
         self.draw_stencil_dialogs(&ctx);
@@ -19122,7 +20073,9 @@ impl eframe::App for LayoutCraftApp {
                             }
                         }
                     });
-                    ui.checkbox(&mut self.template_a4, "A4 paper (otherwise US Letter)");
+                    if ui.checkbox(&mut self.template_a4, "A4 paper (otherwise US Letter)").changed() {
+                        templates::remember_builtin_paper_a4(self.template_a4);
+                    }
                     ui.separator();
                     if window.found.is_empty() {
                         ui.label("No templates found. Choose a folder with .vstx files; the usual Office template folders are looked at too.");
@@ -19780,6 +20733,23 @@ impl LayoutCraftApp {
             }
             Some(Action::HelpShortcuts) => self.help_shortcuts_open = true,
             Some(Action::Hyperlink) => self.open_links(),
+            Some(Action::PageBack) => self.page_back(&ctx),
+            Some(Action::NewTab) => self.new_tab(&ctx),
+            Some(Action::OpenInNewTab) => self.open_in_new_tab_dialog(&ctx),
+            Some(Action::SwitchTab(index)) => self.switch_tab(&ctx, index),
+            Some(Action::CloseTab(index)) => self.close_tab(&ctx, index),
+            Some(Action::LinkToPage) => {
+                if let [shape] = &self.all_selected()[..] {
+                    self.page_link_picker = Some((self.page_index, shape.clone()));
+                } else {
+                    self.status = "Select one shape to link to a page.".to_string();
+                }
+            }
+            Some(Action::GoToPageLink) => {
+                if let Some(shape) = self.selected.clone() {
+                    self.follow_page_link(&ctx, &shape);
+                }
+            }
             Some(Action::Layers) => self.layers_open = !self.layers_open,
             Some(Action::CopyPicture) => self.copy_page_picture(&ctx),
             // as a dropped file: unsaved changes are asked about first
@@ -19820,7 +20790,11 @@ impl LayoutCraftApp {
             Some(Action::Export) => self.export_open = true,
             Some(Action::Print) => self.open_print(),
             Some(Action::PrintPreview) => self.open_print_preview(),
-            Some(Action::Options) => self.options_open = true,
+            Some(Action::Options) => {
+                self.options_open = true;
+                self.options_my_shapes = None;
+                self.options_template_folder = None;
+            }
             Some(Action::Borders) => self.borders_open = true,
             Some(Action::Reports) => {
                 self.report_open = true;
@@ -20129,6 +21103,20 @@ enum Action {
     /// Connect the selected shape to the next one, or two selected shapes (keyboard).
     ConnectShapes,
     Page(usize),
+    /// Back to the page a page link came from.
+    PageBack,
+    /// Open the "Link to page..." picker for the selected shape.
+    LinkToPage,
+    /// Follow the page link of the selected shape.
+    GoToPageLink,
+    /// Open a new empty drawing in a new tab.
+    NewTab,
+    /// Choose a file and open it in a new tab.
+    OpenInNewTab,
+    /// Show the document in this tab.
+    SwitchTab(usize),
+    /// Close the document in this tab.
+    CloseTab(usize),
     Fit,
     ActualSize,
     Undo,

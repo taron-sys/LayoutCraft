@@ -136,7 +136,7 @@ impl Parts {
     }
 }
 
-fn shape(out: &mut String, node: &Shape, parts: &mut Parts, rels: &mut Vec<(String, String)>) -> Result<()> {
+fn shape(out: &mut String, node: &Shape, parts: &mut Parts, rels: &mut Vec<(String, String)>, nested: bool) -> Result<()> {
     out.push_str("<Shape");
     attribute(out, "ID", &node.id.to_string());
     if let Some(name) = &node.name {
@@ -147,8 +147,11 @@ fn shape(out: &mut String, node: &Shape, parts: &mut Parts, rels: &mut Vec<(Stri
     if let Some(master) = node.master {
         attribute(out, "Master", &master.to_string());
     }
-    if let Some(master_shape) = node.master_shape {
-        attribute(out, "MasterShape", &master_shape.to_string());
+    // Visio names the master shape only on a child of an instance; on the top shape it ignores the instance's master.
+    if nested {
+        if let Some(master_shape) = node.master_shape {
+            attribute(out, "MasterShape", &master_shape.to_string());
+        }
     }
     styles_of(out, node.line_style, node.fill_style, node.text_style);
     out.push('>');
@@ -198,7 +201,7 @@ fn shape(out: &mut String, node: &Shape, parts: &mut Parts, rels: &mut Vec<(Stri
     if !node.children.is_empty() {
         out.push_str("<Shapes>");
         for child in &node.children {
-            shape(out, child, parts, rels)?;
+            shape(out, child, parts, rels, true)?;
         }
         out.push_str("</Shapes>");
     }
@@ -211,7 +214,7 @@ fn contents(parts: &mut Parts, part: &str, root: &str, shapes: &[Shape], connect
     let mut rels = Vec::new();
     let mut out = format!("{DECLARATION}<{root} {NAMESPACES}><Shapes>");
     for node in shapes {
-        shape(&mut out, node, parts, &mut rels)?;
+        shape(&mut out, node, parts, &mut rels, false)?;
     }
     out.push_str("</Shapes>");
     if !connects.is_empty() {

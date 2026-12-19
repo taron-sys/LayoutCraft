@@ -77,7 +77,9 @@ rolling desktop-parity pull request; the first unchecked item is the next one to
   (`Engine::print_page_rgba`), which is the same view the PDF export draws.
 - [x] P2 Options: customise the ribbon and the quick toolbar. Built 2026-12-12: File > Options lists the quick access
   toolbar's commands (add, remove, move up or down, up to ten) and a checkbox per ribbon command; the choices are kept
-  in `qat.txt` and `ribbon-hidden.txt` in the settings folder. No Advanced or language settings.
+  in `qat.txt` and `ribbon-hidden.txt` in the settings folder. Consolidated 2026-12-19 (T3-06): UI color mode (renamed
+  from Palette), language, files and folders, SVG choice, This drawing glue settings, AutoRecover and stencil pairs are
+  in the same window, in sections (`docs/48-features.md`, "Options").
 - [x] P2 Ribbon: the Draw tab. Built 2026-12-13: the drawing tools (rectangle to pencil, freeform and arc) moved from
   Home > Tools > Shapes to Draw > Drawing Tools, in `web/ribbon.js` so both hosts show them there; on the desktop Edit
   Points and Fit Curve stay on Home > Tools in a Points drop-down. Each tool's button carries its name and whether it is
@@ -123,7 +125,7 @@ into the lists above when it is picked.
 - Insert: icons (would need our own set), fields and symbols in text, picture crop (P3).
 - Developer: Behavior settings (P3; Protection is partly there through Home > Arrange > Lock), the document stencil and
   drawing explorer (P3). Macros and Visual Basic are not planned.
-- Window: tile, cascade and switch windows (single-document app), the ink tab, contextual tabs (P3).
+- Window: tile and cascade windows, moving a tab into a second window, the ink tab, contextual tabs (P3); several documents in tabs are built (T4-06).
 
 ## The same feature in each host
 
@@ -192,7 +194,7 @@ Added 2026-12-16 (todo T2-08). A shape can carry a tip that shows when the point
 - **Where Visio keeps it:** in the shape's own `Comment` cell. Measured on a hidden Visio instance of our own (2026-12-16): setting `Shape.CellsU("Comment").FormulaU` to a quoted text on a new rectangle and saving wrote `<Cell N='Comment' V='My screen tip'/>` among the shape's cells; there is no `Shape.Comment` property. That a Visio window shows this text on hover was not watched (a hidden instance has no pointer); it rests on Visio's documented use of that cell as the ScreenTip. A Shape Data field is not used. A shape named `DefaultLabel...` also uses the cell as its label (`import.rs`).
 - **Editing:** the Shape Fields window has a "Screen tip" field above the rows; leaving it writes the tip (one undo step). An empty field removes the cell. Engine: `Engine::page_op(46, page, 0, "id|tip")` writes, `Engine::shape_tip(page, id)` reads (`layoutcraft_vsdx::screentip`). The tip is read from the file's page, not from the model, so the model and its golden files are unchanged.
 - **Showing:** the canvas shows the tip as the pointer's tooltip over the picked shape (not while dragging). The lookup is cached per shape and drawing state, so the page is not parsed on every frame.
-- **Limits:** at most 1,024 characters; the tip of a group's member is not the group's (only the shape's own cells are read); no MCP tool yet, no hover tip in the web shell, no tips on connectors.
+- **Limits:** at most 1,024 characters; the tip of a group's member is not the group's (only the shape's own cells are read); the MCP tool `shape_tip` (2026-12-19) reads or sets a shape's tip (by shape id, including a connector's) and says `{shape, tip}`; no hover tip in the web shell, no tips on connectors in the desktop canvas.
 - **Tests:** `layoutcraft-vsdx/src/screentip.rs` (cell placement, group members, a `Comment` cell in a section is no tip), `layoutcraft-engine/tests/shape_tip.rs` (save, reopen, remove, refuse an unknown shape), and the window and the hover lookup in `layoutcraft-app`.
 
 ## Pages: move shapes to another page, page size
@@ -201,9 +203,9 @@ Todo T2-10, 2026-12-16. What was done and what was not:
 
 | Part | State |
 |---|---|
-| (a) Move or copy the selected shapes to another page | **Engine and menu.** `Engine::move_shapes_to_page(from, ids, to, keep)`: the shapes keep their place, a connector with both ends on them goes along, the clipboard is left as it was, ONE undo step, a refused request leaves no trace. In the app: right-click a page tab > Move the selection here / Copy the selection here. **Not built:** dragging shapes from the canvas onto a tab (Ctrl: copy) |
-| (b) Resize the page | **Engine only.** `page_op(6, page, 0, "w,h")` already existed and is one undo step (now tested). **Not built:** Ctrl+drag of a page edge |
-| (c) Page link with a back button | **Not built** |
+| (a) Move or copy the selected shapes to another page | **Engine, menu and drag.** `Engine::move_shapes_to_page(from, ids, to, keep)`: the shapes keep their place, a connector with both ends on them goes along, the clipboard is left as it was, ONE undo step, a refused request leaves no trace. In the app: right-click a page tab > Move the selection here / Copy the selection here, or drag the selected shapes onto another page's tab (Ctrl held at the drop copies; `page_tab_rects`). Ctrl+drag on a selected shape starts a drag rather than toggling it out at the press; a Ctrl press without movement still toggles it as before. Test: `shapes_dragged_onto_another_page_tab_move_there_and_ctrl_copies_them` (2026-12-19). |
+| (b) Resize the page | **Engine and app.** `page_op(6, page, 0, "w,h")` is one undo step. Ctrl+drag the page's right edge, bottom edge or the corner between them resizes the page (a preview outline follows the drag, clamped to 0.5..200 in; release applies ONE undo step). The page origin is its lower left corner, so those two edges are the ones that move with the pointer (`PageResize`, `page_edge_at`). Test: `ctrl_drag_of_a_page_edge_resizes_the_page_in_one_undo_step` (2026-12-19). |
+| (c) Page link with a back button | **Built 2026-12-19.** A page link is the Visio-compatible hyperlink with an empty Address and a Sub-address naming another page (other hyperlinks stay; an earlier page link is replaced). Made in the Hyperlinks window (type the page name in Sub-address), or with the shape's right-click menu **Link to page...** picker (`Engine::page_op` 19, one undo step). Followed by **Ctrl+click** on the shape (when it has a page link; otherwise Ctrl+click still toggles the selection) or the right-click menu **Go to the linked page**; an unknown page name says "No page is named X." and stays on the page. The page tab strip shows a **Back** button while there is history; **Alt+Left** does the same. External addresses and bookmarks are not followed; the history is page indexes, cleared when another drawing is opened or made. Test: `a_page_link_jumps_to_its_page_and_back_returns`. |
 
 Tests: `layoutcraft-engine/tests/page_moves.rs` (move, copy, connector carried, undo and redo, refusals, page size and its undo) and `the_selection_can_be_moved_or_copied_to_another_page_in_one_undo_step` in `layoutcraft-app`.
 
@@ -262,7 +264,7 @@ and the app frame test `a_tap_of_alt_shows_the_key_tips_and_a_letter_picks_its_t
 - **Spell check (F7) is not started and needs a decision:** it needs a word list per language. A list under a licence compatible with MIT OR Apache-2.0
   (AGENTS.md 20) has to be found and recorded in `THIRD-PARTY-NOTICES.txt`, or the app asks the operating system's spell checker (different on each
   platform). Which of the two is the maintainer's call.
-- **Options consolidation is not started:** the settings are spread over File > Options and several right-click menus; which ones move is a design choice.
+- **Options consolidation (2026-12-19):** done per the maintainer's choices: UI color mode (renamed from Palette), Files and folders (My Shapes folder, template folder, built-in template paper, Clear recent list), Language choice, the remembered SVG choice (with Ask each time to forget it), and a This drawing section with the Snap and Attach glue settings; mirrored controls stay where they were. Still not in Options: view toggles and snap strength, wheel zoom, per-page Ruler & Grid, container settings and page setup.
 
 ## Languages: the message table (todo T3-05 step 1)
 
@@ -294,7 +296,9 @@ and the app frame test `a_tap_of_alt_shows_the_key_tips_and_a_letter_picks_its_t
 - The new drawing has no undo history and belongs to no file, like a drawing from a `.vstx` template.
 - Tests: engine `builtin_templates.rs` (shapes, texts, connectors, saved and read again, A4 and Letter, shapes inside the page) and the app frame test
   `a_built_in_template_starts_a_drawing_of_our_own_shapes_on_the_paper_chosen`.
-- **Not built:** the other templates of the todo (cross-functional flowchart, network, floor plan, basic electrical), more built-in stencils for the
+- 2026-12-19: **Network** (Router -> Switch -> Server, Workstation, Printer, with connectors) and **Floor plan** (Office, Meeting room, Storage
+  around a Hall with a Table) added to the built-in list; the page-bounds test now covers every template on US Letter and A4.
+- **Not built:** the other templates of the todo (cross-functional flowchart, basic electrical), more built-in stencils for the
   Shapes panel (and their connection points), a preview picture in the list, and a template menu in the MCP server.
 
 ## Automatic layout (todo T3-02 step 1: engine and MCP)
@@ -376,3 +380,9 @@ The ring and the triangle are pointer-only; the sliders and the code field are t
 13). Tests: the colour maths and the triangle geometry (unit tests) and a frame test that the colour window shows the sliders and named swatches.
 Not built: a gradient behind each slider, a list of recently used colours in the picker, an eyedropper.
 
+
+## Several documents open (todo T4-06)
+
+2026-12-19. The desktop app keeps several drawings open in tabs: File > New tab (Ctrl+T) and File > Open in new tab... (desktop; the browser build says it is not available there), with a document tab strip above the ribbon while more than one document is open. Each tab keeps its own engine, file path, baseline, dirty state, undo labels, selection, page index and page-link history; switching parks the shown document and restores the other (view reset to fit). A tab with no unsaved changes closes with its × (Ctrl+W is not bound); closing a tab with unsaved changes says so in the status line and keeps it open until it is saved (or its changes are undone). Closing the window with any tab dirty asks the existing quit question, saving or asking for each dirty tab in turn. Tests: `open_tabs_keep_their_own_documents_and_undo_history`, `a_file_opens_in_a_new_tab_and_a_tab_with_changes_is_not_closed`.
+
+Limits: AutoRecover copies only the shown tab (a parked dirty tab has no recovery copy until it is shown again); the file-changed-on-disk check watches the shown tab and checks a tab again after switching to it; there is no tiling/cascading, moving a tab to its own window, or Ctrl+W, and the window title names the shown drawing only. Opening a file with the ordinary Open... still replaces the shown tab (asking first when it has unsaved changes).

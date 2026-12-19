@@ -429,7 +429,8 @@ impl Server {
                     "drawio" => self.engine.export_drawio()?,
                     "excalidraw" => pretty(&self.engine.export_excalidraw(p)?),
                     "share" => self.engine.export_share_file()?.html,
-                    _ => return Err("format must be svg, png, pptx, dxf, drawio, excalidraw or share".into()),
+                    "mermaid" => self.engine.export_mermaid(p)?.text,
+                    _ => return Err("format must be svg, png, pptx, dxf, drawio, excalidraw, mermaid or share".into()),
                 };
                 let Some(shown) = a.get("path").and_then(Value::as_str).filter(|s| !s.is_empty()) else { return Ok(text) };
                 let full = self.inside(Some(&json!(shown)))?;
@@ -941,6 +942,15 @@ impl Server {
                 let name = a.get("name").and_then(Value::as_str).filter(|n| !n.trim().is_empty()).unwrap_or("Graph");
                 Ok(pretty(&self.engine.import_dot(&text, name)?.to_json()))
             }
+            "import_graphml" => {
+                let text = match (a.get("text").and_then(Value::as_str), a.get("path")) {
+                    (Some(text), None) => text.to_string(),
+                    (None, Some(path)) => std::fs::read_to_string(self.inside(Some(path))?).map_err(|e| format!("could not read the text: {e}"))?,
+                    _ => return Err("give the graph as either `text` or `path`".into()),
+                };
+                let name = a.get("name").and_then(Value::as_str).filter(|n| !n.trim().is_empty()).unwrap_or("Graph");
+                Ok(pretty(&self.engine.import_graphml(&text, name)?.to_json()))
+            }
             "import_bpmn" => {
                 let full = self.inside(a.get("path"))?;
                 if !full.extension().and_then(|x| x.to_str()).is_some_and(|x| x.eq_ignore_ascii_case("bpmn") || x.eq_ignore_ascii_case("bpm")) {
@@ -1228,6 +1238,16 @@ impl Server {
                     self.engine.set_line_jump(p, &jump)?;
                 }
                 Ok(pretty(&json!({ "code": jump.code, "style": jump.style, "factorX": jump.factor_x, "factorY": jump.factor_y })))
+            }
+            "shape_tip" => {
+                let p = self.page(a)?;
+                let shape = required_text(a, "shape")?;
+                if let Some(text) = a.get("text").filter(|v| !v.is_null()) {
+                    let text = text.as_str().ok_or("text must be text")?;
+                    self.engine.page_op(46, p, 0, &format!("{shape}|{text}"))?;
+                }
+                let tip = self.engine.shape_tip(p, &shape)?;
+                Ok(pretty(&json!({ "shape": shape, "tip": tip })))
             }
             "layout_page" => {
                 let p = self.page(a)?;
@@ -1530,7 +1550,7 @@ mod tests {
         let got = s.handle(&json!({"jsonrpc":"2.0","id":1,"method":"tools/list"})).unwrap()["result"].clone();
         let want: Value = serde_json::from_str(TOOLS_LIST).unwrap();
         assert_eq!(got, want);
-        assert_eq!(want["tools"].as_array().unwrap().len(), 101);
+        assert_eq!(want["tools"].as_array().unwrap().len(), 103);
     }
 
     fn call(s: &mut Server, name: &str, args: Value) -> (bool, String) {
@@ -1727,6 +1747,38 @@ mod tests {
     }
 
     #[test]
+    fn export_mermaid_writes_the_page_as_flowchart_text_or_a_file_below_the_root() {
+        let dir = std::env::temp_dir().join(format!("lc-mcp-mermaid-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let mut s = Server::new(dir.clone());
+        let (err, out) = call(&mut s, "import_mermaid", json!({"text":"flowchart TD\nA[Start] --> B[End]"}));
+        assert!(!err, "{out}");
+        let (err, text) = call(&mut s, "export", json!({"format":"mermaid","page":1}));
+        assert!(!err, "{text}");
+        assert!(text.starts_with("flowchart TD") && text.contains("Start") && text.contains("End"), "{text}");
+        let (err, out) = call(&mut s, "export", json!({"format":"mermaid","page":1,"path":"flow.mmd"}));
+        assert!(!err && out.starts_with("wrote flow.mmd"), "{out}");
+        let text = std::fs::read_to_string(dir.join("flow.mmd")).unwrap();
+        assert!(text.starts_with("flowchart TD") && text.contains("Start"), "{text}");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn import_graphml_draws_a_new_page_reports_losses_and_stays_below_the_root() {
+        let graphml = r##"<graphml xmlns="http://graphml.graphdrawing.org/xmlns"><key id="d0" for="node" attr.name="label"/><key id="d1" for="node" attr.name="colour"/><graph edgedefault="directed"><node id="a"><data key="d0">Start</data><data key="d1">red</data></node><node id="b"/><edge source="a" target="b"/></graph></graphml>"##;
+        let mut s = Server::new(std::env::temp_dir());
+        let (err, out) = call(&mut s, "import_graphml", json!({"text":graphml,"name":"G"}));
+        assert!(!err, "{out}");
+        let out: Value = serde_json::from_str(&out).unwrap();
+        assert_eq!((out["nodes"].as_u64(), out["connectors"].as_u64()), (Some(2), Some(1)));
+        assert!(out["losses"].as_array().is_some_and(|l| l.iter().any(|line| line.as_str().is_some_and(|t| t.contains("colour")))), "the colour data is reported: {out}");
+        assert!(call(&mut s, "import_graphml", json!({"text":"digraph { a -> b }"})).0, "other text is refused");
+        assert!(call(&mut s, "import_graphml", json!({"path":"../g.graphml"})).0, "outside the root");
+        assert!(call(&mut s, "import_graphml", json!({})).0);
+    }
+
+    #[test]
     fn export_pptx_writes_a_presentation_below_the_root_only() {
         let dir = std::env::temp_dir().join(format!("lc-mcp-pptx-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
@@ -1753,6 +1805,29 @@ mod tests {
         assert!(call(&mut s, "set_line_jumps", json!({"code":9})).0, "out of range is refused");
         let again: Value = serde_json::from_str(&call(&mut s, "set_line_jumps", json!({})).1).unwrap();
         assert_eq!(again["code"], 2, "the refused change changed nothing");
+    }
+
+    #[test]
+    fn shape_tip_reads_writes_and_removes_the_hover_tip() {
+        let mut s = Server::new(std::env::temp_dir());
+        let (err, out) = call(&mut s, "draw_shape", json!({"kind":"rectangle","x0":1,"y0":1,"x1":3,"y1":2,"text":"Box"}));
+        assert!(!err, "{out}");
+        let id = serde_json::from_str::<Value>(&out).unwrap()["id"].as_str().unwrap().to_string();
+        let call_tip = |s: &mut Server, args: Value| -> (bool, Value) {
+            let (err, out) = call(s, "shape_tip", args);
+            (err, serde_json::from_str(&out).unwrap_or(Value::String(out)))
+        };
+        let (err, read) = call_tip(&mut s, json!({"shape": id}));
+        assert!(!err && read["tip"] == "", "{read}");
+        let (err, set) = call_tip(&mut s, json!({"shape": id, "text": "Opens the form"}));
+        assert!(!err && set["tip"] == "Opens the form", "{set}");
+        let (_, read) = call_tip(&mut s, json!({"shape": id}));
+        assert_eq!(read["tip"], "Opens the form", "the tip is read back");
+        let (err, cleared) = call_tip(&mut s, json!({"shape": id, "text": ""}));
+        assert!(!err && cleared["tip"] == "", "an empty text removes the tip: {cleared}");
+        assert!(call(&mut s, "shape_tip", json!({"shape": "no-such-shape"})).0, "an unknown shape is refused");
+        assert!(call(&mut s, "shape_tip", json!({"shape": id, "text": 5})).0, "a number is not text");
+        assert!(call(&mut s, "shape_tip", json!({})).0, "shape is required");
     }
 
     #[test]

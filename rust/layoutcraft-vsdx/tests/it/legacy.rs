@@ -392,6 +392,308 @@ fn a_version_5_drawing_keeps_its_page_shapes_outlines_and_stacking_order() {
 }
 
 #[test]
+fn a_version_5_shape_data_is_read_with_names_and_cells() {
+    fn record_5(kind: u16, id: u16, data: &[u8]) -> Vec<u8> {
+        [&kind.to_le_bytes()[..], &id.to_le_bytes(), &[0, 0x54, 0, 0], &(data.len() as u32).to_le_bytes(), data].concat()
+    }
+    fn holder(kind: u16, parts: &[(u16, Vec<u8>)]) -> Vec<u8> {
+        let mut data = vec![0u8; 4];
+        let mut directory = Vec::new();
+        for (part, bytes) in parts {
+            directory.extend([part.to_le_bytes(), (data.len() as u16).to_le_bytes()].concat());
+            data.extend(bytes);
+        }
+        let at = data.len() as u16;
+        data.extend(directory);
+        data.extend([(parts.len() as u16).to_le_bytes(), at.to_le_bytes()].concat());
+        record_5(kind, u16::MAX, &data)
+    }
+    fn string_block(cell: u8, text: &str) -> Vec<u8> {
+        let mut content = vec![2, cell, 0x60, text.len() as u8];
+        content.extend(text.as_bytes());
+        content.extend([0, 0xfe]);
+        let mut out = ((content.len() + 2) as u16).to_le_bytes().to_vec();
+        out.extend(content);
+        out
+    }
+    fn double_block(cell: u8, value: f64) -> Vec<u8> {
+        let mut content = vec![2, cell, 0x20];
+        content.extend(value.to_le_bytes());
+        content.push(0xfe);
+        let mut out = ((content.len() + 2) as u16).to_le_bytes().to_vec();
+        out.extend(content);
+        out
+    }
+    fn integer_block(cell: u8, value: u16) -> Vec<u8> {
+        let content = [&[2u8, cell, 0x62][..], &value.to_le_bytes(), &[0xfe]].concat();
+        let mut out = ((content.len() + 2) as u16).to_le_bytes().to_vec();
+        out.extend(content);
+        out
+    }
+    fn bool_block(cell: u8, value: bool) -> Vec<u8> {
+        let content = vec![2, cell, 0x61, value as u8, 0xfe];
+        let mut out = ((content.len() + 2) as u16).to_le_bytes().to_vec();
+        out.extend(content);
+        out
+    }
+    let mut document = Document { bytes: vec![0; 0x40] };
+    document.bytes[..20].copy_from_slice(b"Visio (TM) Drawing\r\n");
+    document.bytes[0x1a] = 5;
+    let short = |pointer: Vec<u8>| [&pointer[0..2], &pointer[16..18], &pointer[4..8], &pointer[8..16]].concat();
+    // two names: index 0 Thickness, index 1 VisDoorFrameWidth (padded to four-byte places, as the name table is)
+    let mut names: Vec<u8> = [[0u8; 4], 2u32.to_le_bytes()].concat();
+    names.extend(b"\x01\x00Thickness\x00");
+    names.extend(b"\x01\x00VisDoorFrameWidth\x00");
+    let names = short(document.stream(0x32, 0x40, &names, true));
+    // the page sheet's property row: string value, prompt, label, format, sort key 0, type 4, invisible
+    let mut page_property = vec![0u8; 26];
+    page_property[0] = 0xe8;
+    page_property[17] = 4;
+    for block in [
+        string_block(2, "Door Frame Width"),
+        string_block(1, "Choose the door width."),
+        string_block(3, "1 in.;2 in.;3 in."),
+        string_block(0, "2 in."),
+        double_block(4, 0.0),
+        integer_block(5, 4),
+        bool_block(6, true),
+    ] {
+        page_property.extend(block);
+    }
+    // the shape's property row: numeric value 4 in (in the record header), prompt, label, format, type 4, invisible
+    let mut shape_property = vec![0u8; 26];
+    shape_property[0] = 0x41;
+    shape_property[1..9].copy_from_slice(&4.0f64.to_le_bytes());
+    shape_property[17] = 4;
+    for block in [
+        string_block(2, "Thickness"),
+        string_block(1, "How thick it is."),
+        string_block(3, "1 in.;2 in.;3 in.;4 in."),
+        integer_block(5, 4),
+        bool_block(6, true),
+    ] {
+        shape_property.extend(block);
+    }
+    let mut header = vec![0xffu8; 32];
+    header[2..4].copy_from_slice(&0u16.to_le_bytes());
+    let mut transform = cells(&[2.0, 5.0, 2.0, 1.0, 1.0, 0.5, 0.0]);
+    transform.extend([0, 0]);
+    let shape = [record_5(0x48, 1, &header), holder(0x68, &[(0x9b, transform)])].concat();
+    let page = [
+        record_5(0x46, 0, &[0xff; 32]),
+        record_5(0xc9, 0, &[1, 0, 1, 0, 1, 0]),
+        record_5(0xb6, 1, &page_property),
+        shape,
+        record_5(0xc9, 0, &[1, 0, 0, 0, 1, 0]),
+        record_5(0xb6, 1, &shape_property),
+    ]
+    .concat();
+    let page = short(document.stream(0x15, 0xd0, &page, true));
+    let pages = pointers_5(0x10, &[page]);
+    let pages = short(document.stream(0x27, 0x50, &pages, true));
+    let trailer = pointers_5(0x88, &[vec![0; 16], pages, names]);
+    let trailer = short(document.stream(0x14, 0x50, &trailer, true));
+    document.bytes[0x24..0x24 + 16].copy_from_slice(&trailer);
+    let (package, _) = converted(&compound(document.bytes));
+    let page_xml = package.text("visio/pages/page1.xml").unwrap();
+    assert!(page_xml.contains("<Row N='Thickness'>"), "{page_xml}");
+    for expected in ["N='Value' V='4'", "N='Type' V='4'", "N='Prompt' V='How thick it is.'", "N='Label' V='Thickness'", "N='Format' V='1 in.;2 in.;3 in.;4 in.'", "N='Invisible' V='1'"] {
+        assert!(page_xml.contains(expected), "no {expected} in {page_xml}");
+    }
+    let pages_xml = package.text("visio/pages/pages.xml").unwrap();
+    assert!(pages_xml.contains("<Row N='VisDoorFrameWidth'>"), "{pages_xml}");
+    for expected in ["N='Value' V='2 in.'", "N='Label' V='Door Frame Width'", "N='SortKey' V='0'", "N='Invisible' V='1'"] {
+        assert!(pages_xml.contains(expected), "no {expected} in {pages_xml}");
+    }
+    let document = import_document(&package).unwrap();
+    let row = document.pages[0].shapes[0].data.first().expect("the shape's shape data row");
+    assert_eq!((row.name.as_str(), row.label.as_str(), row.value.as_str(), row.prompt.as_str(), row.format.as_str(), row.r#type, row.invisible), ("Thickness", "Thickness", "4", "How thick it is.", "1 in.;2 in.;3 in.;4 in.", 4, 1), "{row:?}");
+}
+
+#[test]
+fn a_version_5_shape_keeps_its_text_block_settings_and_colour() {
+    fn record_5(kind: u16, id: u16, data: &[u8]) -> Vec<u8> {
+        [&kind.to_le_bytes()[..], &id.to_le_bytes(), &[0, 0x54, 0, 0], &(data.len() as u32).to_le_bytes(), data].concat()
+    }
+    let mut document = Document { bytes: vec![0; 0x40] };
+    document.bytes[..20].copy_from_slice(b"Visio (TM) Drawing\r\n");
+    document.bytes[0x1a] = 5;
+    let short = |pointer: Vec<u8>| [&pointer[0..2], &pointer[16..18], &pointer[4..8], &pointer[8..16]].concat();
+    // after the four-byte stream header: two bytes, the colour count, a byte, then the colours (red, green, blue, alpha)
+    let mut palette = vec![0u8; 4];
+    palette.extend([0, 3, 25, 0]);
+    for _ in 0..24 {
+        palette.extend([0, 0, 0, 0]);
+    }
+    palette.extend([0x84, 0x17, 0xe9, 0]);
+    let palette = short(document.stream(0x16, 0x40, &palette, true));
+    let mut header = vec![0xffu8; 32];
+    header[2..4].copy_from_slice(&0u16.to_le_bytes());
+    let mut transform = cells(&[2.0, 5.0, 2.0, 1.0, 1.0, 0.5, 0.0]);
+    transform.extend([0, 0]);
+    // the text block: four margins, vertical alignment 1, colour 25 in the file's table, one literal block for the cell
+    let mut text_block = cells(&[0.0, 0.0, 0.0, 0.0]);
+    text_block.extend([1, 25, 1, 0, 8, 0, 2, 5, 0x62, 25, 0, 0xfe]);
+    // the text position and size: a non-zero byte lies in the padding before the record's cells
+    let text_transform = cells(&[30.0, 12.0, 58.5, 6.4, 29.25, -1.333333333, 0.0]);
+    let mut body = vec![0u8; 4];
+    let mut directory: Vec<(u16, u16)> = Vec::new();
+    directory.push((0x9b, body.len() as u16));
+    body.extend(&transform);
+    directory.push((0x9c, body.len() as u16));
+    body.extend([0, 0x49, 0]);
+    body.extend(&text_transform);
+    directory.push((0x87, body.len() as u16));
+    body.push(0);
+    body.extend(&text_block);
+    let at = body.len() as u16;
+    for (kind, offset) in directory {
+        body.extend(kind.to_le_bytes());
+        body.extend(offset.to_le_bytes());
+    }
+    body.extend(3u16.to_le_bytes());
+    body.extend(at.to_le_bytes());
+    let shape = [record_5(0x48, 1, &header), record_5(0x68, u16::MAX, &body)].concat();
+    let page = [record_5(0x46, 0, &[0xff; 32]), shape].concat();
+    let page = short(document.stream(0x15, 0xd0, &page, true));
+    let pages = pointers_5(0x10, &[page]);
+    let pages = short(document.stream(0x27, 0x50, &pages, true));
+    // colours are read before the pages, as in a file's trailer
+    let trailer = pointers_5(0x88, &[palette, pages]);
+    let trailer = short(document.stream(0x14, 0x50, &trailer, true));
+    document.bytes[0x24..0x24 + 16].copy_from_slice(&trailer);
+    let (package, _) = converted(&compound(document.bytes));
+    let page_xml = package.text("visio/pages/page1.xml").unwrap();
+    for expected in [
+        "N='LeftMargin' V='0'", "N='RightMargin' V='0'", "N='TopMargin' V='0'", "N='BottomMargin' V='0'",
+        "N='VerticalAlign' V='1'", "N='TextBkgnd' V='#8417e9'", "N='TextBkgndTrans' V='0'",
+        "N='TxtPinX' V='30'", "N='TxtPinY' V='12'", "N='TxtWidth' V='58.5'", "N='TxtHeight' V='6.4'",
+        "N='TxtLocPinX' V='29.25'", "N='TxtLocPinY' V='-1.333333333'", "N='TxtAngle' V='0'",
+    ] {
+        assert!(page_xml.contains(expected), "no {expected} in {page_xml}");
+    }
+}
+
+#[test]
+fn a_version_5_instance_keeps_its_master_hatch_and_fields() {
+    fn record_5(kind: u16, id: u16, data: &[u8]) -> Vec<u8> {
+        [&kind.to_le_bytes()[..], &id.to_le_bytes(), &[0, 0x54, 0, 0], &(data.len() as u32).to_le_bytes(), data].concat()
+    }
+    /// A version 5 record holding parts: each part starts behind `padding` bytes, and the directory names where they start.
+    fn holder_5(kind: u16, parts: &[(u16, usize, Vec<u8>)]) -> Vec<u8> {
+        let mut data = vec![0u8; 4];
+        let mut entries = Vec::new();
+        for (part, padding, bytes) in parts {
+            entries.push((*part, data.len() as u16));
+            data.extend(vec![0u8; *padding]);
+            data.extend(bytes);
+        }
+        let at = data.len() as u16;
+        for (part, offset) in entries {
+            data.extend(part.to_le_bytes());
+            data.extend(offset.to_le_bytes());
+        }
+        data.extend((parts.len() as u16).to_le_bytes());
+        data.extend(at.to_le_bytes());
+        record_5(kind, u16::MAX, &data)
+    }
+    let mut document = Document { bytes: vec![0; 0x40] };
+    document.bytes[..20].copy_from_slice(b"Visio (TM) Drawing\r\n");
+    document.bytes[0x1a] = 5;
+    let short = |pointer: Vec<u8>| [&pointer[0..2], &pointer[16..18], &pointer[4..8], &pointer[8..16]].concat();
+    // a master shape (id 5) with a hatched green fill
+    let mut master_header = vec![0xffu8; 32];
+    master_header[2..4].copy_from_slice(&0u16.to_le_bytes());
+    let mut transform = cells(&[60.0, 60.0, 120.0, 120.0, 60.0, 60.0, 0.0]);
+    transform.extend([0, 0]);
+    let fill = vec![9u8, 1, 2, 0, 1, 0];
+    /// Text transform cells and formula blocks: `length u16, 2, cell, postfix tokens, 0xfe`.
+    fn text_transform_5(values: &[f64; 7], blocks: &[(u8, Vec<u8>)]) -> Vec<u8> {
+        let mut body = cells(values);
+        body.extend(if blocks.is_empty() { vec![0u8; 6] } else { vec![0, 0, 0, 1, 0, 0] });
+        for (cell, tokens) in blocks {
+            let mut content = vec![2, *cell];
+            content.extend(tokens);
+            content.push(0xfe);
+            body.extend(((content.len() + 2) as u16).to_le_bytes());
+            body.extend(content);
+        }
+        body
+    }
+    let text_width = vec![0x75, 0x4c, 0x60, 0x81, 0x01, 0x2d, 0x40];
+    let text_height = vec![0x75, 0x4c, 0x60, 0x75, 0x1f, 0x60, 0x80, 0x2e, 0x40];
+    let mut half_width = vec![0x75, 0x1f, 0x60, 0x20];
+    half_width.extend(0.5f64.to_le_bytes());
+    half_width.push(0x05);
+    let master_text = text_transform_5(&[0.5, 0.25, 0.1, 0.13, 0.05, -0.02, 0.0], &[(2, text_width), (3, text_height), (4, half_width)]);
+    // the fill and text transform records start at the container's next four-byte boundary, behind the padding the directory names
+    let master_shape = [
+        record_5(0x48, 5, &master_header),
+        holder_5(0x68, &[(0x9b, 0, transform), (0x86, 3, fill), (0x9c, 2, master_text)]),
+    ]
+    .concat();
+    let master_shape = short(document.stream(0x48, 0xd0, &master_shape, true));
+    let master = pointers_5(0x3c, &[master_shape]);
+    let master = short(document.stream(0x1e, 0x50, &master, true));
+    let stencils = pointers_5(0x24, &[master]);
+    let stencils = short(document.stream(0x1d, 0x50, &stencils, true));
+    // a page shape that uses the master, with two fields: the second one starts at a non-zero offset before its alignment
+    let mut header = vec![0xffu8; 32];
+    header[2..4].copy_from_slice(&0u16.to_le_bytes());
+    header[4..6].copy_from_slice(&1u16.to_le_bytes());
+    header[6..8].copy_from_slice(&0u16.to_le_bytes());
+    header[8..10].copy_from_slice(&5u16.to_le_bytes());
+    let mut shape_transform = cells(&[2.0, 5.0, 2.0, 1.0, 1.0, 0.5, 0.0]);
+    shape_transform.extend([0, 0]);
+    // one holder with the second field behind two bytes of padding, as a real file stores it
+    let mut two_fields_data = vec![0u8; 4];
+    let mut entries = Vec::new();
+    entries.push((0xa1u16, two_fields_data.len() as u16));
+    two_fields_data.extend([0, 0, 0, 0xe8, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]);
+    entries.push((0xa1u16, two_fields_data.len() as u16));
+    two_fields_data.extend([0, 0]);
+    two_fields_data.extend([0, 0, 0, 0xe8, 1, 0, 0, 0, 0, 0, 0, 0, 0, 0]);
+    let at = two_fields_data.len() as u16;
+    for (kind, offset) in entries {
+        two_fields_data.extend(kind.to_le_bytes());
+        two_fields_data.extend(offset.to_le_bytes());
+    }
+    two_fields_data.extend(2u16.to_le_bytes());
+    two_fields_data.extend(at.to_le_bytes());
+    let text = [&[0u8; 8][..], b"Left \x1e  %\nRight \x1e  $\0"].concat();
+    let shape_text = text_transform_5(&[30.0, 12.0, 58.5, 6.4, 29.25, -1.333333333, 0.0], &[]);
+    let shape = record_5(0x48, 1, &header);
+    let holder = holder_5(0x68, &[(0x9b, 0, shape_transform), (0x9c, 3, shape_text)]);
+    let name_rows = [record_5(0x2d, 0, b"one\0"), record_5(0x2d, 1, b"two\0")].concat();
+    let fields = record_5(0x66, u16::MAX, &two_fields_data);
+    let page = [record_5(0x46, 0, &[0xff; 32]), shape, holder, name_rows, fields, record_5(0x0e, 1, &text)].concat();
+    let page = short(document.stream(0x15, 0xd0, &page, true));
+    let pages = pointers_5(0x10, &[page]);
+    let pages = short(document.stream(0x27, 0x50, &pages, true));
+    let trailer = pointers_5(0x88, &[stencils, pages]);
+    let trailer = short(document.stream(0x14, 0x50, &trailer, true));
+    document.bytes[0x24..0x24 + 16].copy_from_slice(&trailer);
+    let (package, _) = converted(&compound(document.bytes));
+    let master_xml = package.text("visio/masters/master1.xml").unwrap();
+    assert!(master_xml.contains("N='FillPattern' V='2'"), "{master_xml}");
+    assert!(master_xml.contains("N='FillForegnd' V='#008000'") && master_xml.contains("N='FillBkgnd' V='#ffffff'"), "{master_xml}");
+    for expected in ["N='TxtWidth'", "F='TEXTWIDTH(TheText)'", "F='TEXTHEIGHT(TheText,TxtWidth)'", "F='TxtWidth*0.5'"] {
+        assert!(master_xml.contains(expected), "no {expected} in {master_xml}");
+    }
+    let page_xml = package.text("visio/pages/page1.xml").unwrap();
+    assert!(page_xml.contains("<Shape ID='1' Type='Shape' Master='0'>"), "{page_xml}");
+    assert!(!page_xml.contains("MasterShape"), "{page_xml}");
+    for expected in [
+        "N='TxtWidth' V='58.5' F='Inh'", "N='TxtHeight' V='6.4' F='Inh'", "N='TxtLocPinX' V='29.25' F='Inh'",
+        "N='Value' V='one' U='STR'", "N='Value' V='two' U='STR'", "N='Format' V='esc(0)' U='STR'",
+        "Left <fld IX='0'>one</fld>", "Right <fld IX='1'>two</fld>",
+    ] {
+        assert!(page_xml.contains(expected), "no {expected} in {page_xml}");
+    }
+    assert!(!page_xml.contains("%") && !page_xml.contains("$"), "{page_xml}");
+}
+
+#[test]
 fn a_version_5_master_is_called_by_its_name() {
     let mut document = Document { bytes: vec![0; 0x40] };
     document.bytes[..20].copy_from_slice(b"Visio (TM) Drawing\r\n");

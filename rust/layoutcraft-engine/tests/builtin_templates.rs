@@ -19,7 +19,7 @@ fn every_built_in_template_makes_a_drawing_with_its_own_shapes() {
         let model = serde_json::to_value(engine.document().unwrap()).unwrap();
         let labels: Vec<&str> = model["pages"][0]["shapes"].as_array().unwrap().iter().filter_map(|s| s["label"].as_str()).collect();
         assert!(labels.iter().any(|l| !l.is_empty()), "{id} ({name}) has text: {labels:?}");
-        if *id != "timeline" {
+        if matches!(*id, "flowchart" | "org-chart" | "network") {
             assert!(connectors >= 4, "{id} has connectors ({connectors})");
         }
         // the template survives a save and a reopen
@@ -34,14 +34,16 @@ fn every_built_in_template_makes_a_drawing_with_its_own_shapes() {
 
 #[test]
 fn the_page_is_a4_when_metric_and_us_letter_when_not_and_the_shapes_stay_on_it() {
-    for (metric, width, height) in [(false, 11.0, 8.5), (true, 11.693, 8.268)] {
-        let mut engine = Engine::new();
-        engine.new_from_builtin("org-chart", metric).unwrap();
-        let model = serde_json::to_value(engine.document().unwrap()).unwrap();
-        let shapes = model["pages"][0]["shapes"].as_array().unwrap();
-        for s in shapes {
-            let f = |k: &str| s[k].as_f64().unwrap();
-            assert!(f("x") >= 0.0 && f("y") >= 0.0 && f("x") + f("w") <= width * 96.0 + 1.0 && f("y") + f("h") <= height * 96.0 + 1.0, "a shape inside the {width} x {height} page: {s}");
+    for (id, _, _) in BUILTIN_TEMPLATES {
+        for (metric, width, height) in [(false, 11.0, 8.5), (true, 11.693, 8.268)] {
+            let mut engine = Engine::new();
+            engine.new_from_builtin(id, metric).unwrap_or_else(|e| panic!("{id}: {e}"));
+            let model = serde_json::to_value(engine.document().unwrap()).unwrap();
+            let shapes = model["pages"][0]["shapes"].as_array().unwrap();
+            for s in shapes {
+                let f = |k: &str| s[k].as_f64().unwrap();
+                assert!(f("x") >= 0.0 && f("y") >= 0.0 && f("x") + f("w") <= width * 96.0 + 1.0 && f("y") + f("h") <= height * 96.0 + 1.0, "{id}: a shape inside the {width} x {height} page: {s}");
+            }
         }
     }
 }

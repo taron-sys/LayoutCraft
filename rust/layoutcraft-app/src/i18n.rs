@@ -19,6 +19,14 @@ pub(crate) fn languages() -> Vec<&'static str> {
     TABLES.iter().map(|(code, _)| *code).collect()
 }
 
+/// The name of a language in its own words, for the language choice.
+pub(crate) fn language_name(code: &str) -> &'static str {
+    match code {
+        "en" => "English",
+        _ => "Unknown",
+    }
+}
+
 fn table(code: &str) -> Option<BTreeMap<String, String>> {
     let (_, text) = TABLES.iter().find(|(c, _)| *c == code)?;
     serde_json::from_str(text).ok()

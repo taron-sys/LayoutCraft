@@ -55,6 +55,14 @@ impl Flowchart {
     pub fn edge_count(&self) -> usize {
         self.edges.len()
     }
+    /// The nodes, in the order of first mention (for the other readers that use this drawing).
+    pub(crate) fn nodes(&self) -> &[Node] {
+        &self.nodes
+    }
+    /// The edges (for the other readers that use this drawing).
+    pub(crate) fn edges(&self) -> &[Edge] {
+        &self.edges
+    }
     pub fn direction(&self) -> &str {
         &self.direction
     }
